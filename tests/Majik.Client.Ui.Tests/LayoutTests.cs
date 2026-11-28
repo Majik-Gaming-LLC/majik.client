@@ -1,0 +1,101 @@
+using Majik.Client.Ui.Layout;
+
+namespace Majik.Client.Ui.Tests;
+
+public class LayoutTests
+{
+    private static readonly Box Region = new(100, 50, 800, 170);
+
+    [Fact]
+    public void Row_ThatFits_KeepsBaseSize_AndIsCentred()
+    {
+        var r = RowLayout.Arrange([new RowSlot(false), new RowSlot(false)], Region, 116, 162, 18);
+
+        r.Scale.Should().Be(1);
+        r.Overlapping.Should().BeFalse();
+        var total = 116 * 2 + 18;
+        r.Slots[0].Top.X.Should().BeApproximately(100 + (800 - total) / 2f, 0.01f);
+        r.Slots[1].Top.X.Should().BeApproximately(r.Slots[0].Top.X + 116 + 18, 0.01f);
+    }
+
+    [Fact]
+    public void Row_TooWide_ShrinksThenOverlaps_ButNeverLeavesTheRegion()
+    {
+        var slots = Enumerable.Repeat(new RowSlot(false), 35).ToList();
+        var r = RowLayout.Arrange(slots, Region, 116, 162, 18, minScale: 0.6f);
+
+        r.Scale.Should().BeApproximately(0.6f, 0.001f);
+        r.Overlapping.Should().BeTrue();
+        r.Slots.Min(s => s.Top.X).Should().BeGreaterThanOrEqualTo(Region.X - 0.01f);
+        r.Slots.Max(s => s.Top.Right).Should().BeLessThanOrEqualTo(Region.Right + 0.01f);
+    }
+
+    [Fact]
+    public void Row_TappedSlot_IsRotated_AndTakesTheCardHeightInWidth()
+    {
+        var r = RowLayout.Arrange([new RowSlot(true), new RowSlot(false)], Region, 72, 100, 20, align: RowAlign.Start);
+
+        r.Slots[0].RotationDegrees.Should().Be(90);
+        // The rotated card's footprint is 100 wide, so the next card starts 100 + gap later.
+        var footLeft = r.Slots[0].Top.CentreX - 50;
+        r.Slots[1].Top.X.Should().BeApproximately(footLeft + 100 + 20, 0.01f);
+    }
+
+    [Fact]
+    public void Row_Pile_HasACardPeekingOutBehind()
+    {
+        var r = RowLayout.Arrange([new RowSlot(false, Layers: 3)], Region, 72, 100, 20);
+
+        r.Slots[0].Behind.Should().NotBeNull();
+        r.Slots[0].Behind!.Value.X.Should().BeGreaterThan(r.Slots[0].Top.X);
+    }
+
+    [Fact]
+    public void Row_ShorterRegion_ScalesToFitHeight()
+    {
+        var r = RowLayout.Arrange([new RowSlot(false)], Region with { Height = 81 }, 72, 100, 20);
+        r.Scale.Should().BeApproximately(0.81f, 0.001f);
+    }
+
+    [Fact]
+    public void Hand_FifteenCards_StayInsideTheBand_HoveredOnTop()
+    {
+        var band = new Box(200, 700, 700, 195);
+        var p = HandFanLayout.Arrange(15, band, 140, 195, hoverIndex: 4);
+
+        p.Should().HaveCount(15);
+        p.Min(x => x.Rect.X).Should().BeGreaterThanOrEqualTo(band.X - 0.01f);
+        p.Max(x => x.Rect.Right).Should().BeLessThanOrEqualTo(band.Right + 0.01f);
+        p[4].Z.Should().Be(p.Max(x => x.Z));
+        p[4].Rect.Y.Should().BeLessThan(p[3].Rect.Y);
+        p[4].RotationDegrees.Should().Be(0);
+    }
+
+    [Fact]
+    public void Hand_Playable_IsLifted_AndOuterCardsTilt()
+    {
+        var band = new Box(0, 700, 1000, 195);
+        var p = HandFanLayout.Arrange(5, band, 140, 195, lifted: [true, false, false, false, false]);
+
+        p[0].Rect.Y.Should().BeLessThan(p[4].Rect.Y);
+        p[0].RotationDegrees.Should().BeNegative();
+        p[4].RotationDegrees.Should().BePositive();
+        p[2].RotationDegrees.Should().Be(0);
+    }
+
+    [Fact]
+    public void Stack_TopObjectIsFrontmost_AndFirst()
+    {
+        var p = StackLayout.Arrange(3, new Box(0, 0, 140, 600), 120, 167);
+
+        p[0].Z.Should().BeGreaterThan(p[1].Z);
+        p[0].Rect.Y.Should().BeLessThan(p[1].Rect.Y);
+    }
+
+    [Fact]
+    public void Stack_ManyObjects_CompressIntoTheColumn()
+    {
+        var p = StackLayout.Arrange(20, new Box(0, 0, 140, 400), 120, 167);
+        p[^1].Rect.Bottom.Should().BeLessThanOrEqualTo(400.01f);
+    }
+}

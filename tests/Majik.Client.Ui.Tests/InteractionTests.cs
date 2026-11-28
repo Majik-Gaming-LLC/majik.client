@@ -1,0 +1,265 @@
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Interaction;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Ui.Tests;
+
+public class InteractionTests
+{
+    // ── Prompt → surface ────────────────────────────────────────────────
+
+    public static TheoryData<string, PromptSurface> Surfaces => new()
+    {
+        { "priority", PromptSurface.Board },
+        { "targets", PromptSurface.Board },
+        { "targets-empty", PromptSurface.Board },
+        { "attackers", PromptSurface.Board },
+        { "blockers", PromptSurface.Board },
+        { "mana", PromptSurface.Board },
+        { "mulligan", PromptSurface.ModalRow },
+        { "bottom", PromptSurface.ModalRow },
+        { "library", PromptSurface.ModalRow },
+        { "reveal", PromptSurface.ModalRow },
+        { "scry", PromptSurface.ModalPiles },
+        { "surveil", PromptSurface.ModalPiles },
+        { "mode", PromptSurface.ModalList },
+        { "mode-empty", PromptSurface.Unknown },
+        { "triggers", PromptSurface.ModalList },
+        { "x", PromptSurface.Number },
+        { "damage", PromptSurface.Number },
+        { "yesno", PromptSurface.Question },
+        { "choice-yesno", PromptSurface.Question },
+        { "choice-cards", PromptSurface.ModalRow },
+        { "choice-players", PromptSurface.ModalList },
+        { "choice-order", PromptSurface.ModalList },
+        { "choice-ordered-pick", PromptSurface.ModalList },
+        { "choice-split", PromptSurface.ModalPiles },
+        { "unknown", PromptSurface.Unknown },
+    };
+
+    [Theory]
+    [MemberData(nameof(Surfaces))]
+    public void EveryPromptModel_HasASurface(string which, PromptSurface expected) =>
+        PromptSurfaces.For(Prompt(which)).Should().Be(expected);
+
+    internal static PromptModel Prompt(string which)
+    {
+        var card = Make.Snapshot("Mountain");
+        var choice = new ChoiceOptionDto(card.InstanceId, "Card", "Mountain");
+        PromptDto d(string kind) => Make.Dto(kind);
+        var dto = which switch
+        {
+            "priority" => d(nameof(PassPriorityCommand)),
+            "targets" => d(nameof(ChooseTargetsCommand)) with { Candidates = [card] },
+            "targets-empty" => d(nameof(ChooseTargetsCommand)),
+            "attackers" => d(nameof(DeclareAttackersCommand)) with { EligibleAttackerIds = [card.InstanceId] },
+            "blockers" => d(nameof(DeclareBlockersCommand)) with { AttackerIds = [Guid.NewGuid()], EligibleBlockerIds = [card.InstanceId] },
+            "mana" => Make.Dto(nameof(ChooseManaCommand), nameof(CancelCastCommand)),
+            "mulligan" => d(nameof(MulliganCommand)),
+            "bottom" => d(nameof(ChooseCardsToBottomCommand)) with { BottomCount = 1 },
+            "library" => d(nameof(ChooseLibraryPickCommand)) with { Candidates = [card] },
+            "reveal" => d(nameof(ChooseFromRevealedCommand)) with { RevealView = new RevealView([card], new HashSet<Guid> { card.InstanceId }, false, "Pick") },
+            "scry" => d(nameof(ChooseScryCommand)) with { ScryView = [card] },
+            "surveil" => d(nameof(ChooseSurveilCommand)) with { SurveilView = [card] },
+            "mode" => d(nameof(ChooseModeCommand)) with { ModeOptions = [new ModeOptionDto(0, "Deal 2")] },
+            "mode-empty" => d(nameof(ChooseModeCommand)) with { ModeOptions = [] },
+            "triggers" => d(nameof(OrderTriggersCommand)) with { TriggerOptions = [new TriggerOptionDto(Guid.NewGuid(), null, "A", "a")] },
+            "x" => d(nameof(ChooseXCommand)) with { MinX = 0, MaxX = 3 },
+            "damage" => d(nameof(ChooseDamageDivisionCommand)) with { DamageDivisionView = new DamageDivisionViewDto("Arc", 2, [new DamageDivisionTargetDto(Guid.NewGuid(), "Bear")]) },
+            "yesno" => d(nameof(ChooseYesNoCommand)) with { YesNoView = new YesNoViewDto("Pay 2 life?") },
+            "choice-yesno" => d(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("YesNo", 0, 1) },
+            "choice-cards" => d(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("PickOne", 1, 1), ChoiceOptions = [choice], Candidates = [card] },
+            "choice-players" => d(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("PickOne", 1, 1), ChoiceOptions = [new ChoiceOptionDto(Guid.NewGuid(), "Player", "Bot")] },
+            "choice-order" => d(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("Order", 1, 1), ChoiceOptions = [choice], Candidates = [card] },
+            "choice-ordered-pick" => d(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("OrderedPickN", 1, 1), ChoiceOptions = [choice], Candidates = [card] },
+            "choice-split" => d(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("SplitIntoPiles", 0, 1), ChoiceOptions = [choice], Candidates = [card] },
+            _ => d("SomethingNewCommand"),
+        };
+        return PromptClassifier.Classify(dto);
+    }
+
+    [Fact]
+    public void CancelCast_OnlyWhenTheEngineOffersIt()
+    {
+        PromptSurfaces.CanCancelCast(Prompt("mana")).Should().BeTrue();
+        PromptSurfaces.CanCancelCast(Prompt("targets")).Should().BeFalse();
+    }
+
+    // ── Selections ──────────────────────────────────────────────────────
+
+    [Fact]
+    public void Targets_OnlyOfferedIdsSelect_ThenConfirm()
+    {
+        var prompt = (TargetsPrompt)Prompt("targets");
+        var pick = new TargetPick(prompt);
+        var offered = prompt.CandidateIds[0];
+
+        pick.Toggle(Guid.NewGuid()).Should().BeFalse();
+        pick.CanConfirm.Should().BeFalse();
+        pick.Toggle(offered).Should().BeTrue();
+        pick.Command().Should().BeEquivalentTo(new ChooseTargetsCommand([offered]));
+    }
+
+    [Fact]
+    public void Targets_WithNoCandidateList_AreFree()
+    {
+        var pick = new TargetPick((TargetsPrompt)Prompt("targets-empty"));
+        pick.IsFree.Should().BeTrue();
+        pick.Toggle(Guid.NewGuid()).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Attack_ToggleAndAll_AttackTheDefender()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var plan = new AttackPlan(new AttackersPrompt(Make.Dto(nameof(DeclareAttackersCommand)), [a, b]));
+
+        plan.Command(Make.Bot).Should().BeEquivalentTo(new DeclareAttackersCommand([]));
+        plan.Toggle(Guid.NewGuid()).Should().BeFalse("not eligible");
+        plan.Toggle(a);
+        plan.Command(Make.Bot).Should().BeEquivalentTo(new DeclareAttackersCommand([new AttackerDeclarationDto(a, Make.Bot)]));
+        plan.All();
+        plan.Attackers.Should().Equal(a, b);
+        plan.Toggle(a);
+        plan.Attackers.Should().Equal(b);
+    }
+
+    [Fact]
+    public void Block_ArmBlocker_ThenClickAttacker_AssignsTheBlock()
+    {
+        var mine = Guid.NewGuid();
+        var theirs = Guid.NewGuid();
+        var plan = new BlockPlan(new BlockersPrompt(Make.Dto(nameof(DeclareBlockersCommand)), [theirs], [mine]));
+
+        plan.Click(theirs).Should().BeFalse("no blocker armed yet");
+        plan.Click(mine).Should().BeTrue();
+        plan.Armed.Should().Be(mine);
+        plan.Click(theirs).Should().BeTrue();
+        plan.AttackerOf(mine).Should().Be(theirs);
+        plan.IsBlocked(theirs).Should().BeTrue();
+        plan.Command().Should().BeEquivalentTo(new DeclareBlockersCommand([new BlockerDeclarationDto(mine, theirs)]));
+
+        plan.Click(mine).Should().BeTrue("clicking an assigned blocker removes the block");
+        plan.Command().Should().BeEquivalentTo(new DeclareBlockersCommand([]));
+    }
+
+    [Fact]
+    public void PickSet_RespectsMinAndMax_AndSinglePickReplaces()
+    {
+        var ids = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+        var one = new PickSet(ids, 1, 1);
+        one.Toggle(ids[0]);
+        one.Toggle(ids[1]);
+        one.Picked.Should().Equal(ids[1]);
+
+        var two = new PickSet(ids, 2, 2);
+        two.Toggle(ids[0]);
+        two.CanConfirm.Should().BeFalse();
+        two.Toggle(ids[1]);
+        two.Toggle(ids[2]).Should().BeFalse("already at the maximum");
+        two.CanConfirm.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Piles_ScryMovesCards_AndKeepsTopOrder()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var c = Guid.NewGuid();
+        var piles = new PileSort([a, b, c]);
+        piles.Move(b);
+        piles.Earlier(c);
+
+        piles.Scry().Should().BeEquivalentTo(new ChooseScryCommand([b], [c, a]), o => o.WithStrictOrdering());
+        piles.Surveil().Should().BeEquivalentTo(new ChooseSurveilCommand([b], [c, a]), o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public void OrderList_MovesItems()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var list = new OrderList([a, b]);
+        list.MoveDown(0).Should().BeTrue();
+        list.Items.Should().Equal(b, a);
+        list.MoveUp(0).Should().BeFalse();
+    }
+
+    [Fact]
+    public void DamageSplit_StartsEven_AndMustSumToTheTotal()
+    {
+        var t1 = Guid.NewGuid();
+        var t2 = Guid.NewGuid();
+        var prompt = new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Arc", 3,
+            [new DamageDivisionTargetDto(t1, "A"), new DamageDivisionTargetDto(t2, "B")]);
+        var split = new DamageSplit(prompt);
+
+        split.Amounts.Should().Equal(2, 1);
+        split.CanConfirm.Should().BeTrue();
+        split.Increase(1).Should().BeFalse("nothing left to assign");
+        split.Decrease(1).Should().BeFalse("each target gets at least 1 (CR 601.2d)");
+        split.Decrease(0);
+        split.CanConfirm.Should().BeFalse();
+        split.Increase(1);
+        split.Command().Should().BeEquivalentTo(new ChooseDamageDivisionCommand(
+            [new DamageDivisionAllocationDto(t1, 1), new DamageDivisionAllocationDto(t2, 2)]));
+    }
+
+    [Fact]
+    public void NumberEntry_Clamps()
+    {
+        var x = new NumberEntry(1, 3);
+        x.Decrease();
+        x.Value.Should().Be(1);
+        x.Set(9);
+        x.Value.Should().Be(3);
+        new NumberEntry(0, null).Max.Should().BeNull();
+    }
+
+    // ── Pass preference ─────────────────────────────────────────────────
+
+    private static readonly HashSet<string> Stops = ["End"];
+
+    [Fact]
+    public void AutoPass_OnlyManaAbilities_Passes()
+    {
+        var prompt = Make.Priority(abilities: [Make.Ability("Mana")]);
+        AutoPass.ShouldPass(prompt, Make.View(), false, Stops).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AutoPass_AnythingToPlay_DoesNotPass()
+    {
+        AutoPass.ShouldPass(Make.Priority(lands: [Guid.NewGuid()]), Make.View(), false, Stops).Should().BeFalse();
+        AutoPass.ShouldPass(Make.Priority(casts: [Guid.NewGuid()]), Make.View(), false, Stops).Should().BeFalse();
+        AutoPass.ShouldPass(Make.Priority(abilities: [Make.Ability("Activated")]), Make.View(), false, Stops).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AutoPass_FullControl_AndPhaseStops_KeepThePrompt()
+    {
+        var prompt = Make.Priority();
+        AutoPass.ShouldPass(prompt, Make.View(), true, Stops).Should().BeFalse("full control");
+        AutoPass.ShouldPass(prompt, Make.View(yourTurn: false, phase: "End"), false, Stops).Should().BeFalse("stop at the bot's end step");
+        AutoPass.ShouldPass(prompt, Make.View(yourTurn: true, phase: "End"), false, Stops).Should().BeTrue("stops apply to the bot's turn");
+    }
+
+    [Fact]
+    public void AutoPass_WithoutAnActionList_NeverPasses()
+    {
+        var prompt = (PriorityPrompt)PromptClassifier.Classify(Make.Dto(nameof(PassPriorityCommand)));
+        AutoPass.ShouldPass(prompt, Make.View(), false, Stops).Should().BeFalse();
+    }
+
+    [Fact]
+    public void PriorityCopy_StackDecidesTheWords()
+    {
+        var bolt = new StackItemView(Guid.NewGuid(), "Spell", Make.Bot, "Lightning Bolt", false);
+        PriorityCopy.Heading(Make.Priority(), Make.View(stack: [bolt])).Should().Be("Respond to Lightning Bolt?");
+        PriorityCopy.Primary(Make.View(stack: [bolt])).Should().Be("Resolve");
+        PriorityCopy.Primary(Make.View()).Should().Be("Pass");
+    }
+}

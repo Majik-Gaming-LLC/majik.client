@@ -1,0 +1,89 @@
+using Majik.Client.Presentation.Cards;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Decks;
+
+namespace Majik.Client.Ui.Tests;
+
+public class BoardTests
+{
+    [Fact]
+    public void Lands_IdenticalUntapped_StackTogether_TappedStandAlone()
+    {
+        var groups = LandGroups.Group([
+            Make.Card("Mountain"), Make.Card("Mountain"), Make.Card("Mountain", tapped: true),
+            Make.Card("Steam Vents"), Make.Card("Mountain")]);
+
+        groups.Select(g => (g.Top.Name, g.Count)).Should().Equal(("Mountain", 3), ("Mountain", 1), ("Steam Vents", 1));
+        groups[1].Top.Tapped.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Lands_DifferentHighlight_OrCounters_DoNotStack()
+    {
+        var groups = LandGroups.Group([
+            Make.Card("Forest"), Make.Card("Forest", highlight: CardHighlight.Selectable),
+            Make.Card("Forest", counters: new() { ["Time"] = 1 })]);
+        groups.Should().HaveCount(3);
+    }
+
+    [Theory]
+    [InlineData("Upkeep", 0)]
+    [InlineData("PreCombatMain", 2)]
+    [InlineData("DeclareBlockers", 3)]
+    [InlineData("CombatDamage", 3)]
+    [InlineData("PostCombatMain", 4)]
+    [InlineData("Cleanup", 5)]
+    [InlineData("Untap", -1)]
+    [InlineData(null, -1)]
+    public void PhaseTrack_MapsEngineSteps(string? phase, int segment) =>
+        PhaseTrack.SegmentOf(phase).Should().Be(segment);
+
+    [Fact]
+    public void CardFace_UsesPrintedText_AndSnapshotStats()
+    {
+        var cards = new Make.Cards(new CardInfo("Goblin Guide", "{R}", "Creature — Goblin Scout", "Haste", "2", "2"));
+        var face = CardFace.From(Make.Card("Goblin Guide", land: false, power: 3, toughness: 2,
+            counters: new() { ["+1/+1"] = 1 }), cards);
+
+        face.TypeLine.Should().Be("Creature — Goblin Scout");
+        face.RulesText.Should().Be("Haste");
+        face.PowerToughness.Should().Be("3/2", "current P/T comes from the snapshot");
+        face.Counters.Should().Be("+1/+1 ×1");
+        face.ImageName.Should().Be("Goblin Guide");
+    }
+
+    [Fact]
+    public void CardFace_Hidden_HasNoImage()
+    {
+        var hidden = Make.Card("(hidden)", id: Guid.Empty);
+        CardFace.From(hidden, new Make.Cards()).Should().Be(CardFace.Hidden);
+    }
+
+    [Fact]
+    public void CardFace_Ability_OnTheStack_IsAPlainFrame()
+    {
+        var item = new StackItemView(Guid.NewGuid(), "TriggeredAbility", Make.Me, "Soul-Scar Mage trigger", false);
+        var face = CardFace.ForStackItem(item, new Make.Cards());
+        face.Name.Should().Be("Triggered ability");
+        face.ImageName.Should().BeNull();
+    }
+
+    [Fact]
+    public void DeckSummary_CountsAndColours_ComeFromTheList()
+    {
+        var cards = new Make.Cards(
+            new CardInfo("Mountain", "", "Basic Land — Mountain", "", null, null),
+            new CardInfo("Goblin Guide", "{R}", "Creature — Goblin Scout", "", "2", "2"),
+            new CardInfo("Lightning Helix", "{R}{W}", "Instant", "", null, null),
+            new CardInfo("Boros Charm", "{R/W}{R/W}", "Instant", "", null, null));
+        var list = new[] { "Mountain", "Mountain", "Goblin Guide", "Lightning Helix", "Boros Charm", "Mystery" };
+
+        var s = DeckSummary.From("Burn", list, cards);
+
+        (s.CardCount, s.Lands, s.Creatures, s.Others).Should().Be((6, 2, 1, 3));
+        s.Colours.Should().Be("WR");
+        s.Entries.First().Name.Should().Be("Goblin Guide", "creatures list first");
+        s.Entries.Last().Name.Should().Be("Mountain", "lands list last");
+    }
+}
