@@ -29,7 +29,8 @@ param(
     [switch]$UpdateGolden,
     [switch]$ChangedOnly,
     [switch]$NoBuild,
-    [switch]$DesignReview
+    [switch]$DesignReview,
+    [switch]$Motion
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -41,13 +42,12 @@ $golden = Join-Path $repo 'tests\golden'
 $game = Join-Path $repo 'game'
 $tool = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
 # Clear the previous run's output, keeping what other commands produce here (fidelity
-# side-by-sides, design-review captures). Contents only: the folder may be open elsewhere.
+# side-by-sides, design-review captures, motion). Contents only: the folder may be open elsewhere.
 if (Test-Path $art) {
-    Get-ChildItem $art -Force | Where-Object { $_.Name -notin @('fidelity', 'design-review') } | Remove-Item -Recurse -Force
+    Get-ChildItem $art -Force | Where-Object { $_.Name -notin @('fidelity', 'design-review', 'motion') } | Remove-Item -Recurse -Force
 }
 New-Item -ItemType Directory -Force $art | Out-Null
 $timings = [ordered]@{}
-$tool = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
 
 # ── Design review (online, real images): the gallery plus two via-UI playthroughs at both sizes ──
 if ($DesignReview) {
@@ -138,6 +138,24 @@ if ($tier -eq 'Full') {
             }
             $worst
         }
+    }
+}
+
+# ── Motion capture: Godot's movie writer over a short via-UI game (fixed frame rate, so tweens
+#    are sampled at even steps). A watchable .avi plus a 15 fps PNG sequence with contact sheets. ──
+if ($tier -eq 'Full' -or $Motion) {
+    Step 'motion' {
+        $mo = Join-Path $art 'motion'
+        if (Test-Path $mo) { Get-ChildItem $mo -Force | Remove-Item -Recurse -Force }
+        $frames = Join-Path $mo '1440x900\frames-prowess-vs-burn-s1'
+        New-Item -ItemType Directory -Force $frames | Out-Null
+        $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Prowess', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
+        & $godot --path $game --write-movie "$mo\prowess-vs-burn-s1.avi" --fixed-fps 30 -- @($game_ + '--turns=3') *> "$mo\movie.log"
+        $a = $LASTEXITCODE
+        & $godot --path $game --write-movie "$frames\f.png" --fixed-fps 15 -- @($game_ + '--turns=2') *> "$mo\frames.log"
+        $b = $LASTEXITCODE
+        & $tool design-review --dir $mo | Write-Host
+        [math]::Max($a, $b)
     }
 }
 

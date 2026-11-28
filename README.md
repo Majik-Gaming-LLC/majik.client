@@ -134,11 +134,12 @@ runs under `dotnet test Majik.Client.sln` (the UI scenario tests skip unless
 | Some scenario tests | `tools/visual-check.ps1 -Tests "FullyQualifiedName~BoardScenarios"` | |
 | Accept the current look | `tools/visual-check.ps1 -UpdateGolden` (rewrites `tests/golden/`; never touched otherwise) | as Quick |
 | Design review (online, real card images) | `tools/visual-check.ps1 -DesignReview`: every gallery scene plus two via-UI playthroughs (Prowess vs Burn, Dimir Midrange vs Azorius Control; the first screen of each prompt kind and the board every third turn from turn 6) at 1440x900 and 1280x720, all images fetched before any capture; a JSON sidecar per frame and contact sheets, in `artifacts/visual-check/design-review/` | several minutes |
+| Motion (also in `-Full`) | `tools/visual-check.ps1 -Motion`: Godot's movie writer over a short via-UI game (Prowess vs Burn, seed 1, offline): `motion/prowess-vs-burn-s1.avi` (30 fps, 3 turns, to watch) and a 15 fps PNG sequence for 2 turns with contact sheets in `motion/1440x900/` | about 40 s |
 | Compare with the Nightglass mockups | render the mockups to PNG, shoot the gallery's mockup scenes (`--gallery --only=mock`), then `dotnet run --project tools/VisualCheck -- fidelity --mock <mockup pngs> --build <shots> --out artifacts/visual-check/fidelity/offline --pairs "Nightglass=90-mock-respond-to-bolt,Attack=91-mock-attack,..."` | |
 
 Output goes to `artifacts/visual-check/` (gitignored): `report.html` (open it), `report.json`,
 `golden/` (captures, diff images, `golden.json`), `audit/` (frame records), `review/`. A run
-clears the folder except `fidelity/` and `design-review/` (other commands write those). The exit
+clears the folder except `fidelity/`, `design-review/` and `motion/` (other commands write those). The exit
 code is 0 only when every hard check passed. `-ChangedOnly` packages only frames whose golden
 changed or that have audit findings.
 

@@ -75,8 +75,11 @@ public static class Program
                     Source = parts.Length > 1 ? parts[1] : "",
                     Width = img.Width,
                     Height = img.Height,
-                    Images = "online (Scryfall, every image fetched before capture)",
-                    Purpose = parts.Length > 1 && parts[1].StartsWith("play", StringComparison.Ordinal)
+                    Images = parts.Length > 1 && parts[1].StartsWith("frames", StringComparison.Ordinal)
+                        ? "offline (local image cache only, no network)" : "online (Scryfall, every image fetched before capture)",
+                    Purpose = parts.Length > 1 && parts[1].StartsWith("frames", StringComparison.Ordinal)
+                        ? "motion: consecutive frames at 15 fps (Godot movie writer, fixed frame rate)"
+                        : parts.Length > 1 && parts[1].StartsWith("play", StringComparison.Ordinal)
                         ? "via-UI playthrough: the first screen of each prompt kind, and the board every third turn from turn 6"
                         : "gallery scene: a scripted moment (mockup scenes 90-94, modals, stress board)",
                     Look = "Nightglass mockups (docs/superpowers/specs/nightglass-mockups) are the reference",

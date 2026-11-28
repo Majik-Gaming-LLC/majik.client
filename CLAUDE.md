@@ -183,7 +183,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 
 - `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens, about 1.5 min; `-Full`:
   plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-DesignReview`:
-  online gallery + two via-UI playthroughs at both sizes with sidecars and contact sheets;
+  online gallery + two via-UI playthroughs at both sizes with sidecars and contact sheets; `-Motion`
+  (also in Full): `--write-movie` .avi plus a 15 fps PNG sequence with contact sheets;
   `-Scenes`, `-Tests`, `-UpdateGolden`, `-ChangedOnly`). `tools/VisualCheck fidelity` builds
   mockup / build side-by-sides. Run Quick after a UI change, Full before a milestone. It is
   not in `dotnet test` and not a CI gate. Output: `artifacts/visual-check/` (gitignored).
