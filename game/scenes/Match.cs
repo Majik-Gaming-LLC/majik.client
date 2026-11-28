@@ -131,6 +131,7 @@ public partial class Match : Control
             StackColumn = stackRegion,
         }.Full();
         Board.Destination = Destination;
+        Board.FocusExit = Cluster.Primary;
         Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
         Board.CardClicked += (node, button) =>
         {

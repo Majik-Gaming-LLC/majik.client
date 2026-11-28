@@ -120,6 +120,25 @@ public partial class BoardView : Control
         Layout(pass);
     }
 
+    /// <summary>Where Tab goes after the last focusable card (the big button).</summary>
+    public Control? FocusExit { get; set; }
+
+    /// <summary>Tab order over the cards in layout order (rows, then the hand left to right, then
+    /// the stack), not draw order: a focused hand card is raised to the front of the draw order,
+    /// and Godot's default Tab order (tree order) would then leave the board after it.</summary>
+    private void LinkFocus(IEnumerable<CardNode> layoutOrder)
+    {
+        var chain = layoutOrder.Where(n => n.FocusMode == FocusModeEnum.All).ToList();
+        foreach (var n in _nodes.Values.Where(n => n.FocusMode != FocusModeEnum.All))
+            n.FocusNext = n.FocusPrevious = new NodePath();
+        for (var i = 0; i < chain.Count; i++)
+        {
+            var next = i + 1 < chain.Count ? chain[i + 1] : FocusExit;
+            chain[i].FocusNext = next != null ? chain[i].GetPathTo(next) : new NodePath();
+            chain[i].FocusPrevious = i > 0 ? chain[i].GetPathTo(chain[i - 1]) : new NodePath();
+        }
+    }
+
     private readonly Dictionary<Guid, string?> _pileOf = new();
     private readonly Dictionary<Guid, Box> _regionOf = new();
 
@@ -263,6 +282,7 @@ public partial class BoardView : Control
         // Draw order = desired z (child order also decides which card gets the click).
         var order = wants.OrderBy(w => w.Z).Select(w => _nodes[w.Key]).ToList();
         for (var i = 0; i < order.Count; i++) MoveChild(order[i], i);
+        LinkFocus(wants.Select(w => _nodes[w.Key]));
         LaidOut?.Invoke();
     }
 

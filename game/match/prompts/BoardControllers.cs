@@ -58,19 +58,19 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
             return;
         }
         var abilities = prompt.AbilitiesOf(card.InstanceId);
-        var choices = new List<(string Label, Action Do)>();
+        var choices = new List<(string Label, Action Do, string Tag)>();
         foreach (var a in abilities)
         {
             var text = card.Abilities.FirstOrDefault(d => d.Id == a.AbilityId)?.Description;
             if (a.Kind == "Mana" && card.ProducedManaColors.Length > 1)
             {
                 foreach (var colour in card.ProducedManaColors)
-                    choices.Add(($"Add {{{colour}}}", () => Submit(Intents.Activate(a, colour.ToString()))));
+                    choices.Add(($"Add {{{colour}}}", () => Submit(Intents.Activate(a, colour.ToString())), $"ability:{a.AbilityId}|{colour}"));
             }
             else
             {
                 var label = text is { Length: > 0 } ? text : a.Kind == "Mana" ? $"Add {{{card.ProducedManaColors}}}" : $"{a.Kind} ability";
-                choices.Add((label, () => Submit(Intents.Activate(a))));
+                choices.Add((label, () => Submit(Intents.Activate(a)), $"ability:{a.AbilityId}|"));
             }
         }
         if (choices.Count == 1)
@@ -83,8 +83,8 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         _menu?.QueueFree();
         var menu = _menu = new PopupPanel();
         var rows = UiKit.VBox(4);
-        foreach (var (label, act) in choices)
-            rows.AddChild(new RichRow(label, () => { menu.Hide(); act(); }, minHeight: 40).MinSize(260, 0));
+        foreach (var (label, act, tag) in choices)
+            rows.AddChild(ModalController.Tagged(new RichRow(label, () => { menu.Hide(); act(); }, minHeight: 40).MinSize(260, 0), tag));
         menu.AddChild(UiKit.Margin(rows, 6, 6, 6, 6));
         Screen.ModalLayer.AddChild(menu);
         menu.Position = (Vector2I)GetMouse();

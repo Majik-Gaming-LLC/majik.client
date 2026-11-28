@@ -83,6 +83,10 @@ public sealed class MatchViewModel
     /// submit result is applied on the owner thread), whenever any property may have changed.</summary>
     public event Action? Changed;
 
+    /// <summary>A command is being sent (raised on the calling thread, before the session answers):
+    /// lets a debug driver see that a click on screen produced an answer.</summary>
+    public event Action<GameCommand>? Submitted;
+
     /// <summary>Drain the session, re-snapshot, and raise <see cref="Changed"/> once if anything
     /// moved. Cheap when nothing is queued: call it every frame.</summary>
     public void Pump()
@@ -145,6 +149,7 @@ public sealed class MatchViewModel
         ArgumentNullException.ThrowIfNull(command);
         var answering = CurrentPrompt;
         IsSubmitting = true;
+        Submitted?.Invoke(command);
         SubmitResult result;
         try
         {

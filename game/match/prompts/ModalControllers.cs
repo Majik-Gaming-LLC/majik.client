@@ -97,9 +97,19 @@ public abstract class ModalController : PromptController
     }
 
     protected CardTile Tile(CardSnapshotDto card, Action? onClick) =>
-        new(CardFace.FromName(card.Name, Cards, card.Power, card.Toughness), TileSize, onClick);
+        Tagged(new CardTile(CardFace.FromName(card.Name, Cards, card.Power, card.Toughness), TileSize, onClick), card.InstanceId.ToString());
 
-    protected CardTile Tile(CardView card, Action? onClick) => new(CardFace.From(card, Cards), TileSize, onClick);
+    protected CardTile Tile(CardView card, Action? onClick) => Tagged(new CardTile(CardFace.From(card, Cards), TileSize, onClick), card.InstanceId.ToString());
+
+    /// <summary>What a control answers (an id, "mode:2", "up:1"...), for the debug UI driver
+    /// (debug/UiDriver), which finds the on-screen control for the answer it was told to give.</summary>
+    public const string AnswerMeta = "answer";
+
+    public static T Tagged<T>(T control, string answer) where T : Control
+    {
+        control.SetMeta(AnswerMeta, answer);
+        return control;
+    }
 
     /// <summary>A wrapping row of cards that scrolls when long.</summary>
     protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1200)
@@ -249,11 +259,11 @@ public sealed class PilesController : ModalController
             {
                 var card = _cards.FirstOrDefault(c => c.InstanceId == id);
                 var face = card != null ? CardFace.FromName(card.Name, Cards, card.Power, card.Toughness) : CardFace.FromName(LabelOf(id), Cards);
-                var t = new CardTile(face, Tokens.CardModalSmall, () => { _sort.Move(id); Rebuild(); });
+                var t = Tagged(new CardTile(face, Tokens.CardModalSmall, () => { _sort.Move(id); Rebuild(); }), id.ToString());
                 t.SetLook(first ? CardGlow.Selectable : CardGlow.None, false, first && Prompt is not ChoicePrompt ? (i == 0 ? "Top" : $"{i + 1}") : null);
                 var box = VBox(4, t);
                 if (first && i > 0 && Prompt is not ChoicePrompt)
-                    box.AddChild(Button("Earlier", V.Chip, () => { _sort.Earlier(id); Rebuild(); }, 30).Tip($"Put {face.Name} above the card before it"));
+                    box.AddChild(Tagged(Button("Earlier", V.Chip, () => { _sort.Earlier(id); Rebuild(); }, 30).Tip($"Put {face.Name} above the card before it"), $"earlier:{id}"));
                 return (Control)box;
             }).ToList();
             var row = new HFlowContainer { CustomMinimumSize = new Vector2(440, 200) };
@@ -322,8 +332,8 @@ public sealed class ListController : ModalController
                 shell.Set("Choose a mode", m.Text, "Click the mode you want.");
                 // CR 700.2: a mode the engine marks unchoosable is shown, disabled, with its reason.
                 foreach (var mode in m.Modes)
-                    list.AddChild(new RichRow(mode.Text, () => Submit(Intents.ChooseMode(mode)),
-                        mode.IsChoosable ? null : mode.UnavailableReason ?? "This mode can't be chosen now.", 52) { Disabled = !mode.IsChoosable });
+                    list.AddChild(Tagged(new RichRow(mode.Text, () => Submit(Intents.ChooseMode(mode)),
+                        mode.IsChoosable ? null : mode.UnavailableReason ?? "This mode can't be chosen now.", 52) { Disabled = !mode.IsChoosable }, $"mode:{mode.Index}"));
                 break;
 
             case OrderTriggersPrompt or ChoicePrompt { IsOrderAll: true }:
@@ -336,7 +346,7 @@ public sealed class ListController : ModalController
                     var row = HBox(8,
                         Label($"{i + 1}.", V.Heading).MinSize(34, 0),
                         Label(LabelOf(_order.Items[i]), null, wrap: true).Expand(true, false),
-                        Button("Up", V.Chip, () => { _order.MoveUp(index); Rebuild(); }, 36),
+                        Tagged(Button("Up", V.Chip, () => { _order.MoveUp(index); Rebuild(); }, 36), $"up:{i}"),
                         Button("Down", V.Chip, () => { _order.MoveDown(index); Rebuild(); }, 36));
                     ((Button)row.GetChild(2)).Disabled = i == 0;
                     ((Button)row.GetChild(3)).Disabled = i == _order.Items.Count - 1;
@@ -369,6 +379,7 @@ public sealed class ListController : ModalController
                         Rebuild();
                     }, unavailable);
                     b.ToggleMode = true;
+                    Tagged(b, o.Id.ToString());
                     b.SetPressedNoSignal(OrderedPick ? at >= 0 : _picks!.IsPicked(o.Id));
                     // Full: the rest are disabled until one is taken back.
                     if (!OrderedPick && c.Max > 1 && !_picks!.IsPicked(o.Id) && _picks.Picked.Count >= c.Max) b.Disabled = true;
@@ -407,7 +418,7 @@ public sealed class NumberController : ModalController
         if (prompt is DamageDivisionPrompt d) _split = new DamageSplit(d);
     }
 
-    private static Control Stepper(string value, Action down, Action up, bool canDown, bool canUp)
+    private static Control Stepper(string value, Action down, Action up, bool canDown, bool canUp, string tag = "")
     {
         var minus = Button("-", V.Secondary, down, 48).MinSize(56, 48);
         var plus = Button("+", V.Secondary, up, 48).MinSize(56, 48);
@@ -418,6 +429,9 @@ public sealed class NumberController : ModalController
         minus.Disabled = !canDown;
         plus.Disabled = !canUp;
         var label = Label(value, V.Title, HorizontalAlignment.Center).MinSize(90, 0);
+        Tagged(minus, "minus" + tag);
+        Tagged(plus, "plus" + tag);
+        Tagged(label, "value" + tag);
         var box = HBox(14, minus, label, plus);
         box.Alignment = BoxContainer.AlignmentMode.Center;
         return box;
@@ -443,7 +457,7 @@ public sealed class NumberController : ModalController
                 var index = i;
                 var row = HBox(12, Label(d.Targets[i].Name, V.Heading).Expand(true, false),
                     Stepper(_split.Amounts[i].ToString(), () => { _split.Decrease(index); Rebuild(); }, () => { _split.Increase(index); Rebuild(); },
-                        _split.Amounts[i] > 1, _split.Remaining > 0));
+                        _split.Amounts[i] > 1, _split.Remaining > 0, $":{d.Targets[i].TargetId}"));
                 shell.Body.AddChild(Panel(V.Info, row));
             }
             shell.AddButton("Deal damage", V.Primary, () => Submit(_split.Command())).Disabled = !_split.CanConfirm;

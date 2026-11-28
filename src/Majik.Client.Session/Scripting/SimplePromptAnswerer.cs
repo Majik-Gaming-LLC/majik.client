@@ -46,6 +46,10 @@ public sealed class SimplePromptAnswerer
             : Has(nameof(ChooseCardsToBottomCommand)) ? Bottom(prompt, state)
             // Priority: PassPriorityCommand plus any of land / cast / activate (CR 117.3d — passing is always legal).
             : Has(nameof(PassPriorityCommand)) ? Priority(prompt, state)
+            // CR 601.2g-h: when the engine says auto-pay cannot pay (and the script cannot pick
+            // sources), take the cast back (CancelCastCommand is offered at the mana prompt).
+            : Has(nameof(ChooseManaCommand)) && prompt.ManaPayment is { AutoPayAvailable: false } && Has(nameof(CancelCastCommand))
+                ? new CancelCastCommand()
             // Empty source list = engine auto-pay (ManaPaymentResolver.TryAutoSelectSources).
             : Has(nameof(ChooseManaCommand)) ? new ChooseManaCommand([])
             : Has(nameof(ChooseTargetsCommand)) ? Targets(prompt)

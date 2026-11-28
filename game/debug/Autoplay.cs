@@ -60,6 +60,13 @@ public partial class Autoplay : Node
             AddChild(_live);
             _turns = a.GetInt("turns", 6);
         }
+        if (a.Has("via-ui"))
+        {
+            var input = a.Get("via-ui") == "keyboard" ? DriveInput.Keyboard : DriveInput.Mouse;
+            _reportDir = a.Get("audit") is { Length: > 0 } rd ? rd : ProjectSettings.GlobalizePath("user://via-ui");
+            _driver = new UiDriver(input, CaptureNow);
+            AddChild(_driver);
+        }
         if (a.Has("audit-every") && a.Get("audit") is { Length: > 0 } auditDir)
         {
             _every = new Screenshots(System.IO.Path.Combine(auditDir, "img")) { Settle = 0.5 };
@@ -76,6 +83,7 @@ public partial class Autoplay : Node
     {
         if (_done) return;
         _done = true;
+        if (_driver != null) WriteDriverReport();
         GD.PrintErr($"[autoplay] FAILED ({code}): {why}");
         SessionHost.Instance.Quit(code);
     }
@@ -83,14 +91,49 @@ public partial class Autoplay : Node
     private void Succeed()
     {
         if (_done) return;
+        if (_driver != null)
+        {
+            WriteDriverReport();
+            if (_driver.Failures.Count > 0)
+            {
+                _done = true;
+                GD.PrintErr($"[autoplay] FAILED (6): {_driver.Failures.Count} on-screen answer(s) did not work");
+                SessionHost.Instance.Quit(6);
+                return;
+            }
+        }
         _done = true;
         Log("done: exit 0");
         SessionHost.Instance.Quit(0);
     }
 
+    private UiDriver? _driver;
+    private int _driven;
+    private string _reportDir = "";
+
+    /// <summary>Save the screen now (a driver failure), returning the file.</summary>
+    private string? CaptureNow(string name)
+    {
+        var dir = System.IO.Path.Combine(_reportDir, "img");
+        System.IO.Directory.CreateDirectory(dir);
+        var path = System.IO.Path.Combine(dir, name + ".png");
+        return GetViewport().GetTexture().GetImage().SavePng(path) == Error.Ok ? path : null;
+    }
+
+    private void WriteDriverReport()
+    {
+        var o = SessionHost.Instance.Options;
+        var name = $"via-ui-{_driver!.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.BotDeck}-s{o?.Seed}".ToLowerInvariant();
+        System.IO.Directory.CreateDirectory(_reportDir);
+        var report = new { Input = _driver.Input.ToString(), Game = name, _driver.Exercised, _driver.AutoAnswered, _driver.Failures };
+        System.IO.File.WriteAllText(System.IO.Path.Combine(_reportDir, name + ".json"),
+            System.Text.Json.JsonSerializer.Serialize(report, VisualRecorder.Json));
+        Log($"via-ui: exercised {string.Join(", ", _driver.Exercised.Select(kv => $"{kv.Key} {kv.Value}"))}; failures {_driver.Failures.Count}");
+    }
+
     public override void _Process(double delta)
     {
-        if (_done || _shots is { Busy: true } || _live is { Busy: true } || _every is { Busy: true }) return;
+        if (_done || _driver is { Busy: true } || _shots is { Busy: true } || _live is { Busy: true } || _every is { Busy: true }) return;
         var host = SessionHost.Instance;
         var scene = GetTree().CurrentScene;
         if (scene != _scene)
@@ -244,6 +287,12 @@ public partial class Autoplay : Node
         }
         _answered = prompt;
         _sinceAnswer = 0;
+        if (_driver != null && GetTree().CurrentScene is Match screen)
+        {
+            var o = SessionHost.Instance.Options!;
+            _driver.Drive(screen, vm, prompt, command, $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-t{vm.View.TurnNumber}-{++_driven:000}".ToLowerInvariant());
+            return;
+        }
         _ = vm.Submit(command);
     }
 }

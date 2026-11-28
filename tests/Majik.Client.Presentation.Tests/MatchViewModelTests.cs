@@ -288,4 +288,17 @@ public class MatchViewModelTests
         _vm.CurrentPrompt!.IsEmptyRequired.Should().BeTrue();
         _vm.Log.Count(l => l.EventType == "PromptDefect").Should().Be(2);
     }
+
+    [Fact]
+    public void Submit_RaisesSubmittedWithTheCommand_BeforeTheSessionAnswers()
+    {
+        var seen = new List<Majik.Core.Api.Commands.GameCommand>();
+        _vm.Submitted += seen.Add;
+        var command = Intents.Pass();
+        _session.Responder = _ => Task.FromResult(SubmitResult.Ok);
+
+        Finish(_vm.Submit(command));
+
+        seen.Should().ContainSingle().Which.Should().BeSameAs(command);
+    }
 }

@@ -55,6 +55,13 @@ public class SimplePromptAnswererTests
             .Should().BeOfType<PassPriorityCommand>();
 
     [Fact]
+    public void PayMana_WhenTheEngineSaysAutoPayCannotPay_CancelsTheCast() =>
+        Answer(Prompt(nameof(ChooseManaCommand), nameof(CancelCastCommand)) with
+        {
+            ManaPayment = new ManaPaymentViewDto(null, Guid.NewGuid(), "Kozilek's Command", "{X}{C}{C}", "{X}{C}{C}", AutoPayAvailable: false),
+        }).Should().BeOfType<CancelCastCommand>();
+
+    [Fact]
     public void PayMana_AutoPays() =>
         Answer(Prompt(nameof(ChooseManaCommand), nameof(CancelCastCommand)))
             .Should().BeOfType<ChooseManaCommand>().Which.SourceInstanceIds.Should().BeEmpty();
