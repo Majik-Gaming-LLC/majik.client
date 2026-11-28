@@ -14,6 +14,18 @@ public enum BoardZone { Hand, Battlefield, Stack, Modal }
 /// <summary>How a card looks by default, from the view's highlight alone.</summary>
 public readonly record struct CardLook(CardGlow Glow, bool Dim);
 
+/// <summary>Combat colours (CR 508 / 509), by the fixed meaning: a creature that can attack or
+/// block is actionable (gold); a declared attacker is ember; an assigned blocker is green; the
+/// attackers an armed blocker may block are its targets (cyan).</summary>
+public static class CombatGlow
+{
+    public static CardGlow Attacker(bool declared) => declared ? CardGlow.Attacking : CardGlow.Playable;
+
+    public static CardGlow Blocker(bool assigned) => assigned ? CardGlow.Blocking : CardGlow.Playable;
+
+    public const CardGlow AttackerToBlock = CardGlow.Selectable;
+}
+
 public static class CardVisuals
 {
     /// <summary>

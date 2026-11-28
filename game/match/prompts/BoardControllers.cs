@@ -254,7 +254,7 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
     }
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback) =>
-        _plan.IsAttacking(card.InstanceId) ? new CardLook(CardGlow.Attacking, false) : fallback;
+        _plan.IsAttacking(card.InstanceId) ? new CardLook(CombatGlow.Attacker(declared: true), false) : fallback;
 
     public override (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone) =>
         _plan.IsAttacking(card.InstanceId) ? ("Attacking", CardGlow.Attacking) : (null, CardGlow.None);
@@ -324,9 +324,9 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback)
     {
-        if (_plan.Armed == card.InstanceId) return new CardLook(CardGlow.Chosen, false);
-        if (_plan.AttackerOf(card.InstanceId) != null) return new CardLook(CardGlow.Blocking, false);
-        if (_plan.Armed != null && prompt.AttackerIds.Contains(card.InstanceId)) return new CardLook(CardGlow.Chosen, false);
+        // The blocker being assigned and the assigned ones: green; the attackers it may block: cyan.
+        if (_plan.Armed == card.InstanceId || _plan.AttackerOf(card.InstanceId) != null) return new CardLook(CombatGlow.Blocker(assigned: true), false);
+        if (_plan.Armed != null && prompt.AttackerIds.Contains(card.InstanceId)) return new CardLook(CombatGlow.AttackerToBlock, false);
         return fallback;
     }
 

@@ -129,6 +129,20 @@ public class BoardTests
         CardFace.ForStackItem(item, new Make.Cards(), hidden).Source.Should().BeNull();
     }
 
+    // Fixed colour meaning: gold = actionable, ember = attacking, green = assigned blocker; cyan
+    // only for targets (what an armed blocker may block).
+    [Fact]
+    public void CombatGlow_EligibleIsGold_DeclaredIsEmber_AssignedIsGreen()
+    {
+        CombatGlow.Attacker(declared: false).Should().Be(CardGlow.Playable);
+        CombatGlow.Attacker(declared: true).Should().Be(CardGlow.Attacking);
+        CombatGlow.Blocker(assigned: false).Should().Be(CardGlow.Playable);
+        CombatGlow.Blocker(assigned: true).Should().Be(CardGlow.Blocking);
+        CombatGlow.AttackerToBlock.Should().Be(CardGlow.Selectable);
+        var bear = Make.Card("Bear", land: false, highlight: CardHighlight.Playable);
+        CardVisuals.Default(bear, BoardZone.Battlefield, InteractionTests.Prompt("attackers")).Glow.Should().Be(CardGlow.Playable);
+    }
+
     [Fact]
     public void DeckSummary_CountsAndColours_ComeFromTheList()
     {

@@ -359,13 +359,13 @@ public class MatchViewBuilderTests
 
         var attack = MatchViewBuilder.Build(state, Me,
             Classify(Prompt(nameof(DeclareAttackersCommand)) with { EligibleAttackerIds = [mine.InstanceId] }));
-        attack.You.NonLands.Single(c => c.Name == "Bear").Highlight.Should().Be(CardHighlight.Selectable);
+        attack.You.NonLands.Single(c => c.Name == "Bear").Highlight.Should().Be(CardHighlight.Playable, "a creature that can attack is actionable: gold");
         attack.You.NonLands.Single(c => c.Name == "Fresh").IsHighlighted.Should().BeFalse();
 
         var block = MatchViewBuilder.Build(state, Me,
             Classify(Prompt(nameof(DeclareBlockersCommand)) with { AttackerIds = [theirs.InstanceId], EligibleBlockerIds = [mine.InstanceId] }));
         block.Opponent.NonLands.Single().Highlight.Should().Be(CardHighlight.Attacking);
-        block.You.NonLands.Single(c => c.Name == "Bear").Highlight.Should().Be(CardHighlight.Selectable);
+        block.You.NonLands.Single(c => c.Name == "Bear").Highlight.Should().Be(CardHighlight.Playable, "a creature that can block is actionable: gold");
     }
 
     [Fact]

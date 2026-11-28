@@ -100,8 +100,9 @@ public static class MatchViewBuilder
                     .ToDictionary(g => g.Key, g => (IReadOnlyList<AbilityRefDto>)g.ToList()),
             },
             TargetsPrompt t => None with { Selectable = t.CandidateIds.ToHashSet() },
-            AttackersPrompt a => None with { Selectable = a.EligibleAttackerIds.ToHashSet() },
-            BlockersPrompt b => None with { Selectable = b.EligibleBlockerIds.ToHashSet(), Attacking = b.AttackerIds.ToHashSet() },
+            // A creature that can attack or block is actionable (gold), not a target (cyan).
+            AttackersPrompt a => None with { Playable = a.EligibleAttackerIds.ToHashSet() },
+            BlockersPrompt b => None with { Playable = b.EligibleBlockerIds.ToHashSet(), Attacking = b.AttackerIds.ToHashSet() },
             ChoicePrompt c => None with { Selectable = c.Options.Where(o => o.Kind != "Value").Select(o => o.Id).ToHashSet() },
             DamageDivisionPrompt d => None with { Selectable = d.Targets.Select(t => t.TargetId).ToHashSet() },
             // CR 103.4 — the bottom prompt asks for cards from the viewer's own hand.
