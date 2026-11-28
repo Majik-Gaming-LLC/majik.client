@@ -100,6 +100,14 @@ public abstract class PromptController : IBoardOverlay
 
     protected Vector2 PlateCentre(bool you) => Screen.Centre(you ? Screen.YourPlate.LifeRing : Screen.OppPlate.LifeRing);
 
+    /// <summary>Just under a player's plate (its zone row), under the life total, in board coordinates.</summary>
+    protected Vector2 PlateFoot(bool you)
+    {
+        var plate = you ? Screen.YourPlate : Screen.OppPlate;
+        var r = plate.GetGlobalRect();
+        return new Vector2(PlateCentre(you).X, r.End.Y - Screen.Board.GetGlobalRect().Position.Y + 8);
+    }
+
     protected string NameOf(Guid id) =>
         View.FindCard(id)?.Name
         ?? (id == View.You.Id ? "you" : id == View.Opponent.Id ? View.Opponent.ShortName : null)

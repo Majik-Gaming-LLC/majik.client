@@ -119,7 +119,8 @@ public abstract class ModalController : PromptController
         flow.AddThemeConstantOverride("v_separation", 10);
         foreach (var t in tiles) flow.AddChild(t);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1200), Mathf.Min(560, 44 + 250 * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
+        var rowHeight = flow.GetChildCount() > 0 && flow.GetChild(0) is Control first ? first.CustomMinimumSize.Y + 41 : 250;
+        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1320), Mathf.Min(560, 44 + rowHeight * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
         flow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         // Room for the glows, which a scroll container would otherwise clip.
         var pad = Margin(flow, 32, 22, 32, 22);
@@ -142,8 +143,11 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
         switch (Prompt)
         {
             case MulliganPrompt:
+                // Board E's opening hand: a full sheet with the hand large.
+                shell.Sheet = true;
+                TileSize = Tokens.CardMulligan;
                 shell.Set("Opening hand", "Keep this hand?", $"{View.You.Hand.Count} cards. A mulligan shuffles it away and draws a new hand; you then put cards on the bottom.");
-                shell.Body.AddChild(CardRow(View.You.Hand.Select(c => (Control)Tile(c, null))));
+                shell.Body.AddChild(CardRow(View.You.Hand.Select(c => (Control)Tile(c, null)), 1320));
                 shell.AddButton("Keep hand", V.Primary, () => Submit(Intents.Keep()));
                 shell.AddButton("Mulligan", V.Secondary, () => Submit(Intents.Mulligan()));
                 break;

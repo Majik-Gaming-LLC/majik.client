@@ -253,6 +253,13 @@ public partial class Autoplay : Node
     private bool LiveShot(SessionHost host, MatchViewModel vm, PromptModel prompt)
     {
         var kind = LiveKind(prompt, vm.View);
+        // A developed board: the first prompt of every third turn from turn 6.
+        var turn = vm.View.TurnNumber;
+        if (turn >= 6 && turn % 3 == 0 && _liveSeen.Add($"board-t{turn:00}"))
+        {
+            var b = host.Options!;
+            return _live!.Take($"{b.PlayerDeck}-vs-{b.BotDeck}-s{b.Seed}-board-t{turn:00}".ToLowerInvariant());
+        }
         if (!_liveSeen.Add(kind)) return false;
         var o = host.Options!;
         var name = $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-{kind}".ToLowerInvariant();

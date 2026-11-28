@@ -1,4 +1,5 @@
 using Majik.Client.Ui.Layout;
+using Majik.Client.Ui.Board;
 
 namespace Majik.Client.Ui.Tests;
 
@@ -160,5 +161,67 @@ public class LayoutTests
     {
         var p = StackLayout.Arrange(20, new Box(0, 0, 140, 400), 120, 167);
         p[^1].Rect.Bottom.Should().BeLessThanOrEqualTo(400.01f);
+    }
+
+    // ── The stack beside the combat line (Nightglass board E) ──
+    private static readonly Box StackCol = new(1010, 40, 280, 620);
+
+    [Fact]
+    public void Stack_Anchored_TopCardCentresOnTheCombatLine_AtTheRightOfTheColumn()
+    {
+        var p = StackLayout.Arrange(1, StackCol, 140, 195, anchorY: 330);
+        p[0].Rect.CentreY.Should().BeApproximately(330, 0.5f);
+        Bounds(p[0]).Right.Should().BeLessThanOrEqualTo(StackCol.Right + 0.01f);
+        Bounds(p[0]).Right.Should().BeGreaterThan(StackCol.Right - 20);
+    }
+
+    [Fact]
+    public void Stack_Anchored_OlderEntriesFanUpward()
+    {
+        var p = StackLayout.Arrange(3, StackCol, 140, 195, anchorY: 330);
+        p[0].Rect.CentreY.Should().BeApproximately(330, 0.5f);
+        p[1].Rect.Y.Should().BeLessThan(p[0].Rect.Y);
+        p[2].Rect.Y.Should().BeLessThan(p[1].Rect.Y);
+        p[0].Z.Should().BeGreaterThan(p[1].Z);
+    }
+
+    [Theory]
+    [InlineData(1, 330)] [InlineData(4, 330)] [InlineData(12, 330)] [InlineData(3, 60)] [InlineData(3, 700)]
+    public void Stack_Anchored_StaysInsideTheColumn(int count, float anchor)
+    {
+        foreach (var b in StackLayout.Arrange(count, StackCol, 140, 195, anchorY: anchor).Select(Bounds))
+        {
+            b.Y.Should().BeGreaterThanOrEqualTo(StackCol.Y - 0.01f);
+            b.Bottom.Should().BeLessThanOrEqualTo(StackCol.Bottom + 0.01f);
+            b.X.Should().BeGreaterThanOrEqualTo(StackCol.X - 0.01f);
+            b.Right.Should().BeLessThanOrEqualTo(StackCol.Right + 0.01f);
+        }
+    }
+
+    [Theory]
+    [InlineData(0)] [InlineData(2)] [InlineData(4)]
+    public void Hand_Hovered_IsRaisedUprightAndEnlarged_InsideTheBand(int index)
+    {
+        var band = new Box(200, 700, 700, 218);
+        var rest = HandFanLayout.Arrange(5, band, 156, 218);
+        var p = HandFanLayout.Arrange(5, band, 156, 218, hoverIndex: index);
+        p[index].Rect.Width.Should().BeApproximately(156 * HandFanLayout.HoverScale, 0.01f);
+        p[index].Rect.Height.Should().BeApproximately(218 * HandFanLayout.HoverScale, 0.01f);
+        p[index].RotationDegrees.Should().Be(0);
+        p[index].Rect.Y.Should().BeLessThan(rest[index].Rect.Y - HandFanLayout.LiftPlayable);
+        p[index].Rect.X.Should().BeGreaterThanOrEqualTo(band.X - 0.01f);
+        p[index].Rect.Right.Should().BeLessThanOrEqualTo(band.Right + 0.01f);
+    }
+
+    // ── Hand cost tabs: only when the card's own cost is hidden by the next card ──
+    [Fact]
+    public void HandTab_CostCovered_WhenTheNextCardLiesOverTheCostCorner()
+    {
+        var card = new Placement(new Box(100, 700, 156, 218), 0, 0);
+        HandTab.CostCovered(card, new Placement(new Box(152, 700, 156, 218), 0, 1)).Should().BeTrue();
+        // The next card hangs lower than the cost corner: the cost shows.
+        HandTab.CostCovered(card, new Placement(new Box(152, 760, 156, 218), 0, 1)).Should().BeFalse();
+        // The next card starts right of the cost: the cost shows.
+        HandTab.CostCovered(card, new Placement(new Box(250, 700, 156, 218), 0, 1)).Should().BeFalse();
     }
 }

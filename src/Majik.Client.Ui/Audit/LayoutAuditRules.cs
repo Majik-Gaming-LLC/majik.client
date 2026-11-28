@@ -66,6 +66,12 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
 
     /// <summary>A hand card raised and enlarged because the pointer or keyboard focus is on it.</summary>
     public bool Raised { get; init; }
+
+    /// <summary>This node is a screen column ("stack", "log"): columns never intersect.</summary>
+    public string? Column { get; init; }
+
+    /// <summary>A banner that belongs to a column (the "Fizzled" caption in "stack"): it stays inside it.</summary>
+    public string? BannerIn { get; init; }
 }
 
 /// <summary>The prompt side of a frame: what the screen must let the player answer.</summary>
@@ -97,9 +103,14 @@ public static class LayoutAuditRules
     public const string GlowColour = "glow-colour";
     public const string DimClickable = "dim-not-clickable";
     public const string Orphaned = "nothing-orphaned";
+    public const string NoDefectText = "no-defect-text";
+    public const string ColumnsApart = "columns-apart";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart];
+
+    /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
+    public const string DefectScene = "unknown-prompt";
 
     /// <summary>Smallest text, in physical pixels: <c>Tokens.FontBodyMin</c> (13) at the smallest UI
     /// scale (<c>Tokens.MinUiScale</c> 0.9) is 11.7; half a pixel of rounding is allowed.</summary>
@@ -119,11 +130,47 @@ public static class LayoutAuditRules
         CheckAnswerable(frame, findings);
         CheckHighlights(frame, findings);
         CheckOrphans(frame, findings);
+        CheckDefectText(frame, findings);
+        CheckColumns(frame, findings);
         return findings;
     }
 
     private static AuditFinding Hard(AuditFrame f, string rule, AuditNode n, string detail) =>
         new(f.Scene, rule, Severity.Hard, n.Path, n.Rect, detail);
+
+    // ── No defect text ───────────────────────────────────────────────────
+    // An engine-defect line or an UnknownPrompt name on screen means a broken state (a prompt the
+    // client cannot read, or one scene leaking into the next). Exception: the scene made to show it.
+    private static void CheckDefectText(AuditFrame f, List<AuditFinding> o)
+    {
+        if (f.Scene.Contains(DefectScene, StringComparison.OrdinalIgnoreCase)) return;
+        foreach (var n in f.Nodes.Where(n => n.Text is { } t
+            && (t.Contains("defect", StringComparison.OrdinalIgnoreCase) || t.Contains("UnknownPrompt", StringComparison.Ordinal))))
+            o.Add(Hard(f, NoDefectText, n, $"defect text on screen: \"{Short(n.Text)}\""));
+    }
+
+    // ── Columns apart ────────────────────────────────────────────────────
+    // The stack column and the log column never intersect; no stack card reaches into the log;
+    // a column's banner stays inside its column.
+    private static void CheckColumns(AuditFrame f, List<AuditFinding> o)
+    {
+        var columns = f.Nodes.Where(n => n.Column != null).ToList();
+        for (var i = 0; i < columns.Count; i++)
+        for (var j = i + 1; j < columns.Count; j++)
+            if (OverlapArea(columns[i].Rect, columns[j].Rect, Tolerance) > 0)
+                o.Add(Hard(f, ColumnsApart, columns[i], $"the {columns[i].Column} column intersects the {columns[j].Column} column"));
+        foreach (var log in columns.Where(c => c.Column == "log"))
+        foreach (var card in f.Nodes.Where(n => n.Zone == BoardZone.Stack && !n.InModal))
+            if (OverlapArea(card.Rect, log.Rect, Tolerance) > 0)
+                o.Add(Hard(f, ColumnsApart, card, "a stack card reaches into the log column"));
+        foreach (var banner in f.Nodes.Where(n => n.BannerIn != null))
+        {
+            var home = columns.FirstOrDefault(c => c.Column == banner.BannerIn);
+            var r = banner.Rect;
+            if (home is { } h && (r.X < h.Rect.X - Tolerance || r.Right > h.Rect.Right + Tolerance || r.Y < h.Rect.Y - Tolerance || r.Bottom > h.Rect.Bottom + Tolerance))
+                o.Add(Hard(f, ColumnsApart, banner, $"the banner \"{Short(banner.Text)}\" leaves the {banner.BannerIn} column"));
+        }
+    }
 
     // ── On screen ─────────────────────────────────────────────────────────
     // Exception: a hand card sits partly below the window edge by design; it must keep

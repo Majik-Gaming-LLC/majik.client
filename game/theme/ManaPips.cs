@@ -56,6 +56,7 @@ public partial class ManaPips : Control
     /// <summary>One pip centred at <paramref name="c"/>.</summary>
     public static void DrawPip(CanvasItem on, Font font, ManaSymbol s, Vector2 c, float size)
     {
+        font = NightglassTheme.PipFont ?? font;
         var r = size / 2;
         on.DrawCircle(c, r + 0.8f, Tokens.ManaRim, true, -1, true);
         if (s.Colours.Length >= 2)

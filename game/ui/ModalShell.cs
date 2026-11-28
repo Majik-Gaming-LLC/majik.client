@@ -22,7 +22,7 @@ public partial class ModalShell : Control
     {
         this.Full();
         MouseFilter = MouseFilterEnum.Stop;
-        var scrim = new ColorRect { Color = Tokens.Scrim, MouseFilter = MouseFilterEnum.Ignore }.Full();
+        var scrim = _scrim = new ColorRect { Color = Tokens.Scrim, MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(scrim);
 
         Body = VBox(12);
@@ -39,6 +39,18 @@ public partial class ModalShell : Control
         var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
         center.AddChild(_panel);
         AddChild(center);
+    }
+
+    private readonly ColorRect _scrim;
+
+    /// <summary>A full sheet (the opening hand): a near-opaque scrim and a panel across the window.</summary>
+    public bool Sheet
+    {
+        set
+        {
+            _scrim.Color = value ? Tokens.SheetScrim : Tokens.Scrim;
+            if (value) PanelWidth = Mathf.Min(1360, GetViewportRect().Size.X - 48);
+        }
     }
 
     /// <summary>Where the modal's own content goes.</summary>

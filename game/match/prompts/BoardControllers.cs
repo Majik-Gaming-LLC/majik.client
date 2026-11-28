@@ -249,8 +249,9 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
     public override string? PlateStatus(bool you)
     {
         if (you || _plan.Attackers.Count == 0) return null;
+        // Mockup wording: what the defender may take (blocks can lower it).
         var power = _plan.Attackers.Sum(id => View.FindCard(id)?.Power ?? 0);
-        return $"{_plan.Attackers.Count} attacking, {power} power";
+        return $"Taking up to {power}";
     }
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback) =>
@@ -261,9 +262,12 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
 
     public override IEnumerable<Arrow> Arrows()
     {
-        var target = PlateCentre(false);
-        foreach (var id in _plan.Attackers)
-            if (CentreOf(id) is Vector2 from) yield return new Arrow(from, target, Tokens.Ember, Dashed: true);
+        // Board E: no line across the board; an ember marker under the defender's life total.
+        if (_plan.Attackers.Count == 0) yield break;
+        // The head only, just under the defender's plate, pointing up at it. (DrawArrow stops 34 px
+        // short of the target, so the target is 34 px above where the tip should be.)
+        var tip = PlateFoot(false) + new Vector2(0, 2);
+        yield return new Arrow(tip + new Vector2(0, 120), tip - new Vector2(0, 34), Tokens.Ember, Shaft: false);
     }
 
     public override void DebugStage()
@@ -319,7 +323,7 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
     {
         if (!you) return $"Attacking with {prompt.AttackerIds.Count}";
         var unblocked = prompt.AttackerIds.Where(a => !_plan.IsBlocked(a)).ToList();
-        return unblocked.Count == 0 ? null : $"{unblocked.Count} unblocked, {unblocked.Sum(a => View.FindCard(a)?.Power ?? 0)} power";
+        return unblocked.Count == 0 ? null : $"Taking {unblocked.Sum(a => View.FindCard(a)?.Power ?? 0)}";
     }
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback)

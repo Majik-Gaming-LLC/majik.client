@@ -125,7 +125,7 @@ public partial class Match : Control
         var yourLands = Region(100);
         // The band starts LiftPlayable below the room's top, so a raised (playable) card reaches
         // the room's top and no higher: it never covers your lands (layout audit, no-overlap).
-        var handRoom = Region(160);
+        var handRoom = Region(Tokens.HandRoom);
         var handBand = HandBand = new Control { MouseFilter = MouseFilterEnum.Ignore };
         handRoom.AddChild(handBand);
         handBand.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -138,8 +138,15 @@ public partial class Match : Control
         var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
         _stackCaption = Label("On the stack", V.Eyebrow);
         _stackInfo = Label("", V.Small, wrap: true);
-        var stackCol = _stackCol = VBox(10, _stackCaption, stackRegion, _stackInfo).MinSize(214, 0);
+        // The caption sits over the top stack card and the info line under it (placed after layout).
+        _stackCaption.MouseFilter = _stackInfo.MouseFilter = MouseFilterEnum.Ignore;
+        var stackCol = _stackCol = VBox(0, stackRegion).MinSize(214, 0);
         _log = new LogPanel().Expand(true, true);
+        _log.WidthToggled += () =>
+        {
+            _logWide = !_logWide;
+            UpdateLogWidth();
+        };
         // Hovering a trigger's log line shows its stack entry (by AbilityId) like hovering it.
         _log.LinkHovered += ability =>
         {
@@ -148,7 +155,7 @@ public partial class Match : Control
         };
         var upper = HBox(14, stackCol, _log).Expand(true, true);
         Cluster = new ActionCluster();
-        var right = _right = VBox(14, upper, Cluster).MinSize(416, 0);
+        var right = _right = VBox(14, upper, Cluster).MinSize(Tokens.RightColumn, 0);
         GetViewport().SizeChanged += UpdateLogWidth;
         CallDeferred(MethodName.UpdateLogWidth);
         right.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
@@ -174,7 +181,10 @@ public partial class Match : Control
         };
         Board.HoverChanged += OnBoardHover;
         Board.LaidOut += UpdateArrows;
+        Board.LaidOut += PlaceStackLabels;
         AddChild(Board);
+        AddChild(_stackCaption);
+        AddChild(_stackInfo);
 
         Arrows = new ArrowLayer().Full();
         AddChild(Arrows);
@@ -187,6 +197,9 @@ public partial class Match : Control
         YourPlate.ZoneClicked += ShowZone;
         Cluster.Concede += () => _ = Vm.Concede();
     }
+
+    /// <summary>Layout audit: the screen columns that must never intersect ("stack", "log").</summary>
+    public string? ColumnName(Control c) => c == _stackCol ? "stack" : c == _log ? "log" : null;
 
     /// <summary>Gallery: act as if the pointer were over the card or stack object <paramref name="key"/>.</summary>
     public void DebugHover(Guid key) => OnBoardHover(Board.NodeOf(key));
@@ -277,12 +290,17 @@ public partial class Match : Control
     {
         _flash?.QueueFree();
         var label = _flash = Panel(V.Pill, Label(text, V.Tag));
+        label.SetMeta("banner_in", "stack");
         label.MouseFilter = MouseFilterEnum.Ignore;
         label.ZIndex = 50; // over the cards
         label.SelfModulate = Tokens.Ember;
         AddChild(label);
+        // Over the caption, inside the stack column (never over the log).
         var r = _stackCaption.GetGlobalRect();
-        label.Position = r.Position - GetGlobalRect().Position + new Vector2(0, r.Size.Y + 6);
+        var col = _stackCol.GetGlobalRect();
+        var size = label.GetCombinedMinimumSize();
+        var x = Mathf.Clamp(r.Position.X, col.Position.X, col.End.X - size.X);
+        label.Position = new Vector2(x, r.Position.Y) - GetGlobalRect().Position;
         var hold = CardNode.FreezeCues ? 30.0 : 1.4;
         var t = CreateTween();
         t.TweenInterval(hold);
@@ -307,7 +325,7 @@ public partial class Match : Control
             : (v.Stack[0].IsBeingCast
                 ? $"{(v.Stack[0].ControllerId == v.ViewerId ? "You are" : $"{v.Opponent.ShortName} is")} casting {v.Stack[0].Description}"
                 : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : $"{v.Opponent.ShortName}'s")}: {v.Stack[0].Description}")
-              + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more below" : "");
+              + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more behind it" : "");
         _log.Render(Vm.Log, v.You.Name, v.Opponent.ShortName);
         Cluster.SetPhase(v.Phase, v.IsYourTurn);
         Cluster.SetRejection(Rejection);
@@ -357,6 +375,27 @@ public partial class Match : Control
     }
 
     private OppHandRow _oppHand = null!;
+
+    // "On the stack" just above the top card, the info line just under it (inside the column).
+    private void PlaceStackLabels()
+    {
+        if (Board.StackTop is not { } top)
+        {
+            _stackInfo.Visible = false;
+            return;
+        }
+        var origin = Board.GetGlobalRect().Position - GetGlobalRect().Position;
+        var col = _stackCol.GetGlobalRect();
+        var left = col.Position.X - GetGlobalRect().Position.X;
+        var x = Mathf.Max(left, origin.X + top.X);
+        var width = left + col.Size.X - x;
+        _stackCaption.Size = new Vector2(width, 0);
+        _stackCaption.Position = new Vector2(x, origin.Y + Board.StackHighest - _stackCaption.GetCombinedMinimumSize().Y - 12);
+        _stackInfo.Visible = true;
+        _stackInfo.Size = new Vector2(width, 0);
+        // Under the card and its tag pill ("Casting").
+        _stackInfo.Position = new Vector2(x, origin.Y + top.Bottom + Tokens.StackInfoGap);
+    }
 
     private Guid? _hoverStack;
     private Guid? _sourceMarked;
@@ -429,19 +468,20 @@ public partial class Match : Control
     private VBoxContainer _stackCol = null!;
     private VBoxContainer _right = null!;
     private bool _logCollapsed;
+    private bool _logWide;
 
-    /// <summary>The log column: wider in a window at least 1440 px wide (taken from the stack
-    /// column's slack and 26 px of the battlefield; the hand band stays over 600 px), as now in a
-    /// smaller one, and hidden with L (the battlefield takes the room).</summary>
+    /// <summary>The right side (board E): the action cluster's width, split into the stack column
+    /// and a narrow log column above it. The log's widen button gives it the stack column's spare
+    /// room; L hides it (the stack column takes the room).</summary>
     private void UpdateLogWidth()
     {
-        var wide = DisplayServer.WindowGetSize().X >= 1440;
         _log.Visible = !_logCollapsed;
-        var stack = _logCollapsed || !wide ? 214 : 176;
-        var log = _logCollapsed ? 0 : wide ? 252 : 188;
+        var log = _logCollapsed ? 0 : _logWide ? Tokens.LogWide : Tokens.LogCompact;
+        var stack = _logCollapsed ? Tokens.RightColumn : Mathf.Max(Tokens.RightColumn - Tokens.ColumnGap - log, 150);
         _stackCol.CustomMinimumSize = new Vector2(stack, 0);
         _log.CustomMinimumSize = new Vector2(log, 0);
-        _right.CustomMinimumSize = new Vector2(_logCollapsed ? 416 : stack + 14 + log, 0);
+        _log.Wide = _logWide;
+        _right.CustomMinimumSize = new Vector2(_logCollapsed ? Tokens.RightColumn : stack + Tokens.ColumnGap + log, 0);
     }
 
     private Control? FirstFocusable()

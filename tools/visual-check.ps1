@@ -28,7 +28,8 @@ param(
     [string]$Tests,
     [switch]$UpdateGolden,
     [switch]$ChangedOnly,
-    [switch]$NoBuild
+    [switch]$NoBuild,
+    [switch]$DesignReview
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
@@ -39,9 +40,41 @@ $art = Join-Path $repo 'artifacts\visual-check'
 $golden = Join-Path $repo 'tests\golden'
 $game = Join-Path $repo 'game'
 $tool = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
-if (Test-Path $art) { Remove-Item -Recurse -Force $art }
+# Clear the previous run's output, keeping what other commands produce here (fidelity
+# side-by-sides, design-review captures). Contents only: the folder may be open elsewhere.
+if (Test-Path $art) {
+    Get-ChildItem $art -Force | Where-Object { $_.Name -notin @('fidelity', 'design-review') } | Remove-Item -Recurse -Force
+}
 New-Item -ItemType Directory -Force $art | Out-Null
 $timings = [ordered]@{}
+$tool = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
+
+# ── Design review (online, real images): the gallery plus two via-UI playthroughs at both sizes ──
+if ($DesignReview) {
+    $dr = Join-Path $art 'design-review'
+    if (Test-Path $dr) { Get-ChildItem $dr -Force | Remove-Item -Recurse -Force }
+    New-Item -ItemType Directory -Force $dr | Out-Null
+    $start = Get-Date
+    if (-not $NoBuild) { dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null }
+    $plays = @(@('Prowess', 'Burn', 1), @('DimirMidrange', 'AzoriusControl', 2))
+    $worst = 0
+    foreach ($size in '1440x900', '1280x720') {
+        $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
+        & $godot --path $game -- @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery") + $only) *> "$dr\gallery-$size.log"
+        Write-Host "   gallery $size exit $LASTEXITCODE"
+        $worst = [math]::Max($worst, $LASTEXITCODE)
+        foreach ($p in $plays) {
+            $run = "play-$($p[0])-vs-$($p[1])-s$($p[2])".ToLower()
+            & $godot --path $game -- '--autoplay' '--via-ui=mouse' '--online' '--await-images' "--resolution=$size" "--seed=$($p[2])" `
+                "--deck=$($p[0])" "--bot=$($p[1])" "--live=$dr\$size\$run" '--turns=12' '--timeout-s=120' *> "$dr\$run-$size.log"
+            Write-Host "   $run $size exit $LASTEXITCODE"
+            $worst = [math]::Max($worst, $LASTEXITCODE)
+        }
+    }
+    & $tool design-review --dir $dr | Write-Host
+    Write-Host ("design review: {0:n0} s, worst exit {1}; folder {2}" -f ((Get-Date) - $start).TotalSeconds, $worst, $dr)
+    exit $worst
+}
 $failed = [System.Collections.Generic.List[string]]::new()
 
 function Step([string]$name, [scriptblock]$body) {

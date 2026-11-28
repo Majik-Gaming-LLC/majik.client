@@ -187,7 +187,9 @@ public partial class SessionHost : Node
         GoTo(Screens.Match);
     }
 
-    public static readonly TimeSpan ImageWait = TimeSpan.FromSeconds(12);
+    /// <summary>How long the loading screen waits for card images; --await-images (design review)
+    /// waits for all of them.</summary>
+    public static TimeSpan ImageWait => Instance?.Args.Has("await-images") == true ? TimeSpan.FromSeconds(300) : TimeSpan.FromSeconds(12);
 
     /// <summary>The card names of the match being started (for the loading screen's progress).</summary>
     public IReadOnlyList<string> ImageNames { get; private set; } = [];

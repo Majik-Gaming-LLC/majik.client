@@ -143,13 +143,24 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   seven; land-card size, 58 px showing, the count beside them), drawn under the board. The log
   panel is oldest-first and follows new lines unless scrolled up ("New entries" jumps back).
   A tapped painted frame draws its name upright on a pill. With no image a card is the
-  painted frame of `Board/FrameTint` (colours from the engine's printed Colors / ColorIdentity). The log column widens to 252 px at 1440 wide and
-  up (stack column 176); below that it stays 188 (stack 214). L hides or shows the log. `HandFanLayout.MinRestVisible`: every hand card
+  painted frame of `Board/FrameTint` (colours from the engine's printed Colors / ColorIdentity). The right side follows board E: the action cluster's width
+  (`Tokens.RightColumn`, 416) split into the stack column and a narrow log column
+  (`Tokens.LogCompact`, 122; its header button widens it to `Tokens.LogWide`, 252). L hides or
+  shows the log. `HandFanLayout.MinRestVisible`: every hand card
   at rest keeps its top 62% above the window edge. Mana costs are pips from `Tokens.Mana*`
-  (`theme/ManaPips`; chips in the log). A covered hand card shows a cost chip, and its name
+  (`theme/ManaPips`; chips in the log). A covered hand card shows its name on a tab
   only when the printed name is cut (`Ui.Board.HandTab`, `TextFit`).
-- `Majik.Client.Ui.Layout`: `StackLayout` keeps tilted cards inside the column (the caption
-  above stays clear); `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
+- `Majik.Client.Ui.Layout`: `StackLayout` (anchored) centres the top object on the combat line
+  at the right of the stack column, older objects fanning upward, all inside the column; the
+  "On the stack" caption sits over the highest entry and the info line under the top card.
+  Hand cards are `Tokens.CardHand` (156x218, also the canonical card size); the hovered or
+  focused one is raised, upright and `HandFanLayout.HoverScale` larger. A hand card shows a cost
+  chip only when its own cost corner is under the next card (`HandTab.CostCovered`). Button
+  labels are the action; the key is a keycap drawn at the right edge (`Ui.Interaction.KeyHint`
+  splits "Pass  ·  Space"). Declaring attackers draws no line: an ember marker under the
+  defender's plate and "Taking up to N" on it. The opening hand is a full sheet
+  (`ModalShell.Sheet`, `Tokens.CardMulligan`). The preview's painted frame grows downward
+  (`CardNode.FrameHeight`) to show the whole rules text before its type shrinks; never cut. `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
   in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
@@ -159,7 +170,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
   clickable modal tiles.
 - Debug: `--autoplay` (smoke) and `--gallery` (scripted boards, `debug/Gallery.cs`) are
-  offline unless `--online`. `--autoplay --live --turns=N` renders a scripted game and saves the
+  offline unless `--online`. The gallery starts a fresh match per scene (nothing leaks from the
+  scene before; a scene's log is only its `DemoBoards.Logs` events) and, online, fetches every
+  scene's images before the first shot. Scenes 90-94 are the Nightglass mockup moments.
+  `--await-images` makes the loading screen wait for every image (design review). `--autoplay --live --turns=N` renders a scripted game and saves the
   first screen of each prompt kind into `docs/screenshots/live/`; `--freeze-cues` holds every
   event cue at its peak for screenshots. See README for switches.
 - Never open the editor GUI. An export runs Godot in editor mode, which writes `*.cs.uid`
@@ -168,8 +182,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 ## Visual check (README "Visual check")
 
 - `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens, about 1.5 min; `-Full`:
-  plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-Scenes`, `-Tests`,
-  `-UpdateGolden`, `-ChangedOnly`). Run Quick after a UI change, Full before a milestone. It is
+  plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-DesignReview`:
+  online gallery + two via-UI playthroughs at both sizes with sidecars and contact sheets;
+  `-Scenes`, `-Tests`, `-UpdateGolden`, `-ChangedOnly`). `tools/VisualCheck fidelity` builds
+  mockup / build side-by-sides. Run Quick after a UI change, Full before a milestone. It is
   not in `dotnet test` and not a CI gate. Output: `artifacts/visual-check/` (gitignored).
 - Layers: `debug/LayoutAudit.cs` + `Ui.Audit.LayoutAuditRules` (allowed overlaps are listed
   there with reasons: add one there, with a test, never suppress in Godot code);

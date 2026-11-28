@@ -328,3 +328,15 @@ public class RejectionTextTests
     [Fact]
     public void NoReason_IsNull() => RejectionText.For(null, _ => null).Should().BeNull();
 }
+
+public class KeyHintTests
+{
+    [Theory]
+    [InlineData("Pass  ·  Space", "Pass", "Space")]
+    [InlineData("Attack with 1  ·  Space", "Attack with 1", "Space")]
+    [InlineData("Clear blocks  ·  Esc", "Clear blocks", "Esc")]
+    [InlineData("Concede", "Concede", null)]
+    [InlineData("Bot · Burn", "Bot · Burn", null)]
+    public void Split_TheActionFromItsKey(string text, string label, string? key) =>
+        Majik.Client.Ui.Interaction.KeyHint.Split(text).Should().Be((label, key));
+}

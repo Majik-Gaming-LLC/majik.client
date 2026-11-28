@@ -93,8 +93,11 @@ public static class LayoutAudit
             else if (!ctx.OnCard)
             {
                 if (node is BaseButton b) o.Add(Clipped(ButtonOf(b, ctx), ctx));
-                else if (node is Label or RichTextLabel) o.Add(Clipped(TextOf(c, ctx), ctx));
+                else if (node is Label or RichTextLabel)
+                    o.Add(Clipped(TextOf(c, ctx), ctx) with { BannerIn = BannerOf(c) });
             }
+            if (ctx.Match?.ColumnName(c) is { } column)
+                o.Add(new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c)) { Column = column });
         }
         // Inside a scroll container only the part in its viewport is on screen: measure that part
         // (a node scrolled fully out of view is not drawn, so it is not measured).
@@ -102,6 +105,11 @@ public static class LayoutAudit
         if (node is BaseButton { Disabled: true }) ctx = ctx with { Disabled = true };
         foreach (var child in node.GetChildren()) Walk(child, ctx, o);
     }
+
+    // A banner names its column in the "banner_in" meta (on it or its panel).
+    private static string? BannerOf(Control c) =>
+        c.HasMeta("banner_in") ? c.GetMeta("banner_in").AsString()
+        : c.GetParent() is Control p && p.HasMeta("banner_in") ? p.GetMeta("banner_in").AsString() : null;
 
     private static AuditNode Clipped(AuditNode n, Ctx ctx) =>
         ctx.Clip is { } clip && Intersect(clip, n.Rect) is { } r ? n with { Rect = r } : n;

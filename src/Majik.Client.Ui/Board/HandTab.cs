@@ -20,6 +20,29 @@ public static class HandTab
         public bool Any => Cost || Name;
     }
 
+    /// <summary>Where the printed cost sits, as fractions of the card (top right, on the name line).</summary>
+    public const float CostX = 0.86f, CostY = 0.07f;
+
+    /// <summary>The card's own printed cost is hidden: the cost corner lies inside the next card
+    /// (both rotated about their centres). Only then does the strip need a cost chip.</summary>
+    public static bool CostCovered(Majik.Client.Ui.Layout.Placement card, Majik.Client.Ui.Layout.Placement next)
+    {
+        var r = card.Rect;
+        var point = Rotate(new Vector(r.X + r.Width * CostX, r.Y + r.Height * CostY), new Vector(r.CentreX, r.CentreY), card.RotationDegrees);
+        var n = next.Rect;
+        var local = Rotate(point, new Vector(n.CentreX, n.CentreY), -next.RotationDegrees);
+        return local.X >= n.X && local.X <= n.Right && local.Y >= n.Y && local.Y <= n.Bottom;
+    }
+
+    private readonly record struct Vector(float X, float Y);
+
+    private static Vector Rotate(Vector p, Vector c, float degrees)
+    {
+        var a = degrees * MathF.PI / 180f;
+        var (dx, dy) = (p.X - c.X, p.Y - c.Y);
+        return new Vector(c.X + dx * MathF.Cos(a) - dy * MathF.Sin(a), c.Y + dx * MathF.Sin(a) + dy * MathF.Cos(a));
+    }
+
     /// <summary>Width (card pixels) the printed name needs to be read in full.</summary>
     public static float PrintedNameEnd(string name, float cardWidth) =>
         cardWidth * (NameStart + NameCharWidth * (name ?? "").Length) + 4;
@@ -29,11 +52,12 @@ public static class HandTab
     /// false for a frame whose name is not reliably in the strip.</param>
     /// <param name="printedNameEnd">Where the name drawn on the card ends (card pixels), when the
     /// client draws it itself (the painted frame) and so knows; overrides the estimate.</param>
+    /// <param name="costCovered">The card's own cost is hidden by the next card (<see cref="CostCovered"/>).</param>
     public static Tab For(float? visibleWidth, float cardWidth, string name, string manaCost, bool showsImage, bool hidden,
-        float? printedNameEnd = null)
+        float? printedNameEnd = null, bool costCovered = true)
     {
         if (hidden || visibleWidth is not float v || v >= cardWidth - 12 || string.IsNullOrEmpty(name)) return default;
-        var hasCost = !string.IsNullOrEmpty(manaCost);
+        var hasCost = !string.IsNullOrEmpty(manaCost) && costCovered;
         var nameCut = printedNameEnd is float end ? v < end : !showsImage || v < PrintedNameEnd(name, cardWidth);
         return new Tab(hasCost, nameCut);
     }

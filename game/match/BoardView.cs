@@ -74,6 +74,12 @@ public partial class BoardView : Control
     /// <summary>Cards were placed (arrows follow).</summary>
     public event Action? LaidOut;
 
+    /// <summary>Where the top stack object is laid out (board coordinates), or null.</summary>
+    public Box? StackTop { get; private set; }
+
+    /// <summary>The top edge of the highest stack entry (older entries fan upward), board coordinates.</summary>
+    public float StackHighest { get; private set; }
+
     public override void _Ready()
     {
         GetViewport().SizeChanged += () => Request(Pass.Snap);
@@ -204,11 +210,22 @@ public partial class BoardView : Control
             wants.Add(new Want(hand[i].InstanceId, hand[i], null, BoardZone.Hand, fan[i], 6000 + fan[i].Z, true, 0));
         // How much of each covered hand card's left edge stays in view (canonical pixels).
         var strips = new Dictionary<Guid, float>();
+        var costCovered = new HashSet<Guid>();
         for (var i = 0; i + 1 < hand.Count; i++)
             if (i != hover)
+            {
                 strips[hand[i].InstanceId] = (fan[i + 1].Rect.X - fan[i].Rect.X) / (fan[i].Rect.Width / CardNode.Canonical.X);
+                if (HandTab.CostCovered(fan[i], fan[i + 1])) costCovered.Add(hand[i].InstanceId);
+            }
 
-        var stack = StackLayout.Arrange(view.Stack.Count, BoxOf(StackColumn), Tokens.CardStack.X, Tokens.CardStack.Y);
+        // The top of the stack sits beside the combat line (between the two front rows).
+        var combatLine = (BoxOf(OppFront).Bottom + BoxOf(YourFront).Y) / 2;
+        // Room is kept at the column's top for the "On the stack" caption over the highest entry.
+        var column = BoxOf(StackColumn);
+        column = column with { Y = column.Y + Tokens.StackCaptionRoom, Height = column.Height - Tokens.StackCaptionRoom };
+        var stack = StackLayout.Arrange(view.Stack.Count, column, Tokens.CardStack.X, Tokens.CardStack.Y, anchorY: combatLine);
+        StackTop = stack.Count > 0 ? stack[0].Rect : null;
+        StackHighest = stack.Count > 0 ? stack.Min(p => p.Rect.Y) - Tokens.CardStack.Y * 0.04f : 0; // tilt allowance
         for (var i = 0; i < view.Stack.Count; i++)
             _regionOf[view.Stack[i].Id] = BoxOf(StackColumn);
         for (var i = 0; i < view.Stack.Count; i++)
@@ -241,7 +258,7 @@ public partial class BoardView : Control
                 node.SetBottomStrip(w.Item != null && view.Stack.Count > 1 && view.Stack[0].Id != w.Key && _hoverKey != w.Key
                     ? w.Item.Description : null);
             else
-                node.SetStrip(w.Zone == BoardZone.Hand && strips.TryGetValue(w.Key, out var strip) ? strip : null);
+                node.SetStrip(w.Zone == BoardZone.Hand && strips.TryGetValue(w.Key, out var strip) ? strip : null, costCovered.Contains(w.Key));
             if (fresh)
             {
                 var origin = w.Zone == BoardZone.Hand && pass != Pass.Snap ? DrawOrigin() : null;

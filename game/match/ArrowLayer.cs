@@ -4,7 +4,8 @@ using Majik.Client.Game.Theme;
 namespace Majik.Client.Game.Table;
 
 /// <summary>One arrow on the table: targeting (cyan), an attack (ember, dashed) or a block (green).</summary>
-public readonly record struct Arrow(Vector2 From, Vector2 To, Color Colour, bool Dashed = false, bool Head = true);
+/// <param name="Shaft">False: only the head (a marker pointing at <paramref name="To"/>).</param>
+public readonly record struct Arrow(Vector2 From, Vector2 To, Color Colour, bool Dashed = false, bool Head = true, bool Shaft = true);
 
 /// <summary>Draws curved glowing arrows over the board. Purely decorative: no input.</summary>
 public partial class ArrowLayer : Control
@@ -49,7 +50,8 @@ public partial class ArrowLayer : Control
         // Stop the line short of the head.
         var shaft = a.Head ? points[..(n - 1)] : points;
         var glow = a.Colour with { A = 0.28f };
-        if (a.Dashed)
+        if (!a.Shaft) { }
+        else if (a.Dashed)
         {
             for (var i = 0; i + 1 < shaft.Length; i += 2)
             {

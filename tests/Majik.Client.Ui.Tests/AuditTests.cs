@@ -54,6 +54,43 @@ public class LayoutAuditRulesTests
             Text = text, FontPx = px, FontLogicalPx = px, Foreground = fg ?? new Rgba(1, 1, 1), Background = bg ?? new Rgba(0, 0, 0),
         };
 
+    private static AuditNode Column(string name, Box r) => new($"col-{name}", AuditRole.Other, r) { Column = name };
+
+    [Fact]
+    public void DefectText_InTheLogOrHeadline_IsAHardFinding()
+    {
+        Check(Text("Engine prompt defect (no prompt model for [X])")).Should().ContainSingle(f => f.Rule == LayoutAuditRules.NoDefectText);
+        Check(Text("UnknownPrompt")).Should().ContainSingle(f => f.Rule == LayoutAuditRules.NoDefectText);
+        Check(Text("Bot casts Lightning Bolt")).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DefectText_IsExpected_OnlyInTheUnknownPromptScene() =>
+        LayoutAuditRules.Check(new AuditFrame("60-unknown-prompt", Screen, [Text("Engine prompt defect")], null))
+            .Should().NotContain(f => f.Rule == LayoutAuditRules.NoDefectText);
+
+    [Fact]
+    public void StackAndLogColumns_MustNotIntersect()
+    {
+        Check(Column("stack", new Box(1000, 40, 200, 500)), Column("log", new Box(1190, 40, 120, 500)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.ColumnsApart);
+        Check(Column("stack", new Box(1000, 40, 180, 500)), Column("log", new Box(1190, 40, 120, 500))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void StackCard_OverTheLogColumn_IsAFinding() =>
+        Check(Column("log", new Box(1190, 40, 120, 500)), Card("s", new Box(1100, 200, 140, 195), BoardZone.Stack))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.ColumnsApart);
+
+    [Fact]
+    public void Banner_StaysInsideItsColumn()
+    {
+        var banner = new AuditNode("fizzled", AuditRole.Text, new Box(1150, 60, 120, 24)) { Text = "Fizzled", FontPx = 14, FontLogicalPx = 14,
+            Foreground = new Rgba(1, 1, 1), Background = new Rgba(0, 0, 0), BannerIn = "stack" };
+        Check(Column("stack", new Box(1000, 40, 180, 500)), banner).Should().ContainSingle(f => f.Rule == LayoutAuditRules.ColumnsApart);
+        Check(Column("stack", new Box(1000, 40, 280, 500)), banner).Should().BeEmpty();
+    }
+
     [Fact]
     public void ControlInside_IsClean() => Check(Button("a", new Box(10, 10, 100, 40))).Should().BeEmpty();
 

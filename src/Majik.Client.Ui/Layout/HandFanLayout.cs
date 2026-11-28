@@ -12,6 +12,9 @@ public static class HandFanLayout
     public const float LiftHover = 70f;
     public const float ArcDepth = 18f;
 
+    /// <summary>The hovered or focused card is raised, upright and this much larger (board E).</summary>
+    public const float HoverScale = 1.12f;
+
     /// <summary>Each covered card keeps at least this much of its left edge in view, wide enough
     /// for the strip tab (mana cost, then the start of the name). Holds for up to 10 cards in a
     /// band at least 600 px wide; cards shrink to <see cref="MinCardScale"/> first.</summary>
@@ -72,13 +75,18 @@ public static class HandFanLayout
             var y = region.Y + ArcDepth * t * t;
             if (lifted != null && i < lifted.Count && lifted[i]) y -= LiftPlayable;
             var z = i;
+            var box = new Box(left + step * i, y, cardWidth, cardHeight);
             if (i == hoverIndex)
             {
-                y = region.Y - LiftHover;
+                // Raised, upright, enlarged about its centre line, kept inside the band.
+                var w = cardWidth * HoverScale;
+                var h = cardHeight * HoverScale;
+                var x = Math.Clamp(box.CentreX - w / 2, region.X, Math.Max(region.X, region.Right - w));
+                box = new Box(x, region.Y - LiftHover - (h - cardHeight), w, h);
                 tilt = 0;
                 z = count + 1;
             }
-            result[i] = new Placement(new Box(left + step * i, y, cardWidth, cardHeight), tilt, z);
+            result[i] = new Placement(box, tilt, z);
         }
         if (visibleBottom is { } bottom)
         {
@@ -108,7 +116,10 @@ public static class StackLayout
 {
     private const float MaxTilt = 3f;
 
-    public static IReadOnlyList<Placement> Arrange(int count, Box region, float cardWidth, float cardHeight, float peek = 46f)
+    /// <param name="anchorY">When set (Nightglass board E), the top object is centred on this line
+    /// (the combat line) at the right of the column, and older objects fan upward behind it; the
+    /// whole stack shifts or compresses only to stay inside the column.</param>
+    public static IReadOnlyList<Placement> Arrange(int count, Box region, float cardWidth, float cardHeight, float peek = 46f, float? anchorY = null)
     {
         if (count <= 0) return [];
         var scale = Math.Min(1f, region.Width / cardWidth);
@@ -126,6 +137,22 @@ public static class StackLayout
         }
         var room = region.Height - h - 2 * pokeY;
         var step = count > 1 ? Math.Min(peek, Math.Max(10f, room / (count - 1))) : 0;
+        if (anchorY is { } anchor)
+        {
+            var right = region.Right - pokeX - 4;
+            var span = step * (count - 1);
+            // Top card centred on the line, older ones above it; keep the whole fan in the column.
+            var topCard = anchor - h / 2;
+            topCard = Math.Min(topCard, region.Bottom - pokeY - h);
+            topCard = Math.Max(topCard, region.Y + pokeY + span);
+            var placed = new Placement[count];
+            for (var i = 0; i < count; i++)
+            {
+                var tilt = i == 0 ? MaxTilt : (i % 2 == 0 ? 1.5f : -1.5f);
+                placed[i] = new Placement(new Box(right - w, topCard - step * i, w, h), tilt, count - i);
+            }
+            return placed;
+        }
         var x = region.X + (region.Width - w) / 2;
         var top = region.Y + pokeY;
         var result = new Placement[count];

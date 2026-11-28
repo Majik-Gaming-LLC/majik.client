@@ -43,6 +43,9 @@ public static class Tokens
     public static readonly Color ButtonSurface = new(0.039f, 0.063f, 0.102f, 0.72f);
     public static readonly Color ButtonSurfaceHover = new(0.08f, 0.13f, 0.19f, 0.85f);
     public static readonly Color Scrim = new(0.01f, 0.02f, 0.04f, 0.62f);
+
+    /// <summary>Behind a full sheet (the opening hand): the board all but gone.</summary>
+    public static readonly Color SheetScrim = new(0.01f, 0.02f, 0.04f, 0.88f);
     public static readonly Color CardBack = Rgb(0x0b0e15);
 
     // ── Meaning (fixed): gold = playable now, cyan = selectable / targeted,
@@ -147,11 +150,41 @@ public static class Tokens
     // ── Sizes (logical pixels at the 1440x900 base) ──────────────────────
     public static readonly Vector2 CardBattlefield = new(116, 162);
     public static readonly Vector2 CardLand = new(72, 100);
-    public static readonly Vector2 CardHand = new(140, 195);
+    public static readonly Vector2 CardHand = new(156, 218); // mockup: large, rising from the bottom edge
     public static readonly Vector2 CardStack = new(140, 195); // mockup: the stack card is large
+
+    // ── Right side (board E): a narrow log column, the stack beside the combat line ──
+    public const int RightColumn = 416;   // the action cluster's width; stack + gap + log above it
+    public const int LogCompact = 122;    // mockup: about 120 px of text
+    public const int LogWide = 252;       // widened with the log's button
+    public const int ColumnGap = 14;
+    public const int LogLineGap = 2;      // between wrapped lines of one entry
+    public const int LogEntryGap = 5;     // the blank between entries (a font size)
+    public const int LogMargin = 9;
+    public const int StackInfoGap = 44;
+    public const int StackCaptionRoom = 34; // kept above the stack for its caption   // the stack's info line sits under the top card's tag pill
+
+    // ── The preview (enlarged card at the left) ──
+    public const int PreviewArtMin = 88;      // canonical px: a tall art window, as in the mockup
+    public const int PreviewTextSize = 11;    // canonical px (about 15 px on screen)
+    public const int PreviewTextFloor = 8;
+
+    // ── Painted-frame names and the pile count ──
+    public const float NameShrinkFloor = 0.8f;   // a name shrinks to 80% before it takes two lines
+    public const float NameTwoLineFloor = 0.7f;  // and to 70% on two lines before it is cut
+    public const float CountPillMaxScale = 1.4f; // the "×2" pill stays small on a small land
+
+    // ── Keycaps on buttons ("Space", "Esc"): secondary to the action words ──
+    public const int FontKeycap = 13;
+    public const int FontKeycapSmall = 12;
+    public const int KeycapInset = 34; // clear of the primary button's painted rim
     public static readonly Vector2 CardPreview = new(220, 307);
     public static readonly Vector2 CardModal = new(150, 209);
     public static readonly Vector2 CardModalSmall = new(104, 145);
+    /// <summary>The band under your lands for the hand fan: the lifted cards' visible tops
+    /// (HandFanLayout.MinRestVisible of CardHand, plus arc, tilt and lift) fit without covering the lands.</summary>
+    public const int HandRoom = 192;
+    public static readonly Vector2 CardMulligan = new(164, 229); // the opening hand, large (sheet)
 
     /// <summary>Card corner radius as a fraction of the card width (4.75% in the mockups).</summary>
     public const float CardCornerFraction = 0.0475f;

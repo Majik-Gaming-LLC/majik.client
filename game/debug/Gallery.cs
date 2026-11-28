@@ -57,7 +57,6 @@ public partial class Gallery : Node
                 _prefetch = CardImages.TextOnly || CardImages.Instance == null ? Task.CompletedTask : CardImages.Instance.Prefetch(names);
                 break;
             case 0 when _prefetch is { IsCompleted: true } && _wait > 0.5:
-                host.Attach(_session, new LocalGameOptions("You", "Prowess", "Burn", 0));
                 Next();
                 break;
             case 1 when _wait > 0.5 && GetTree().CurrentScene is MatchScreen match && match.Vm == host.ViewModel:
@@ -158,6 +157,10 @@ public partial class Gallery : Node
         }
         var (name, state, prompt) = _scenes[_index];
         GD.Print($"[gallery] {name}");
+        // A fresh match per scene: no log line, cue, hover, focus or preview carries over from
+        // the scene before (each scene's log is only its own DemoBoards.Logs lines).
+        SessionHost.Instance.Attach(_session, new LocalGameOptions("You", "Prowess", "Burn", 0));
+        if (DemoBoards.Logs.TryGetValue(name, out var log)) _session.Seed(log);
         _session.Show(state, prompt);
         _phase = 1;
     }
@@ -179,6 +182,12 @@ public sealed class DemoSession : IGameSession
     }
 
     public GameStateDto? GetState() => _state;
+
+    /// <summary>Events that happened before the scene (its log lines).</summary>
+    public void Seed(IEnumerable<EventDto> events)
+    {
+        foreach (var e in events) _queue.Enqueue(new EventMessage(e));
+    }
 
     /// <summary>An event, then the state after it (the same prompt again, so the view refreshes).</summary>
     public void Emit(GameStateDto after, EventDto e, PromptDto prompt)
@@ -243,6 +252,15 @@ public static class DemoBoards
 
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
+
+    /// <summary>Events seeded before a scene's prompt (the log the mockup shows at that moment).</summary>
+    public static Dictionary<string, IReadOnlyList<EventDto>> Logs { get; } = new();
+
+    private static long _seq = 100;
+
+    private static IReadOnlyList<EventDto> Events(params (string Type, object Payload)[] events) =>
+        events.Select(e => new EventDto(Guid.NewGuid(), e.Type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(e.Payload,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), ++_seq)).ToList();
 
     public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot)
     {
@@ -569,6 +587,15 @@ public static class DemoBoards
         var respond = Board(4, "PreCombatMain", me, 17, 20, respondHand, [swiftspear, soulScar, .. myLands], [guide, eidolon, .. oppLands],
             [bolt], pool: ManaPoolDto.Empty with { Blue = 1, Red = 2 });
         Hovers["90-mock-respond-to-bolt"] = lavaDart.InstanceId;
+        var growthCast = Guid.NewGuid();
+        Logs["90-mock-respond-to-bolt"] = Events(
+            ("TurnStartedEvent", new { turn = 4, playerId = me }),
+            ("CardDrawnEvent", new { playerId = me, cardId = lavaDart.InstanceId, cardName = "Lava Dart" }),
+            ("SpellCastEvent", new { stackId = growthCast, controllerId = me, kind = "Spell", description = "Mutagenic Growth", cardName = "Mutagenic Growth" }),
+            ("TargetsChosenEvent", new { stackId = growthCast, targets = new[] { new { id = swiftspear.InstanceId, kind = "Card" } } }),
+            ("StackObjectResolvedEvent", new { kind = "Spell", description = "Mutagenic Growth" }),
+            ("SpellCastEvent", new { stackId = bolt.Id, controllerId = bot, kind = "Spell", description = "Lightning Bolt", cardName = "Lightning Bolt" }),
+            ("TargetsChosenEvent", new { stackId = bolt.Id, targets = new[] { new { id = swiftspear.InstanceId, kind = "Card" } } }));
         yield return ("90-mock-respond-to-bolt", respond, P(me, "PassPriorityCommand") with
         {
             LegalActions = new LegalActionsDto([], [lavaDart.InstanceId, growth.InstanceId], []),
@@ -578,6 +605,14 @@ public static class DemoBoards
         var attack = Board(6, "DeclareAttackers", me, 14, 20, [lavaDart, growth, iteration],
             [swiftspear with { Power = 2, Toughness = 3 }, soulScar, drc with { SummoningSickness = true }, .. myLands.Take(3)],
             [guide, eidolon with { Tapped = true }, .. oppLands], oppLibrary: 46, oppGrave: 5, myLibrary: 45, myGrave: 4);
+        Logs["91-mock-attack"] = Events(
+            ("TurnStartedEvent", new { turn = 5, playerId = bot }),
+            ("CreatureAttacksEvent", new { attackerId = eidolon.InstanceId, attackerName = eidolon.Name, defendingPlayerId = me }),
+            ("DamageDealtEvent", new { sourceInstanceId = eidolon.InstanceId, sourceName = eidolon.Name, amount = 2, targetInstanceId = me, targetIsPlayer = true }),
+            ("TurnStartedEvent", new { turn = 6, playerId = me }),
+            ("CardMovedEvent", new { cardId = myLands[2].InstanceId, cardName = "Mountain", from = "Hand", to = "Battlefield", ownerId = me }),
+            ("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = me, kind = "Spell", description = drc.Name, cardName = drc.Name }),
+            ("CombatStartedEvent", new { }));
         yield return ("91-mock-attack", attack, P(me, "DeclareAttackersCommand") with
         {
             EligibleAttackerIds = [swiftspear.InstanceId, soulScar.InstanceId],
@@ -587,6 +622,12 @@ public static class DemoBoards
         var blockers = Board(7, "DeclareBlockers", bot, 14, 20, [lavaDart, growth, iteration],
             [soulScar, swiftspear, .. myLands.Take(3)], [guide with { Tapped = true }, eidolon with { Tapped = true }, .. oppLands],
             oppLibrary: 45, oppGrave: 5, myLibrary: 45, myGrave: 4);
+        Logs["92-mock-block"] = Events(
+            ("TurnStartedEvent", new { turn = 7, playerId = bot }),
+            ("CardMovedEvent", new { cardId = oppLands[1].InstanceId, cardName = "Mountain", from = "Hand", to = "Battlefield", ownerId = bot }),
+            ("CombatStartedEvent", new { }),
+            ("CreatureAttacksEvent", new { attackerId = guide.InstanceId, attackerName = guide.Name, defendingPlayerId = me }),
+            ("CreatureAttacksEvent", new { attackerId = eidolon.InstanceId, attackerName = eidolon.Name, defendingPlayerId = me }));
         yield return ("92-mock-block", blockers, P(me, "DeclareBlockersCommand") with
         {
             AttackerIds = [guide.InstanceId, eidolon.InstanceId],
@@ -597,6 +638,11 @@ public static class DemoBoards
         var casting = new StackObjectDto(lavaDart.InstanceId, "Spell", me, "Lava Dart") { Targets = [], IsBeingCast = true, SourceCardId = lavaDart.InstanceId };
         var target = Board(5, "PreCombatMain", me, 17, 20, [growth, iteration, drc with { InstanceId = Guid.NewGuid() }, Land("Mountain", "R")],
             [swiftspear, soulScar, .. myLands.Take(2)], [guide, eidolon, .. oppLands], [casting], oppGrave: 4, myGrave: 2) with { PriorityPlayerId = null };
+        Logs["93-mock-target"] = Events(
+            ("TurnStartedEvent", new { turn = 5, playerId = me }),
+            ("CardDrawnEvent", new { playerId = me, cardId = growth.InstanceId, cardName = growth.Name }),
+            ("CardMovedEvent", new { cardId = myLands[1].InstanceId, cardName = "Fiery Islet", from = "Hand", to = "Battlefield", ownerId = me }));
+        Hovers["93-mock-target"] = guide.InstanceId;
         yield return ("93-mock-target", target, P(me, "ChooseTargetsCommand") with
         {
             Label = "any target",

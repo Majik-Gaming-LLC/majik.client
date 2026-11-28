@@ -80,6 +80,7 @@ public partial class CardNode : Control
     public CardNode()
     {
         Size = Canonical;
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps; // scaled text and paint stay crisp
         CustomMinimumSize = Canonical;
         PivotOffset = Canonical / 2;
         MouseFilter = MouseFilterEnum.Stop;
@@ -248,6 +249,24 @@ public partial class CardNode : Control
 
     private bool _preview;
 
+    /// <summary>The painted frame's height (canonical pixels): taller than a card only in the
+    /// preview, which grows downward to show the whole rules text before its type shrinks.</summary>
+    public float FrameHeight { get; private set; } = Canonical.Y;
+
+    /// <summary>Preview: the tallest frame its panel has room for (canonical pixels).</summary>
+    public float PreviewMaxHeight { get; set; } = Canonical.Y;
+
+    private void SetFrameHeight(float height)
+    {
+        height = Mathf.Round(height);
+        if (Mathf.IsEqualApprox(height, FrameHeight)) return;
+        FrameHeight = height;
+        var size = new Vector2(Canonical.X, height);
+        _frame.Size = _body.Size = _shadow.Size = _glow.Size = size;
+        _full.Size = size - new Vector2(Tokens.FramePad * 2, Tokens.FramePad * 2);
+        if (!Face.IsHidden) _body.Texture = Paints.FrameBody((Face.Source ?? Face).Tint, size);
+    }
+
     /// <summary>Whether Tab / arrow keys may land here; null = automatic (a card in hand, or
     /// any card glowing as actionable). Modal tiles set it from whether they can be clicked.</summary>
     public bool? KeyboardFocusable
@@ -332,11 +351,14 @@ public partial class CardNode : Control
     /// left edge in view; null = the whole card): a cost chip at the strip's top left, plus the
     /// name when the printed name is cut (<see cref="HandTab"/>). The name shrinks to a floor
     /// size before it is cut at a word boundary.</summary>
-    public void SetStrip(float? visibleWidth)
+    private bool _handCostCovered = true;
+
+    public void SetStrip(float? visibleWidth, bool costCovered = true)
     {
         _handStrip = visibleWidth;
+        _handCostCovered = costCovered;
         var tab = HandTab.For(visibleWidth, Canonical.X, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden,
-            _art.Visible ? null : PaintedNameEnd());
+            _art.Visible ? null : PaintedNameEnd(), costCovered);
         _stripTab.Visible = tab.Any;
         if (!tab.Any) return;
         _stripPips.SetCost(tab.Cost ? Face.ManaCost : null);
@@ -502,31 +524,58 @@ public partial class CardNode : Control
             var want = Mathf.RoundToInt(size * (label == _name ? kName : k));
             if (want == size) label.RemoveThemeFontSizeOverride("font_size");
             else label.AddThemeFontSizeOverride("font_size", want);
+            if (label == _name) _nameSize = want;
         }
         UpdateFrameParts();
+        FitName();
     }
 
-    // Which parts of the painted frame show: the name bar and art always; the type bar on a hand
-    // card, a modal tile and the preview; the text box there and on the stack. A battlefield card
-    // is name and art, as in the mockup (its P/T is the plaque).
+    private int _nameSize = 13;
+
+    // The name fits its bar: one line, shrinking a little; else two lines (the bar grows to hold
+    // them), shrinking a little more; cut with an ellipsis only past that (TextFit floors).
+    private void FitName()
+    {
+        if (_name.Text.Length == 0) return;
+        var font = _name.GetThemeFont("font");
+        var pips = _costPips.Visible && _costPips.CustomMinimumSize.X > 0 ? _costPips.CustomMinimumSize.X + 4 : 0;
+        var room = Canonical.X - Tokens.FramePad * 2 - 16 - pips;
+        var floor = Mathf.RoundToInt(_nameSize * Tokens.NameShrinkFloor);
+        var (_, size) = TextFit.Fit(_name.Text, room, _nameSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
+        var lines = 1;
+        if (font.GetStringSize(_name.Text, HorizontalAlignment.Left, -1, size).X > room)
+        {
+            lines = 2;
+            floor = Mathf.RoundToInt(_nameSize * Tokens.NameTwoLineFloor);
+            for (size = _nameSize; size > floor; size--)
+                if (font.GetMultilineStringSize(_name.Text, HorizontalAlignment.Left, room, size).Y <= 2 * font.GetHeight(size) + 1) break;
+        }
+        _name.AddThemeFontSizeOverride("font_size", size);
+        _name.CustomMinimumSize = new Vector2(0, Mathf.Ceil(lines * font.GetHeight(size)));
+    }
+
+    // Which parts of the painted frame show: the name bar and art always; the type bar on a modal
+    // tile and the preview; the text box there and on the stack. A hand or battlefield card is
+    // name and art, as in the mockup (its P/T is the plaque; the preview has the rest).
     private void UpdateFrameParts()
     {
         if (_typeBar == null) return;
         var printed = Face.Source ?? Face;
-        var roomy = _zone is BoardZone.Hand or BoardZone.Modal || _preview;
+        var roomy = _zone is BoardZone.Modal || _preview;
         _typeBar.Visible = roomy && printed.TypeLine.Length > 0;
-        _typePt.Text = _zone == BoardZone.Hand && !_preview ? Face.PowerToughness ?? "" : "";
+        _typePt.Text = "";
         _typePt.Visible = _typePt.Text.Length > 0;
         _textBox.Visible = (roomy || _zone == BoardZone.Stack) && printed.RulesText.Length > 0;
         // Art and text share the space; in the hand the type bar stays above the window edge.
-        _artWin.SizeFlagsStretchRatio = _zone == BoardZone.Hand && !_preview ? 0.8f : 1f;
+        _artWin.SizeFlagsStretchRatio = 1f;
         _textBox.SizeFlagsVertical = _preview ? SizeFlags.ShrinkEnd : SizeFlags.ExpandFill;
         _textBox.SizeFlagsStretchRatio = 1.2f;
-        _artWin.CustomMinimumSize = new Vector2(0, _preview ? 40 : 0);
-        _text.ClipText = !_preview;
+        _artWin.CustomMinimumSize = new Vector2(0, _preview ? Tokens.PreviewArtMin : 0);
+        _text.ClipText = true;
         if (_preview) FitPreviewText();
         else
         {
+            SetFrameHeight(Canonical.Y);
             _text.RemoveThemeFontSizeOverride("font_size");
             _text.CustomMinimumSize = Vector2.Zero;
             _text.MaxLinesVisible = -1;
@@ -534,32 +583,34 @@ public partial class CardNode : Control
         }
     }
 
-    // The preview shows the whole rules text: the font shrinks until the frame holds it all.
+    // The preview shows the whole rules text, never cut: a tall art window, then the text at a
+    // readable size; the frame grows downward (up to the panel's room) before the type shrinks.
     private void FitPreviewText()
     {
         var text = (Face.Source ?? Face).RulesText;
         _text.MaxLinesVisible = -1;
+        // Clipping makes the label's minimum height its custom one (the measured text below), not
+        // what autowrap reports in a narrow first layout pass; nothing is cut: the height fits.
+        _text.ClipText = true;
         _text.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
         var font = _text.GetThemeFont("font");
         var width = Canonical.X - Tokens.FramePad * 2 - 14;
-        var fixedHeight = Tokens.FramePad * 2 + 5 * 3 + 40 + 12
+        var fixedHeight = Tokens.FramePad * 2 + 5 * 3 + Tokens.PreviewArtMin + 12
             + _nameBar.GetCombinedMinimumSize().Y + (_typeBar.Visible ? _typeBar.GetCombinedMinimumSize().Y : 0);
-        var size = 11;
-        var h = 0f;
-        for (; size > 7; size--)
+        var limit = Mathf.Max(Canonical.Y, PreviewMaxHeight);
+        var size = Tokens.PreviewTextSize;
+        // The measure leaves out the label's line spacing: add it, and half a line of slack.
+        float Height(int sz)
         {
-            h = font.GetMultilineStringSize(text, HorizontalAlignment.Left, width, size).Y;
-            if (fixedHeight + h <= Canonical.Y) break;
+            var raw = font.GetMultilineStringSize(text, HorizontalAlignment.Left, width, sz).Y;
+            return raw + Mathf.CeilToInt(raw / font.GetHeight(sz)) * _text.GetThemeConstant("line_spacing") + font.GetHeight(sz) * 0.5f;
         }
+        var h = Height(size);
+        while (fixedHeight + h > limit && size > Tokens.PreviewTextFloor) h = Height(--size);
         _text.AddThemeFontSizeOverride("font_size", size);
         // An autowrapped label reports no height of its own inside a shrinking box: give it the text's.
-        _text.CustomMinimumSize = new Vector2(0, Mathf.Min(h + 2, Canonical.Y - fixedHeight));
-        if (size == 7)
-        {
-            // Last resort: cut with an ellipsis (the text is longer than any card can hold).
-            _text.ClipText = true;
-            _text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        }
+        _text.CustomMinimumSize = new Vector2(0, h + 2);
+        SetFrameHeight(Mathf.Clamp(fixedHeight + h + 4, Canonical.Y, limit));
     }
 
     private void FitRulesText()
@@ -694,9 +745,11 @@ public partial class CardNode : Control
         FitBigName();
         _full.Visible = !face.IsHidden;
         _compact.Visible = face.IsHidden;
-        _body.Texture = face.IsHidden ? Paints.CardBack(Canonical, Tokens.FrameRadius / Canonical.X) : Paints.FrameBody(printed.Tint, Canonical);
+        _body.Texture = face.IsHidden ? Paints.CardBack(Canonical, Tokens.FrameRadius / Canonical.X)
+            : Paints.FrameBody(printed.Tint, new Vector2(Canonical.X, FrameHeight));
         UpdateFrameParts();
         UpdateArtWindow();
+        CallDeferred(MethodName.FitName); // after the cost pips have their size
         if (_imageName != printed.ImageName)
         {
             _imageName = printed.ImageName;
@@ -726,7 +779,7 @@ public partial class CardNode : Control
         _glowKind = (CardGlow)(-2); // redo the glow for the image's corners
         SetLook(glow, _dim);
         UpdateBadges();
-        if (_handStrip != null) SetStrip(_handStrip);
+        if (_handStrip != null) SetStrip(_handStrip, _handCostCovered);
     }
 
     /// <summary>The badges round the card: current P/T, counters, a tag and a pile count.</summary>
@@ -767,7 +820,8 @@ public partial class CardNode : Control
         Place(_ptBadge, new Vector2(half.X + 6, half.Y + 8), new Vector2(1, 1), k);
         Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
-        Place(_countPill, new Vector2(half.X + 4, -half.Y - 10), new Vector2(1, 0), k);
+        // The pile count sits on the top-right corner, above the name bar (mockup: a brass "×2").
+        Place(_countPill, new Vector2(half.X - 4, -half.Y + 3), new Vector2(0.5f, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
         UpdateUprightName(k, half);
         UpdateAbilityPanel(Mathf.Clamp(1f / _scale, 1f, 1.6f));
     }

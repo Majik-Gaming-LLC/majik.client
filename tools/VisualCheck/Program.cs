@@ -32,6 +32,7 @@ public static class Program
                 "package" => Package(a),
                 "scenarios" => Scenarios(a),
                 "fidelity" => Fidelity(a),
+                "design-review" => DesignReview(a),
                 _ => Usage(),
             };
         }
@@ -46,6 +47,53 @@ public static class Program
     {
         Console.Error.WriteLine("usage: golden --baseline dir --actual dir --out dir [--update] | package --artifacts dir [--changed-only]");
         return 2;
+    }
+
+    // ── Design review: a JSON sidecar per frame and a contact sheet per folder ──
+    // design-review --dir <root>   (root/<size>/<source>/*.png, written by tools/visual-check.ps1 -DesignReview)
+    private static int DesignReview(Args a)
+    {
+        var root = a.Get("dir") ?? throw new ArgumentException("--dir dir");
+        var sheets = 0;
+        var frames = 0;
+        foreach (var dir in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).Prepend(root))
+        {
+            var pngs = Directory.EnumerateFiles(dir, "*.png").Where(f => !Path.GetFileName(f).StartsWith("contact-", StringComparison.Ordinal))
+                .OrderBy(f => f, StringComparer.Ordinal).ToList();
+            if (pngs.Count == 0) continue;
+            var rel = Path.GetRelativePath(root, dir).Replace('\\', '/');
+            var parts = rel.Split('/');
+            var items = new List<(string, RgbaImage)>();
+            foreach (var png in pngs)
+            {
+                var img = Png.Load(png);
+                var name = Path.GetFileNameWithoutExtension(png);
+                var sidecar = new
+                {
+                    Frame = name,
+                    Size = parts.Length > 0 ? parts[0] : "",
+                    Source = parts.Length > 1 ? parts[1] : "",
+                    Width = img.Width,
+                    Height = img.Height,
+                    Images = "online (Scryfall, every image fetched before capture)",
+                    Purpose = parts.Length > 1 && parts[1].StartsWith("play", StringComparison.Ordinal)
+                        ? "via-UI playthrough: the first screen of each prompt kind, and the board every third turn from turn 6"
+                        : "gallery scene: a scripted moment (mockup scenes 90-94, modals, stress board)",
+                    Look = "Nightglass mockups (docs/superpowers/specs/nightglass-mockups) are the reference",
+                };
+                File.WriteAllText(Path.ChangeExtension(png, ".json"), JsonSerializer.Serialize(sidecar, Json));
+                items.Add((name, img));
+                frames++;
+            }
+            for (var i = 0; i < items.Count; i += 12)
+            {
+                var sheet = ContactSheet.Build(items.Skip(i).Take(12).ToList(), 3, 480);
+                Png.Save(sheet, Path.Combine(dir, $"contact-{i / 12 + 1:00}.png"));
+                sheets++;
+            }
+        }
+        Console.WriteLine($"design-review: {frames} frame(s), {sheets} contact sheet(s) in {root}");
+        return frames > 0 ? 0 : 1;
     }
 
     // ── Nightglass fidelity: mockup (left) and build (right), one image per screen ──

@@ -63,11 +63,15 @@ public static class NightglassTheme
     public static readonly string[] FontFiles =
         ["Inter-Regular.ttf", "Inter-SemiBold.ttf", "Marcellus-Regular.ttf", "MarcellusSC-Regular.ttf"];
 
+    /// <summary>The pip letters' font (mockup: font 700 10px Inter); null before the theme is built.</summary>
+    public static Font? PipFont { get; private set; }
+
     public static GTheme Build()
     {
         var t = new GTheme { DefaultFontSize = FontUi };
         var ui = LoadFont("Inter-Regular.ttf");
         var uiBold = LoadFont("Inter-SemiBold.ttf") ?? ui;
+        PipFont = uiBold;
         var serif = LoadFont("Marcellus-Regular.ttf");
         var serifSc = LoadFont("MarcellusSC-Regular.ttf") ?? serif;
         if (ui != null) t.DefaultFont = ui;
@@ -142,7 +146,7 @@ public static class NightglassTheme
         // ── Panels ───────────────────────────────────────────────────────
         t.SetStylebox("panel", "PanelContainer", new StyleBoxEmpty());
         Panel(t, V.Glass, Box(SurfaceStrong, new Color(1f, 0.886f, 0.667f, 0.3f), 1, 20, new Color(0, 0, 0, 0.7f), 40), 28);
-        Panel(t, V.Log, Box(Surface, new Color(1f, 0.886f, 0.667f, 0.22f), 1, 12), 12);
+        Panel(t, V.Log, Box(Surface, new Color(1f, 0.886f, 0.667f, 0.22f), 1, 12), LogMargin);
         Panel(t, V.Info, Box(new Color(0.024f, 0.039f, 0.071f, 0.7f), new Color(1f, 0.886f, 0.667f, 0.25f), 1, 12), 12);
         Panel(t, V.Well, Box(new Color(0, 0, 0, 0.18f), new Color(1f, 0.886f, 0.667f, 0.35f), 1, 14), 12);
         Panel(t, V.BadgePanel, Box(CardBack, new Color(1f, 0.886f, 0.667f, 0.7f), 1, 8, new Color(0, 0, 0, 0.6f), 6), 1, 8);
@@ -299,6 +303,8 @@ public static class NightglassTheme
         if (!FileAccess.FileExists(path)) return null;
         var bytes = FileAccess.GetFileAsBytes(path);
         if (bytes.Length == 0) return null;
-        return new FontFile { Data = bytes };
+        // Mipmaps: card text is drawn at the canonical size and scaled down with the card; without
+        // them thin strokes (Marcellus arms, the bar of a small "R") drop out.
+        return new FontFile { Data = bytes, GenerateMipmaps = true };
     }
 }

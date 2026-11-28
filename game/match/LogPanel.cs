@@ -16,6 +16,21 @@ public partial class LogPanel : PanelContainer
     private readonly Button _newEntries;
     private int _count = -1;
 
+    /// <summary>The widen button: widen or narrow the column.</summary>
+    public event Action? WidthToggled;
+
+    private readonly Button _widen;
+
+    /// <summary>Wide (the widen button pressed) or compact (board E's narrow column).</summary>
+    public bool Wide
+    {
+        set
+        {
+            _widen.TooltipText = value ? "Narrow the log" : "Widen the log";
+            _widen.Text = value ? "›‹" : "‹›";
+        }
+    }
+
     /// <summary>The pointer is over a linked line (a trigger's AbilityId), or left it (null).</summary>
     public event Action<Guid?>? LinkHovered;
     // False only after the player scrolls away from the newest line (wheel, drag, keys).
@@ -28,7 +43,7 @@ public partial class LogPanel : PanelContainer
         _text.MetaHoverStarted += meta => LinkHovered?.Invoke(Guid.TryParse(meta.AsString(), out var id) ? id : null);
         _text.MetaHoverEnded += _ => LinkHovered?.Invoke(null);
         _text.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _text.AddThemeConstantOverride("line_separation", 6);
+        _text.AddThemeConstantOverride("line_separation", Tokens.LogLineGap);
         _newEntries = Button("New entries ↓", V.Chip, JumpToEnd, 30);
         _newEntries.Visible = false;
         _newEntries.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
@@ -45,7 +60,12 @@ public partial class LogPanel : PanelContainer
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } or InputEventKey or InputEventPanGesture)
                 Callable.From(() => _following = AtEnd).CallDeferred();
         };
-        AddChild(VBox(8, Label("Log", V.Eyebrow), _text, _newEntries));
+        _widen = Button("‹›", V.Chip, () => WidthToggled?.Invoke(), 24);
+        _widen.TooltipText = "Widen the log";
+        _widen.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        var title = Label("Log", V.Eyebrow);
+        title.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        AddChild(VBox(8, HBox(4, title, _widen), _text, _newEntries));
     }
 
     private bool AtEnd
@@ -76,7 +96,7 @@ public partial class LogPanel : PanelContainer
             if (section.Header != null)
             {
                 var header = Colour(Colour(Escape(section.Header).Replace("You's turn", "Your turn"), bot, Tokens.BotName), you, Tokens.YouName);
-                lines.Add($"[font_size={Tokens.FontSmall}][color=#{Tokens.TextFaint.ToHtml(false)}]── {header} ──[/color][/font_size]");
+                lines.Add($"[font_size={Tokens.FontSmall}][color=#{Tokens.TextFaint.ToHtml(false)}]{header}[/color][/font_size]");
             }
             foreach (var e in section.Lines)
             {
@@ -88,7 +108,8 @@ public partial class LogPanel : PanelContainer
                 lines.Add(e.Link is Guid link ? $"[url={link}]{text}[/url]" : text);
             }
         }
-        _text.Text = string.Join('\n', lines);
+        // Entries are short paragraphs with a small gap between them (mockup log).
+        _text.Text = string.Join($"\n[font_size={Tokens.LogEntryGap}] [/font_size]\n", lines);
         if (_following) _text.ScrollFollowing = true;
         else
         {
@@ -147,6 +168,10 @@ public partial class PreviewPanel : Control
             _note.Visible = false;
             return;
         }
+        // The frame may grow downward to the panel's room (canonical pixels at the preview's width).
+        var w0 = Mathf.Min(Size.X, Tokens.CardPreview.X);
+        var room0 = Size.Y - 8 - (_note.Visible ? 46 : 0);
+        _card.PreviewMaxHeight = w0 > 0 ? room0 * CardNode.Canonical.X / w0 : CardNode.Canonical.Y;
         _card.SetFace(face);
         _card.SetLook(Majik.Client.Ui.Board.CardGlow.None, false);
         // Current values that differ from the printed card (the plaque shows the current P/T).
@@ -165,12 +190,12 @@ public partial class PreviewPanel : Control
     private void Layout()
     {
         var w = Mathf.Min(Size.X, Tokens.CardPreview.X);
-        var h = w * CardNode.Canonical.Y / CardNode.Canonical.X;
+        var h = w * _card.FrameHeight / CardNode.Canonical.X;
         var room = Size.Y - 8 - (_note.Visible ? 46 : 0);
         if (h > room)
         {
             h = room;
-            w = h * CardNode.Canonical.X / CardNode.Canonical.Y;
+            w = h * CardNode.Canonical.X / _card.FrameHeight;
         }
         var x = (Size.X - w) / 2;
         var y = Mathf.Max(0, (Size.Y - h) / 2);

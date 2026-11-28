@@ -133,9 +133,12 @@ runs under `dotnet test Majik.Client.sln` (the UI scenario tests skip unless
 | Before a milestone, after a larger feature | `tools/visual-check.ps1 -Full`: also builds and runs the Ui/Presentation tests, plays 3 deck pairs x seeds 1-2 by mouse and by keyboard through the screen (audited at every prompt), runs the UI scenario tests, and writes the review pack | see the run times below |
 | Some scenario tests | `tools/visual-check.ps1 -Tests "FullyQualifiedName~BoardScenarios"` | |
 | Accept the current look | `tools/visual-check.ps1 -UpdateGolden` (rewrites `tests/golden/`; never touched otherwise) | as Quick |
+| Design review (online, real card images) | `tools/visual-check.ps1 -DesignReview`: every gallery scene plus two via-UI playthroughs (Prowess vs Burn, Dimir Midrange vs Azorius Control; the first screen of each prompt kind and the board every third turn from turn 6) at 1440x900 and 1280x720, all images fetched before any capture; a JSON sidecar per frame and contact sheets, in `artifacts/visual-check/design-review/` | several minutes |
+| Compare with the Nightglass mockups | render the mockups to PNG, shoot the gallery's mockup scenes (`--gallery --only=mock`), then `dotnet run --project tools/VisualCheck -- fidelity --mock <mockup pngs> --build <shots> --out artifacts/visual-check/fidelity/offline --pairs "Nightglass=90-mock-respond-to-bolt,Attack=91-mock-attack,..."` | |
 
 Output goes to `artifacts/visual-check/` (gitignored): `report.html` (open it), `report.json`,
-`golden/` (captures, diff images, `golden.json`), `audit/` (frame records), `review/`. The exit
+`golden/` (captures, diff images, `golden.json`), `audit/` (frame records), `review/`. A run
+clears the folder except `fidelity/` and `design-review/` (other commands write those). The exit
 code is 0 only when every hard check passed. `-ChangedOnly` packages only frames whose golden
 changed or that have audit findings.
 
@@ -146,7 +149,9 @@ What each layer catches, and what it does not:
    4.5:1 (3:1 at 24 px and up; from the theme colours, composited over the table gradient), a
    prompt with no enabled answer control or an unlabelled primary button, a modal with no
    focused control, highlights that do not match the prompt, a dimmed card that is clickable,
-   a glow colour off the fixed mapping, nodes at (0,0), outside their region, still moving after
+   a glow colour off the fixed mapping, engine-defect text on screen (outside the scene made to
+   show it), the stack and log columns intersecting or a column's banner leaving it, nodes at
+   (0,0), outside their region, still moving after
    the screen settled, or duplicated. It does not judge taste (spacing, hierarchy), images, or
    anything drawn without a Control (arrows).
 2. **Via-UI play** (`--autoplay --via-ui[=mouse|keyboard]`, `game/debug/UiDriver.cs`): the

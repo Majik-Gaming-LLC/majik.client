@@ -68,6 +68,8 @@ public partial class ActionCluster : VBoxContainer
 
         _primary = new Button { ThemeTypeVariation = V.Primary, CustomMinimumSize = new Vector2(0, Tokens.PrimaryHeight), FocusMode = FocusModeEnum.All };
         _primary.Pressed += () => _onPrimary?.Invoke();
+        _primaryKey = new Keycap();
+        _primary.AddChild(_primaryKey);
         _secondary = HBox(8);
         _concede = Button("Concede", null, ArmConcede, Tokens.PillHeight);
         _concede.SizeFlagsHorizontal = SizeFlags.ExpandFill;
@@ -127,9 +129,14 @@ public partial class ActionCluster : VBoxContainer
     }
 
     /// <summary>The big button. Null <paramref name="onPressed"/> disables it (waiting states).</summary>
+    private readonly Keycap _primaryKey;
+
     public void SetPrimary(string text, Action? onPressed, string variation = V.Primary)
     {
-        _primary.Text = text;
+        // The label is the action; the key is a keycap at the button's right edge.
+        var (label, key) = Majik.Client.Ui.Interaction.KeyHint.Split(text);
+        _primary.Text = label;
+        _primaryKey.Key = key;
         _primary.ThemeTypeVariation = variation;
         _onPrimary = onPressed;
         _primary.Disabled = onPressed == null;
@@ -147,7 +154,9 @@ public partial class ActionCluster : VBoxContainer
         if (_concede.GetParent() == null) _secondary.AddChild(_concede);
         foreach (var a in actions)
         {
-            var b = Button(a.Text, null, a.OnPressed, Tokens.PillHeight);
+            var (label, key) = Majik.Client.Ui.Interaction.KeyHint.Split(a.Text);
+            var b = Button(label, null, a.OnPressed, Tokens.PillHeight);
+            if (key != null) b.AddChild(new Keycap { Key = key, Small = true });
             b.Disabled = !a.Enabled;
             b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             if (a.Toggled)
@@ -210,5 +219,51 @@ public partial class ActionCluster : VBoxContainer
             _concedeArmed = -1;
             _concede.Text = "Concede";
         }
+    }
+}
+
+/// <summary>A small keycap ("Space", "Esc") at the right edge of its button, in Inter, in the
+/// button's own text colour: secondary to the action words.</summary>
+public partial class Keycap : Control
+{
+    private string? _key;
+
+    public string? Key
+    {
+        get => _key;
+        set
+        {
+            _key = value;
+            Visible = value != null;
+            QueueRedraw();
+        }
+    }
+
+    public bool Small { get; init; }
+
+    public Keycap()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetAnchorsPreset(LayoutPreset.FullRect);
+    }
+
+    public override void _Draw()
+    {
+        if (_key == null || GetParent() is not Button button) return;
+        var font = GetThemeDefaultFont();
+        var size = Small ? Tokens.FontKeycapSmall : Tokens.FontKeycap;
+        var ink = button.GetThemeColor(button.Disabled ? "font_disabled_color" : "font_color");
+        var text = font.GetStringSize(_key, HorizontalAlignment.Left, -1, size);
+        var pad = new Vector2(7, 3);
+        var box = new Vector2(text.X + pad.X * 2, text.Y + pad.Y * 2);
+        var at = new Vector2(Size.X - box.X - (Small ? 10 : Tokens.KeycapInset), (Size.Y - box.Y) / 2);
+        var cap = new StyleBoxFlat
+        {
+            BgColor = new Color(ink, 0.08f), BorderColor = new Color(ink, 0.45f),
+            CornerRadiusTopLeft = 5, CornerRadiusTopRight = 5, CornerRadiusBottomLeft = 5, CornerRadiusBottomRight = 5,
+            BorderWidthLeft = 1, BorderWidthTop = 1, BorderWidthRight = 1, BorderWidthBottom = 2,
+        };
+        DrawStyleBox(cap, new Rect2(at, box));
+        DrawString(font, at + new Vector2(pad.X, pad.Y + font.GetAscent(size)), _key, HorizontalAlignment.Left, -1, size, new Color(ink, 0.8f));
     }
 }
