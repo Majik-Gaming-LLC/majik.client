@@ -218,6 +218,17 @@ public partial class CardNode : Control
 
     private static bool ReduceMotion => SessionHost.Instance?.Settings.ReduceMotion ?? false;
 
+    /// <summary>Debug (<c>--freeze-cues</c>): every event cue stops at its peak and stays there, so
+    /// the gallery can capture the countered flash, the trigger pulse and the casting glow.</summary>
+    public static bool FreezeCues { get; set; }
+
+    private static void Freeze(Tween t, double peak)
+    {
+        if (!FreezeCues) return;
+        t.CustomStep(peak);
+        t.Pause();
+    }
+
     private (PanelContainer, Label) Badge(string panel, string label)
     {
         var l = Label("", label, HorizontalAlignment.Center);
@@ -327,6 +338,7 @@ public partial class CardNode : Control
             _castPulse = CreateTween().SetLoops();
             _castPulse.TweenProperty(_glow, "modulate:a", 0.35f, 0.45).SetTrans(Tween.TransitionType.Sine);
             _castPulse.TweenProperty(_glow, "modulate:a", 1f, 0.45).SetTrans(Tween.TransitionType.Sine);
+            Freeze(_castPulse, 0.3); // part-way down the breath, so the frame shows it held back
         }
         else _glow.Modulate = Colors.White;
     }
@@ -340,6 +352,7 @@ public partial class CardNode : Control
         _flash = CreateTween();
         _flash.TweenProperty(this, "modulate", new Color(1.35f, 1.25f, 1.1f), 0.09);
         _flash.TweenProperty(this, "modulate", Colors.White, 0.13);
+        Freeze(_flash, 0.09);
     }
 
     private Tween? _flash;
@@ -610,6 +623,7 @@ public partial class CardNode : Control
             f.TweenProperty(this, "modulate", new Color(1.8f, 1.6f, 1.4f, 1f), 0.07);
             f.TweenProperty(this, "modulate", new Color(1, 1, 1, 0), 0.17);
             f.TweenCallback(Callable.From(QueueFree));
+            Freeze(f, 0.07);
             return;
         }
         var t = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.In);

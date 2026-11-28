@@ -69,6 +69,7 @@ public partial class SessionHost : Node
         Args = CommandLine.Parse(OS.GetCmdlineUserArgs());
         Settings = Args.Has("autoplay") || Args.Has("gallery") ? new ClientSettings() : ClientSettings.Load();
         if (Args.Has("reduce-motion")) Settings.ReduceMotion = true;
+        Table.CardNode.FreezeCues = Args.Has("freeze-cues");
         GetTree().Root.Theme = NightglassTheme.Build();
         GetTree().AutoAcceptQuit = false;
         GetTree().Root.MinSize = new Vector2I(1024, 640);

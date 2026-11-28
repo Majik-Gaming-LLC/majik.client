@@ -52,6 +52,15 @@ public partial class Gallery : Node
             case 1 when _wait > 0.5 && GetTree().CurrentScene is MatchScreen match && match.Vm == host.ViewModel:
                 match.DebugStage();
                 if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
+                if (DemoBoards.Cues.TryGetValue(_scenes[_index].Name, out var cue))
+                {
+                    // An event arrives with the next state; the cue is captured mid-animation
+                    // (with --freeze-cues it holds at its peak).
+                    _session.Emit(cue.After, cue.Event, _scenes[_index].Prompt);
+                    _wait = 0;
+                    _phase = 4;
+                    break;
+                }
                 if (DemoBoards.Refusals.TryGetValue(_scenes[_index].Name, out var refusal))
                 {
                     // Answer with the scripted (refused) command, then capture the message.
@@ -64,7 +73,7 @@ public partial class Gallery : Node
                 _shots!.Take(_scenes[_index].Name);
                 _phase = 2;
                 break;
-            case 4 when _wait > 0.4:
+            case 4 when _wait > (DemoBoards.Cues.ContainsKey(_scenes[_index].Name) ? 0.08 : 0.4):
                 _session.RejectWith = null;
                 _shots!.Take(_scenes[_index].Name);
                 _phase = 2;
@@ -131,6 +140,14 @@ public sealed class DemoSession : IGameSession
 
     public GameStateDto? GetState() => _state;
 
+    /// <summary>An event, then the state after it (the same prompt again, so the view refreshes).</summary>
+    public void Emit(GameStateDto after, EventDto e, PromptDto prompt)
+    {
+        _state = after;
+        _queue.Enqueue(new EventMessage(e));
+        _queue.Enqueue(new PromptMessage(prompt));
+    }
+
     public bool TryDequeue(out SessionMessage message) => _queue.TryDequeue(out message!);
 
     /// <summary>When set, every answer is refused with this reason (the prompt stays).</summary>
@@ -169,6 +186,13 @@ public static class DemoBoards
 
     /// <summary>Scenes captured after an answer the session refuses: scene name, the answer, the reason.</summary>
     public static Dictionary<string, (GameCommand Command, string Reason)> Refusals { get; } = new();
+
+    /// <summary>Scenes captured just after an event arrives: the state after it and the event.</summary>
+    public static Dictionary<string, (GameStateDto After, EventDto Event)> Cues { get; } = new();
+
+    private static EventDto Event(string type, object payload) =>
+        new(Guid.NewGuid(), type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(payload,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), 1000);
 
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
@@ -393,6 +417,23 @@ public static class DemoBoards
         Hovers["49a-face-down-yours"] = yourFaceDown.InstanceId;
         yield return ("49b-face-down-theirs", faceDown, P(me, "PassPriorityCommand") with { LegalActions = castable });
         Hovers["49b-face-down-theirs"] = theirFaceDown.InstanceId;
+
+        // Event cues (shoot with --freeze-cues to hold each at its peak).
+        var counteredBolt = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]);
+        var beforeCounter = State(stack: [counteredBolt]) with { PriorityPlayerId = me };
+        var castOne = new LegalActionsDto([], [hand[0].InstanceId], []);
+        yield return ("51-cue-countered-flash", beforeCounter, P(me, "PassPriorityCommand") with { LegalActions = castOne });
+        Cues["51-cue-countered-flash"] = (State() with { PriorityPlayerId = me }, Event("SpellCounteredEvent",
+            new { stackId = counteredBolt.Id, cardName = "Lightning Bolt", controllerId = bot, reason = "AllTargetsIllegal" }));
+        yield return ("52-cue-trigger-pulse", board, P(me, "PassPriorityCommand") with { LegalActions = castOne });
+        Cues["52-cue-trigger-pulse"] = (board, Event("TriggeredAbilityTriggeredEvent",
+            new { sourceId = swiftspear.InstanceId, sourceName = "Monastery Swiftspear", controllerId = me }));
+        yield return ("53-cue-casting-glow", targeting, P(me, "ChooseTargetsCommand") with
+        {
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear],
+            PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+        });
 
         // Manual mana payment (auto-pay off) with cancel.
         yield return ("43-pay-mana", targeting, P(me, "ChooseManaCommand") with { ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"] });
