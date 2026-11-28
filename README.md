@@ -11,7 +11,7 @@ project are added by later tasks.
 
 ```
 Majik.Client.sln
-src/Majik.Client.Session/         IGameSession + LocalGameSession (engine on a background task)
+src/Majik.Client.Session/         IGameSession, GameHost (engine on a background task), LocalGameSession
 src/Majik.Client.Presentation/    view state, prompt models, intents (no Godot)
 tests/Majik.Client.Session.Tests/
 tests/Majik.Client.Presentation.Tests/
@@ -37,7 +37,8 @@ dotnet test    Majik.Client.sln --no-build
 ```
 
 The full-game suite (`FullGameTests`) plays a scripted-human game for every ordered pair of
-built-in decks with seeds 1, 2 and 3 (1,875 games, about 25 s on a 16-thread machine). To skip it:
+built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,750 games, about
+80 s on a 16-thread machine). To skip it:
 
 ```powershell
 dotnet test Majik.Client.sln --no-build --filter "Category!=FullGame"

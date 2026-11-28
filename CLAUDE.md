@@ -32,11 +32,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 
 - `IGameSession` is the only thing the rest of the client knows about a game. Its names and
   signatures are fixed by the plan's "Shared interfaces" block; do not rename them.
-- `LocalGameSession`: human = Alice (default `RemoteAgent`), bot = Bob (`BotPlayerAgent`).
-  The engine runs inside `Task.Run`; engine callbacks (prompts, events) only enqueue onto a
-  `ConcurrentQueue<SessionMessage>` that the UI thread drains with `TryDequeue`.
-- Rejected commands (`InvalidOperationException` from `GameFacade.SubmitAsync`) come back as
-  `SubmitResult(false, reason)`; `SubmitAsync` never throws for a rejection.
+- `GameHost` owns one engine game (facade, engine task, fault routing, disposal) and is
+  seat-agnostic: each seat (`Seat.Alice` / `Seat.Bob`) is `SeatController.Human` (default
+  `RemoteAgent`, driven through `host.SessionFor(seat)`) or `SeatController.Bot`
+  (`BotPlayerAgent`, `BotPolicy.Heuristic` by default; never make MCTS the default). Nothing may
+  assume one human seat or that the viewer is Alice.
+- `LocalGameSession` is a thin wrapper: human = Alice, bot = Bob. Disposing it disposes the host.
+- The engine runs inside `Task.Run`; engine callbacks (prompts, events) only enqueue onto each
+  seat session's `ConcurrentQueue<SessionMessage>`, which the UI thread drains with `TryDequeue`.
+- A refused answer comes back as `SubmitResult.Rejected(reason)` and the same prompt stays
+  pending (the engine raises no new prompt); `SubmitAsync` never throws for a rejection.
+- `GetState()` off the engine thread returns the engine's published snapshot (exact at a prompt).
+- `ConcedeAsync` calls `GameFacade.ConcedeAsync`: `Lost` for the conceder, `Won` for the other seat.
 - Event-handler faults (`GameFacade.OnEventHandlerError`, process-wide static) are routed per
   game through `EngineFaultRouter` to that game's `EndedMessage(Faulted)`.
 
@@ -58,7 +65,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the
-scripted human (`SimplePromptAnswerer`) against the bot; known engine defects that stop a
-game are listed in `tests/Majik.Client.Session.Tests/KnownStuckGames.cs` and skipped with a
-reason. The suite covers every ordered deck pair with seeds 1-3 (1,875 games), split over
-eight `FullGameTests_ShardN` classes so xUnit runs them in parallel; about 25 s on 16 threads.
+scripted human (`SimplePromptAnswerer`) against the bot under both `AnswerPolicy.Active`
+(plays lands, casts, attacks with everything eligible) and `AnswerPolicy.Passive`: every
+ordered deck pair x seeds 1-3 x both policies (3,750 games), split over eight
+`FullGameTests_ShardN` classes so xUnit runs them in parallel; about 80 s on 16 threads. Known
+engine defects that stop a game are listed in `tests/Majik.Client.Session.Tests/KnownStuckGames.cs`
+and skipped with a reason.

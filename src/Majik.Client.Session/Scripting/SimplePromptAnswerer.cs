@@ -9,12 +9,29 @@ namespace Majik.Client.Session.Scripting;
 /// the opening hand, always pass priority, never attack or block, take the first candidate(s)
 /// up to the minimum, say "no" to optional choices, auto-pay mana, split divided damage evenly,
 /// order triggers as shown, choose the smallest X and the first mode the engine offers.
+/// <see cref="AnswerPolicy.Active"/> also plays: a land whenever
+/// <see cref="LegalActionsDto.PlayableLandIds"/> offers one, else the first
+/// <see cref="LegalActionsDto.CastableCardIds"/> entry, and attacks with every
+/// <see cref="PromptDto.EligibleAttackerIds"/>; it never blocks either. Legality is never decided
+/// here: it only picks from the ids the engine offered.
 /// <para>A prompt whose shape is unknown, or which lacks what a legal answer needs, throws
 /// <see cref="UnanswerablePromptException"/>; it is a gap in the prompt surface (or here),
 /// never something to guess around.</para>
 /// </summary>
 public sealed class SimplePromptAnswerer
 {
+    // Actions already tried at the current priority window (Active policy). A listed cast can
+    // still fail (the engine does not precheck targets) and return to the same window with the
+    // same offer; without this the answerer would try it forever.
+    private readonly HashSet<Guid> _triedThisWindow = new();
+    private (int Turn, string? Phase, Guid Active, int Stack)? _window;
+
+    /// <summary>A passive answerer (the default) or an active one.</summary>
+    public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive) => Policy = policy;
+
+    /// <summary>How this answerer plays.</summary>
+    public AnswerPolicy Policy { get; }
+
     /// <summary>Answer <paramref name="prompt"/>. The command carries the prompt's player id.</summary>
     /// <exception cref="UnanswerablePromptException">Unknown shape or missing data.</exception>
     public GameCommand Answer(PromptDto prompt, GameStateDto state)
@@ -28,7 +45,7 @@ public sealed class SimplePromptAnswerer
             Has(nameof(MulliganCommand)) ? new MulliganCommand(Keep: true)
             : Has(nameof(ChooseCardsToBottomCommand)) ? Bottom(prompt, state)
             // Priority: PassPriorityCommand plus any of land / cast / activate (CR 117.3d — passing is always legal).
-            : Has(nameof(PassPriorityCommand)) ? new PassPriorityCommand()
+            : Has(nameof(PassPriorityCommand)) ? Priority(prompt, state)
             // Empty source list = engine auto-pay (ManaPaymentResolver.TryAutoSelectSources).
             : Has(nameof(ChooseManaCommand)) ? new ChooseManaCommand([])
             : Has(nameof(ChooseTargetsCommand)) ? Targets(prompt)
@@ -37,7 +54,7 @@ public sealed class SimplePromptAnswerer
             : Has(nameof(ChooseModeCommand)) ? Mode(prompt)
             : Has(nameof(OrderTriggersCommand)) ? OrderTriggers(prompt)
             // CR 508.1 / 509.1 — declaring no attackers / no blockers is always legal.
-            : Has(nameof(DeclareAttackersCommand)) ? new DeclareAttackersCommand([])
+            : Has(nameof(DeclareAttackersCommand)) ? Attackers(prompt, state)
             : Has(nameof(DeclareBlockersCommand)) ? new DeclareBlockersCommand([])
             : Has(nameof(ChooseScryCommand)) ? Scry(prompt)
             : Has(nameof(ChooseSurveilCommand)) ? Surveil(prompt)
@@ -49,6 +66,44 @@ public sealed class SimplePromptAnswerer
             : throw new UnanswerablePromptException(prompt, "no answer for these command kinds");
 
         return command with { PlayerId = prompt.PlayerId };
+    }
+
+    private GameCommand Priority(PromptDto prompt, GameStateDto state)
+    {
+        if (Policy == AnswerPolicy.Passive || prompt.LegalActions is not { } legal) return new PassPriorityCommand();
+
+        var window = (state.TurnNumber, state.Phase, state.ActivePlayerId, state.Stack.Count);
+        if (_window != window)
+        {
+            _window = window;
+            _triedThisWindow.Clear();
+        }
+
+        // CR 305.1 — a land the engine says may be played now.
+        if (legal.PlayableLandIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)) is var land && land != Guid.Empty)
+        {
+            _triedThisWindow.Add(land);
+            return new PlayLandCommand(land);
+        }
+        // CR 601.2 — a card the engine says may be cast now; targets, X and modes are asked for later.
+        if (legal.CastableCardIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)) is var spell && spell != Guid.Empty)
+        {
+            _triedThisWindow.Add(spell);
+            return new CastSpellCommand(spell, [], null, null);
+        }
+        return new PassPriorityCommand();
+    }
+
+    // CR 508.1 — passive declares no attackers; active attacks the opponent with everything eligible.
+    private DeclareAttackersCommand Attackers(PromptDto prompt, GameStateDto state)
+    {
+        if (Policy == AnswerPolicy.Passive) return new DeclareAttackersCommand([]);
+        if (prompt.EligibleAttackerIds is not { } eligible)
+            throw new UnanswerablePromptException(prompt, "attack prompt without EligibleAttackerIds");
+        if (eligible.Count == 0) return new DeclareAttackersCommand([]);
+        var opponent = state.Players.FirstOrDefault(p => p.Id != prompt.PlayerId)
+            ?? throw new UnanswerablePromptException(prompt, "no opponent in the state to attack");
+        return new DeclareAttackersCommand(eligible.Select(id => new AttackerDeclarationDto(id, opponent.Id)).ToList());
     }
 
     // CR 103.4 — put exactly BottomCount cards from hand on the bottom.
@@ -143,6 +198,17 @@ public sealed class SimplePromptAnswerer
             .ToList();
         return new ChooseDamageDivisionCommand(allocations);
     }
+}
+
+/// <summary>How a <see cref="SimplePromptAnswerer"/> plays.</summary>
+public enum AnswerPolicy
+{
+    /// <summary>Keep, pass, no attacks, no blocks: the minimal legal answer everywhere.</summary>
+    Passive,
+
+    /// <summary>Plays lands, casts the first castable card, attacks with everything eligible;
+    /// never blocks. Otherwise as passive.</summary>
+    Active,
 }
 
 /// <summary>The prompt's shape is unknown, or it lacks what a legal answer needs.</summary>

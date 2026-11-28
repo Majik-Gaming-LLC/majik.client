@@ -274,6 +274,84 @@ public class SimplePromptAnswererTests
         cmd.Allocations.Select(a => a.Amount).Should().Equal(expected);
     }
 
+    // ── Active policy ────────────────────────────────────────────────────────
+
+    private static PromptDto Priority(LegalActionsDto legal) =>
+        Prompt(nameof(PassPriorityCommand), nameof(PlayLandCommand), nameof(CastSpellCommand)) with { LegalActions = legal };
+
+    private static LegalActionsDto Legal(Guid[]? lands = null, Guid[]? casts = null) =>
+        new(lands ?? [], casts ?? [], []);
+
+    [Fact]
+    public void Passive_IgnoresLegalActions_AndPasses() =>
+        Answer(Priority(Legal([Guid.NewGuid()], [Guid.NewGuid()]))).Should().BeOfType<PassPriorityCommand>();
+
+    [Fact]
+    public void Active_PlaysTheFirstPlayableLand_BeforeCasting()
+    {
+        var land = Guid.NewGuid();
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        active.Answer(Priority(Legal([land, Guid.NewGuid()], [Guid.NewGuid()])), State())
+            .Should().Be(new PlayLandCommand(land) { PlayerId = Me });
+    }
+
+    [Fact]
+    public void Active_CastsTheFirstCastableCard_WhenNoLandIsPlayable()
+    {
+        var spell = Guid.NewGuid();
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        active.Answer(Priority(Legal(casts: [spell, Guid.NewGuid()])), State())
+            .Should().Be(new CastSpellCommand(spell, [], null, null) { PlayerId = Me });
+    }
+
+    [Fact]
+    public void Active_PassesWhenNothingIsOffered()
+    {
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        active.Answer(Priority(Legal()), State()).Should().BeOfType<PassPriorityCommand>();
+        active.Answer(Prompt(nameof(PassPriorityCommand)), State()).Should().BeOfType<PassPriorityCommand>();
+    }
+
+    [Fact]
+    public void Active_DoesNotRetryAnActionAtTheSameWindow()
+    {
+        // A listed cast can still fail (targets are not prechecked) and come back to the same
+        // window with the same offer; trying it again would loop forever.
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        var state = State();
+        active.Answer(Priority(Legal(casts: [first, second])), state).Should().BeOfType<CastSpellCommand>()
+            .Which.CardInstanceId.Should().Be(first);
+        active.Answer(Priority(Legal(casts: [first, second])), state).Should().BeOfType<CastSpellCommand>()
+            .Which.CardInstanceId.Should().Be(second);
+        active.Answer(Priority(Legal(casts: [first, second])), state).Should().BeOfType<PassPriorityCommand>();
+
+        // A new window (here: the next turn) may try again.
+        active.Answer(Priority(Legal(casts: [first])), state with { TurnNumber = 2 }).Should().BeOfType<CastSpellCommand>();
+    }
+
+    [Fact]
+    public void Active_AttacksWithEveryEligibleCreature_AtTheOpponent()
+    {
+        var a = Guid.NewGuid(); var b = Guid.NewGuid();
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        var cmd = active.Answer(Prompt(nameof(DeclareAttackersCommand)) with { EligibleAttackerIds = [a, b] }, State())
+            .Should().BeOfType<DeclareAttackersCommand>().Subject;
+        cmd.Attackers.Should().Equal(new AttackerDeclarationDto(a, Opponent), new AttackerDeclarationDto(b, Opponent));
+    }
+
+    [Fact]
+    public void Active_AttackPromptWithoutEligibleList_IsUnanswerable() =>
+        FluentActions.Invoking(() => new SimplePromptAnswerer(AnswerPolicy.Active).Answer(Prompt(nameof(DeclareAttackersCommand)), State()))
+            .Should().Throw<UnanswerablePromptException>();
+
+    [Fact]
+    public void Active_NeverBlocks() =>
+        new SimplePromptAnswerer(AnswerPolicy.Active)
+            .Answer(Prompt(nameof(DeclareBlockersCommand)) with { AttackerIds = [Guid.NewGuid()], EligibleBlockerIds = [Guid.NewGuid()] }, State())
+            .Should().BeOfType<DeclareBlockersCommand>().Which.Blockers.Should().BeEmpty();
+
     [Fact]
     public void UnknownKind_IsUnanswerable() =>
         FluentActions.Invoking(() => Answer(Prompt("SomeFutureCommand")))

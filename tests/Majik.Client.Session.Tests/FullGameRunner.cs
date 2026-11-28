@@ -61,7 +61,8 @@ internal static class FullGameRunner
                     var result = await session.SubmitAsync(command);
                     if (!result.Accepted)
                         throw Fail($"{command.GetType().Name} rejected: {result.RejectionReason}\ncommand: " +
-                                   JsonSerializer.Serialize<GameCommand>(command, Json), prompt);
+                                   JsonSerializer.Serialize<GameCommand>(command, Json) +
+                                   $"\nnames: {CardNames(state, JsonSerializer.Serialize<GameCommand>(command, Json))}", prompt);
                     break;
 
                 case EndedMessage { Outcome: GameOutcome.Faulted } ended:
@@ -72,6 +73,14 @@ internal static class FullGameRunner
             }
         }
     }
+
+    /// <summary>Names of the visible cards whose instance ids appear in <paramref name="json"/>, for diagnosis.</summary>
+    private static string CardNames(GameStateDto state, string json) => string.Join(", ",
+        state.Players
+            .SelectMany(p => new[] { p.Hand, p.Battlefield, p.Graveyard, p.Exile }.SelectMany(z => z.Cards))
+            .Where(c => c.InstanceId != Guid.Empty && json.Contains(c.InstanceId.ToString(), StringComparison.OrdinalIgnoreCase))
+            .Select(c => $"{c.InstanceId}={c.Name} [{string.Join(" ", c.Types)}]")
+            .Distinct());
 }
 
 /// <summary>A scripted-human game that did not complete. The message carries deck, seed, turn and prompt JSON.</summary>
