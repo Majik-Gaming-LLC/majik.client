@@ -31,7 +31,10 @@ public partial class Gallery : Node
         var dir = host.Args.Get("shots") ?? ProjectSettings.GlobalizePath("user://gallery");
         _shots = new Screenshots(dir) { Settle = 0.6 };
         AddChild(_shots);
-        _scenes = DemoBoards.Scenes(_session.ViewerId, _session.BotId).ToList();
+        // A scene whose prompt is for the bot leaves the viewer with no prompt, which only holds
+        // before any viewer prompt has been shown (a later bot prompt would not clear it): first.
+        _scenes = DemoBoards.Scenes(_session.ViewerId, _session.BotId)
+            .OrderBy(s => s.Item3.PlayerId == _session.BotId ? 0 : 1).ToList();
         if (host.Args.Get("only") is { } only) _scenes = _scenes.Where(s => s.Name.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
         GD.Print($"[gallery] {_scenes.Count} scenes -> {dir}");
     }
@@ -48,6 +51,20 @@ public partial class Gallery : Node
                 break;
             case 1 when _wait > 0.5 && GetTree().CurrentScene is MatchScreen match && match.Vm == host.ViewModel:
                 match.DebugStage();
+                if (DemoBoards.Refusals.TryGetValue(_scenes[_index].Name, out var refusal))
+                {
+                    // Answer with the scripted (refused) command, then capture the message.
+                    _session.RejectWith = refusal.Reason;
+                    _ = host.ViewModel!.Submit(refusal.Command);
+                    _wait = 0;
+                    _phase = 4;
+                    break;
+                }
+                _shots!.Take(_scenes[_index].Name);
+                _phase = 2;
+                break;
+            case 4 when _wait > 0.4:
+                _session.RejectWith = null;
                 _shots!.Take(_scenes[_index].Name);
                 _phase = 2;
                 break;
@@ -94,7 +111,11 @@ public sealed class DemoSession : IGameSession
 
     public bool TryDequeue(out SessionMessage message) => _queue.TryDequeue(out message!);
 
-    public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default) => Task.FromResult(SubmitResult.Ok);
+    /// <summary>When set, every answer is refused with this reason (the prompt stays).</summary>
+    public string? RejectWith { get; set; }
+
+    public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default) =>
+        Task.FromResult(RejectWith is { } reason ? SubmitResult.Rejected(reason) : SubmitResult.Ok);
 
     public Task ConcedeAsync()
     {
@@ -123,6 +144,9 @@ public static class DemoBoards
     private static ZoneDto Hiddens(int n) => Z(Enumerable.Range(0, n).Select(_ => Hidden()));
 
     private static PromptDto P(Guid me, string kind) => new(Game, me, [kind]);
+
+    /// <summary>Scenes captured after an answer the session refuses: scene name, the answer, the reason.</summary>
+    public static Dictionary<string, (GameCommand Command, string Reason)> Refusals { get; } = new();
 
     public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot)
     {
@@ -251,6 +275,37 @@ public static class DemoBoards
             Label = "any target",
             Candidates = [guide, eidolon, swiftspear, drc, slickshot],
             PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+        });
+
+        // A refused target answer: the engine's reason shows by the action, the pick stays.
+        var outOfPool = Guid.NewGuid();
+        Refusals["44-choose-target-refused"] = (Majik.Client.Presentation.Match.Intents.Targets([outOfPool]),
+            $"ChooseTargetsCommand selected instance {outOfPool}, which is not in the offered candidate pool (CR 601.2c).");
+        yield return ("44-choose-target-refused", targeting, P(me, "ChooseTargetsCommand") with
+        {
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, drc, slickshot],
+            PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+        });
+
+        // Objects on the stack with chosen targets, while the bot holds priority: the top
+        // object's arrow always shows (CR 601.2c); a hidden target gets none.
+        var targetedStack = State(stack:
+        [
+            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger", [new TargetRefDto(Guid.Empty, "Card")]),
+            new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart", [new TargetRefDto(bot, "Player")]),
+            new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]),
+        ]) with { PriorityPlayerId = bot };
+        yield return ("45-stack-targets-bot-deciding", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
+
+        // A choice among cards (ChoiceCommand over card ids) shows as a card row.
+        var pickTwo = new[] { C("Lightning Bolt", "{R}", ["Instant"]), C("Lava Dart", "{R}", ["Instant"]), C("Consider", "{U}", ["Instant"]), Land("Mountain", "R") };
+        yield return ("46-modal-row-card-choice", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Choose up to two cards to exile",
+            ChoiceView = new ChoiceViewDto("PickN", 0, 2),
+            ChoiceOptions = pickTwo.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            Candidates = pickTwo,
         });
 
         // Manual mana payment (auto-pay off) with cancel.

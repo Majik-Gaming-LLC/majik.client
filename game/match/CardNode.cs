@@ -80,20 +80,27 @@ public partial class CardNode : Control
         _art.Visible = false;
         AddChild(_art);
 
+        // Name and type wrap at word boundaries only (never mid-word); rules text is cut at
+        // the last whole line that fits, with an ellipsis (the enlarged preview shows it all).
         _name = Label("", V.CardName, wrap: true);
+        _name.AutowrapMode = TextServer.AutowrapMode.Word;
         _name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _cost = Label("", V.CardCost);
         _type = Label("", V.CardType, wrap: true);
+        _type.AutowrapMode = TextServer.AutowrapMode.Word;
         _text = Label("", V.CardText, wrap: true);
+        _text.AutowrapMode = TextServer.AutowrapMode.Word;
         _text.SizeFlagsVertical = SizeFlags.ExpandFill;
         _text.ClipText = true;
         _text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _text.Resized += FitRulesText;
         _framePt = Label("", V.CardName, HorizontalAlignment.Right);
         var rule = new ColorRect { Color = Tokens.BrassLine, CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
         _full = VBox(4, HBox(4, _name, _cost), _type, rule, _text, _framePt);
         _full.MouseFilter = MouseFilterEnum.Ignore;
         _bigName = Label("", V.CardBig, HorizontalAlignment.Center, wrap: true);
         _bigName.CustomMinimumSize = new Vector2(Canonical.X - 20, 0);
+        _bigName.AutowrapMode = TextServer.AutowrapMode.Word;
         _compact = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
         _compact.AddChild(_bigName);
         var stack = new Control { MouseFilter = MouseFilterEnum.Ignore };
@@ -103,6 +110,22 @@ public partial class CardNode : Control
         _frame.MouseFilter = MouseFilterEnum.Ignore;
         _frame.Size = Canonical;
         AddChild(_frame);
+
+        _focusRing.Size = Canonical;
+        AddChild(_focusRing);
+        FocusEntered += () =>
+        {
+            var width = Mathf.Clamp(Mathf.RoundToInt(2 / _scale), 2, 5);
+            _focusRing.AddThemeStyleboxOverride("panel", NightglassTheme.FocusRing(Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction) + 4, width));
+            _focusRing.Visible = true;
+            Hovered?.Invoke(this, true);
+        };
+        FocusExited += () =>
+        {
+            _focusRing.Visible = false;
+            Hovered?.Invoke(this, false);
+        };
+        FocusMode = FocusModeEnum.None;
 
         (_ptBadge, _pt) = Badge(V.BadgePanel, V.Badge);
         (_counterBadge, _counters) = Badge(V.BadgePanel, V.Small);
@@ -117,12 +140,42 @@ public partial class CardNode : Control
     /// <summary>The card as of the last render (null for stack abilities and previews).</summary>
     public CardView? Card { get; set; }
 
-    public BoardZone Zone { get; set; }
+    public BoardZone Zone
+    {
+        get => _zone;
+        set { _zone = value; UpdateFocusable(); }
+    }
+
+    private BoardZone _zone;
+
+    /// <summary>Whether Tab / arrow keys may land here; null = automatic (a card in hand, or
+    /// any card glowing as actionable). Modal tiles set it from whether they can be clicked.</summary>
+    public bool? KeyboardFocusable
+    {
+        get => _keyboardFocusable;
+        set { _keyboardFocusable = value; UpdateFocusable(); }
+    }
+
+    private bool? _keyboardFocusable;
+    private readonly Panel _focusRing = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+
+    private void UpdateFocusable()
+    {
+        var can = !Leaving && (_keyboardFocusable ?? (_zone == BoardZone.Hand || (_glowKind > CardGlow.None && !_dim)));
+        FocusMode = can ? FocusModeEnum.All : FocusModeEnum.None;
+        if (!can && HasFocus()) ReleaseFocus();
+    }
 
     public CardFace Face { get; private set; } = CardFace.Hidden;
 
     /// <summary>Leaving the board: no longer clickable or re-targeted.</summary>
-    public bool Leaving { get; set; }
+    public bool Leaving
+    {
+        get => _leaving;
+        set { _leaving = value; UpdateFocusable(); }
+    }
+
+    private bool _leaving;
 
     public event Action<CardNode, MouseButton>? Clicked;
     public event Action<CardNode, bool>? Hovered;
@@ -136,6 +189,34 @@ public partial class CardNode : Control
         p.MouseFilter = MouseFilterEnum.Ignore;
         AddChild(p);
         return (p, l);
+    }
+
+    // The compact frame wraps between words only; a word too long for the card shrinks the
+    // font instead of being split ("Bloodstained" never becomes "Bloodstain / ed").
+    private void FitBigName()
+    {
+        _bigName.RemoveThemeFontSizeOverride("font_size");
+        var font = _bigName.GetThemeFont("font");
+        var size = _bigName.GetThemeFontSize("font_size");
+        var words = _bigName.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        float Widest(int s) => words.Length == 0 ? 0 : words.Max(w => font.GetStringSize(w, HorizontalAlignment.Left, -1, s).X);
+        var fit = size;
+        while (fit > 12 && Widest(fit) > Canonical.X - 20) fit--;
+        if (fit != size) _bigName.AddThemeFontSizeOverride("font_size", fit);
+    }
+
+    private void FitRulesText()
+    {
+        var line = _text.GetLineHeight() + _text.GetThemeConstant("line_spacing");
+        _text.MaxLinesVisible = line <= 0 ? -1 : Math.Max(1, (int)(_text.Size.Y / line));
+    }
+
+    private float _badgeRotation = float.NaN;
+
+    public override void _Process(double delta)
+    {
+        // Badges stay upright while the card face rotates (tapped, CR 701.26a).
+        if (!Mathf.IsEqualApprox(Rotation, _badgeRotation)) UpdateBadges();
     }
 
     public override void _Ready()
@@ -152,6 +233,12 @@ public partial class CardNode : Control
             Clicked?.Invoke(this, mb.ButtonIndex);
             AcceptEvent();
         }
+        // Enter acts on the focused card like a left click; Space stays the primary action.
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Godot.Key.Enter or Godot.Key.KpEnter })
+        {
+            Clicked?.Invoke(this, MouseButton.Left);
+            AcceptEvent();
+        }
     }
 
     /// <summary>Show <paramref name="face"/>: the cached image if there is one, else the text frame.</summary>
@@ -165,6 +252,7 @@ public partial class CardNode : Control
         _text.Text = face.RulesText;
         _framePt.Text = face.PowerToughness ?? "";
         _bigName.Text = face.IsHidden ? "Majik" : face.Name;
+        FitBigName();
         _full.Visible = !face.IsHidden && _scale * Canonical.X >= 95;
         _compact.Visible = !_full.Visible;
         if (_imageName != face.ImageName)
@@ -188,6 +276,7 @@ public partial class CardNode : Control
         _art.Texture = texture;
         _art.Visible = true;
         _frame.Visible = false;
+        UpdateBadges(); // the P/T badge shows over art only
     }
 
     /// <summary>The badges round the card: current P/T, counters, a tag and a pile count.</summary>
@@ -216,23 +305,32 @@ public partial class CardNode : Control
         _ptBadge.Visible = showPt || (Face.PowerToughness != null && !_full.Visible);
         _counters.Text = Face.Counters ?? "";
         _counterBadge.Visible = Face.Counters != null;
-        // Badges keep a readable size when the card is scaled down.
+        // Badges keep a readable size when the card is scaled down, and stay upright: each is
+        // anchored to a corner of the card's on-screen (rotated) bounding box and counter-rotated.
+        _badgeRotation = Rotation;
         var k = Mathf.Clamp(1f / _scale, 1f, 2.2f);
-        Place(_ptBadge, new Vector2(Canonical.X + 6, Canonical.Y + 8), new Vector2(1, 1), k);
-        Place(_counterBadge, new Vector2(Canonical.X / 2, -6), new Vector2(0.5f, 1), k);
-        Place(_tagPill, new Vector2(Canonical.X / 2, Canonical.Y + 14), new Vector2(0.5f, 0), k);
-        Place(_countPill, new Vector2(Canonical.X + 4, -10), new Vector2(1, 0), k);
+        var cos = Mathf.Abs(Mathf.Cos(Rotation));
+        var sin = Mathf.Abs(Mathf.Sin(Rotation));
+        var half = new Vector2(Canonical.X * cos + Canonical.Y * sin, Canonical.X * sin + Canonical.Y * cos) / 2;
+        Place(_ptBadge, new Vector2(half.X + 6, half.Y + 8), new Vector2(1, 1), k);
+        Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
+        Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
+        Place(_countPill, new Vector2(half.X + 4, -half.Y - 10), new Vector2(1, 0), k);
     }
 
-    // Anchor a badge's corner (pivot fraction) at a point of the canonical card.
-    private static void Place(Control badge, Vector2 at, Vector2 pivot, float scale)
+    // Anchor a badge's pivot (a fraction of its size) at an on-screen offset from the card's
+    // centre, upright whatever the card's rotation.
+    private void Place(Control badge, Vector2 visualOffset, Vector2 pivot, float scale)
     {
+        if (!badge.Visible) return;
         badge.ResetSize();
         var size = badge.GetCombinedMinimumSize();
         badge.Size = size;
         badge.PivotOffset = size * pivot;
         badge.Scale = new Vector2(scale, scale);
-        badge.Position = at - size * pivot;
+        badge.Rotation = -Rotation;
+        var local = Canonical / 2 + visualOffset.Rotated(-Rotation);
+        badge.Position = local - size * pivot;
     }
 
     /// <summary>Glow and dimming (colour meaning is fixed, see <see cref="CardGlow"/>).</summary>
@@ -242,8 +340,9 @@ public partial class CardNode : Control
         _material.SetShaderParameter("brightness", dim ? Tokens.DimBrightness : 1f);
         _material.SetShaderParameter("saturation", dim ? Tokens.DimSaturation : 1f);
         _frame.Modulate = dim ? new Color(0.62f, 0.62f, 0.66f) : Colors.White;
-        if (glow == _glowKind) return;
+        if (glow == _glowKind) { UpdateFocusable(); return; }
         _glowKind = glow;
+        UpdateFocusable();
         _pulse?.Kill();
         _pulse = null;
         _glow.Modulate = Colors.White;

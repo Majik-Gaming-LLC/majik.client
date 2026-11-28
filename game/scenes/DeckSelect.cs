@@ -55,7 +55,10 @@ public partial class DeckSelect : Control
             _grid.AddChild(tile);
         }
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.Expand(true, true);
-        scroll.AddChild(_grid);
+        // Room for the selected tile's glow, which the scroll container would otherwise clip.
+        var pad = Margin(_grid, 20, 20, 20, 20);
+        pad.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        scroll.AddChild(pad);
         _showing = Label("", V.Muted);
         var left = VBox(22,
             VBox(6, Label("Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)),

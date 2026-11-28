@@ -126,6 +126,10 @@ public sealed class WaitingController(MatchScreen screen) : PromptController(scr
             Cluster.Set("The game is over", "");
         else if (v.TurnNumber == 0)
             Cluster.Set("Dealing opening hands", "");
+        else if (v.PriorityPlayerId is Guid holder && holder == v.Opponent.Id)
+            Cluster.Set("Bot is deciding…", v.Stack.Count > 0
+                ? $"It may respond to {v.Stack[0].Description}."
+                : "You will be asked when you can respond.");
         else
             Cluster.Set(v.IsYourTurn ? "Resolving..." : "The bot is playing", v.IsYourTurn ? "" : "You will be asked when you can respond.");
         Cluster.SetPrimary(v.IsYourTurn ? "Working" : "Bot's turn", null);

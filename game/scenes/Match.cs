@@ -128,6 +128,12 @@ public partial class Match : Control
         Board.HoverChanged += node =>
         {
             if (node != null) _preview.Show(node.Face);
+            var stackHover = node is { Zone: BoardZone.Stack } ? node.Key : (Guid?)null;
+            if (stackHover != _hoverStack)
+            {
+                _hoverStack = stackHover;
+                UpdateArrows();
+            }
             _controller.Hover(node);
         };
         Board.LaidOut += UpdateArrows;
@@ -186,17 +192,34 @@ public partial class Match : Control
     {
         var v = Vm.View;
         Board.Render(v, Vm.CurrentPrompt, _controller);
-        OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id), _controller.PlateStatus(false));
-        YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
-            _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null));
+        RenderPlates(v);
         _stackCaption.Visible = v.Stack.Count > 0;
         _stackInfo.Text = v.Stack.Count == 0 ? ""
             : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : "The bot's")}: {v.Stack[0].Description}"
               + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more below" : "");
         _log.Render(Vm.Log, v.You.Name, v.Opponent.Name);
         Cluster.SetPhase(v.Phase, v.IsYourTurn);
-        Cluster.SetRejection(Vm.LastRejection);
+        Cluster.SetRejection(Rejection);
         CallDeferred(MethodName.UpdateInlay);
+    }
+
+    /// <summary>The last refusal with ids replaced by the names on screen, or null.</summary>
+    public string? Rejection => Majik.Client.Ui.Interaction.RejectionText.For(Vm.LastRejection, NameOf);
+
+    private string? NameOf(Guid id)
+    {
+        if (Board.NodeOf(id) is { Face.IsHidden: false } n && n.Face.Name.Length > 0) return n.Face.Name;
+        var v = Vm.View;
+        return id == v.You.Id ? "you" : id == v.Opponent.Id ? v.Opponent.Name : null;
+    }
+
+    private void RenderPlates(MatchView v)
+    {
+        OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id),
+            _controller.PlateStatus(false), hasPriority: v.PriorityPlayerId == v.Opponent.Id);
+        YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
+            _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null),
+            hasPriority: v.PriorityPlayerId == v.You.Id);
     }
 
     /// <summary>The controller's look changed (selection, hover) without a new view.</summary>
@@ -204,9 +227,7 @@ public partial class Match : Control
     {
         var v = Vm.View;
         Board.Restyle(_controller);
-        OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id), _controller.PlateStatus(false));
-        YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
-            _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null));
+        RenderPlates(v);
         UpdateArrows();
     }
 
@@ -220,7 +241,31 @@ public partial class Match : Control
         _inlay.SetLine((a.End.Y + b.Position.Y) / 2 - o.Y, c.Position.X - o.X, c.End.X - o.X, combat);
     }
 
-    private void UpdateArrows() => Arrows.SetArrows(_controller.Arrows().ToList());
+    private Guid? _hoverStack;
+
+    private void UpdateArrows() => Arrows.SetArrows(_controller.Arrows().Concat(StackArrows()).ToList());
+
+    /// <summary>Arrows from stack objects to their chosen targets (CR 601.2c): always for the top
+    /// object, for the others only while hovered, so a deep stack does not become a web. Hidden
+    /// targets (the viewer may not identify them) get no arrow.</summary>
+    private IEnumerable<Arrow> StackArrows()
+    {
+        var v = Vm.View;
+        for (var i = 0; i < v.Stack.Count; i++)
+        {
+            var item = v.Stack[i];
+            if (i != 0 && item.Id != _hoverStack) continue;
+            if (Board.CentreOf(item.Id) is not Vector2 from) continue;
+            foreach (var t in item.Targets)
+            {
+                if (t.IsHidden) continue;
+                Vector2? to = t.IsPlayer
+                    ? t.Id == v.You.Id ? Centre(YourPlate.LifeRing) : t.Id == v.Opponent.Id ? Centre(OppPlate.LifeRing) : null
+                    : Board.CentreOf(t.Id);
+                if (to is Vector2 target) yield return new Arrow(from, target, Tokens.Cyan);
+            }
+        }
+    }
 
     private void ShowZone(PlayerView player, string zone)
     {
@@ -230,7 +275,20 @@ public partial class Match : Control
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (e is not InputEventKey { Pressed: true } key) return;
+        // Keyboard focus: with nothing focused, Tab or an arrow key lands on the first card you
+        // can act on (else the first card in hand); from there Godot's focus moves (Tab in
+        // order, arrows to the nearest card in that direction) and Enter acts on the card.
+        if (key.Keycode is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down && GetViewport().GuiGetFocusOwner() == null)
+        {
+            if (FirstFocusable() is { } first)
+            {
+                first.GrabFocus();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+        if (key.Echo) return;
         if (key.Keycode == Key.Space)
         {
             _controller.Primary();
@@ -242,6 +300,16 @@ public partial class Match : Control
             else _controller.Cancel();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    private Control? FirstFocusable()
+    {
+        var modal = ModalLayer.GetChildCount() > 0;
+        var cards = (modal ? ModalLayer : (Node)Board).FindChildren("*", nameof(CardNode), true, false).OfType<CardNode>()
+            .Where(c => c.FocusMode == FocusModeEnum.All && c.IsVisibleInTree())
+            .OrderBy(c => c.Zone == BoardZone.Hand ? 1 : 0).ThenBy(c => c.GlobalPosition.Y).ThenBy(c => c.GlobalPosition.X)
+            .ToList();
+        return cards.FirstOrDefault(c => c.Zone != BoardZone.Hand) ?? cards.FirstOrDefault();
     }
 
     public override void _Process(double delta)

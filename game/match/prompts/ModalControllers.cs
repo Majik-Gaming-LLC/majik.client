@@ -24,6 +24,8 @@ public partial class CardTile : Control
         CustomMinimumSize = size + new Vector2(0, 26);
         MouseFilter = MouseFilterEnum.Ignore;
         AddChild(_card);
+        _card.Zone = BoardZone.Modal;
+        _card.KeyboardFocusable = onClick != null;
         _card.SetFace(face);
         _card.MoveTo(new Placement(new Box(0, 0, size.X, size.Y), 0, 0), false);
         _card.Clicked += (_, b) => { if (b == MouseButton.Left) onClick?.Invoke(); };
@@ -73,7 +75,8 @@ public abstract class ModalController : PromptController
         Shell.ClearBody();
         Shell.ClearButtons();
         Build(Shell);
-        if (Vm.LastRejection is { } r) Shell.Body.AddChild(Label($"Not allowed: {r}", V.Warning, HorizontalAlignment.Center, wrap: true));
+        // Next to the buttons the player just pressed; the selection is kept for a retry.
+        if (Screen.Rejection is { } r) Shell.Body.AddChild(Label(r, V.Warning, HorizontalAlignment.Center, wrap: true));
     }
 
     protected abstract void Build(ModalShell shell);
@@ -96,17 +99,17 @@ public abstract class ModalController : PromptController
     protected CardTile Tile(CardView card, Action? onClick) => new(CardFace.From(card, Cards), TileSize, onClick);
 
     /// <summary>A wrapping row of cards that scrolls when long.</summary>
-    protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1170)
+    protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1200)
     {
         var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
         flow.AddThemeConstantOverride("h_separation", 12);
         flow.AddThemeConstantOverride("v_separation", 10);
         foreach (var t in tiles) flow.AddChild(t);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1170), Mathf.Min(560, 36 + 250 * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
+        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1200), Mathf.Min(560, 44 + 250 * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
         flow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         // Room for the glows, which a scroll container would otherwise clip.
-        var pad = Margin(flow, 18, 18, 18, 18);
+        var pad = Margin(flow, 32, 22, 32, 22);
         pad.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         scroll.AddChild(pad);
         return scroll;
@@ -122,7 +125,7 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
 
     protected override void Build(ModalShell shell)
     {
-        shell.PanelWidth = 1220;
+        shell.PanelWidth = 1250;
         switch (Prompt)
         {
             case MulliganPrompt:

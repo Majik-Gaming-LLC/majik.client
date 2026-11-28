@@ -263,3 +263,19 @@ public class InteractionTests
         PriorityCopy.Primary(Make.View()).Should().Be("Pass");
     }
 }
+
+public class RejectionTextTests
+{
+    [Fact]
+    public void CommandNameDropped_IdsBecomeNames_UnknownIdsSaySo()
+    {
+        var bolt = Guid.NewGuid();
+        var reason = $"ChooseTargetsCommand selected instance {bolt}, which is not in the offered pool; also {Guid.NewGuid()}.";
+
+        RejectionText.For(reason, id => id == bolt ? "Lightning Bolt" : null)
+            .Should().Be("Not allowed: Selected Lightning Bolt, which is not in the offered pool; also an unknown object.");
+    }
+
+    [Fact]
+    public void NoReason_IsNull() => RejectionText.For(null, _ => null).Should().BeNull();
+}

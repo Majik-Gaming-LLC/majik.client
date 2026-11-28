@@ -88,6 +88,19 @@ public partial class SessionHost : Node
         if (Args.Get("resolution") is { } res && res.Split('x') is [var w, var h]
             && int.TryParse(w, out var wi) && int.TryParse(h, out var hi))
             GetTree().Root.Size = new Vector2I(wi, hi);
+        GetTree().Root.SizeChanged += FitBaseSize;
+        FitBaseSize();
+    }
+
+    /// <summary>Keep text readable on small windows: when the 1440x900 base would be scaled
+    /// below <see cref="Tokens.MinUiScale"/>, lay out at the smaller 1280x800 base instead.</summary>
+    private void FitBaseSize()
+    {
+        var root = GetTree().Root;
+        var size = root.Size;
+        var scale = Mathf.Min(size.X / (float)Tokens.BaseSize.X, size.Y / (float)Tokens.BaseSize.Y);
+        var target = scale < Tokens.MinUiScale ? Tokens.CompactBaseSize : Tokens.BaseSize;
+        if (root.ContentScaleSize != target) root.ContentScaleSize = target;
     }
 
     public void GoTo(string scene) => CallDeferred(MethodName.ChangeScene, scene);

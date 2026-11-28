@@ -178,9 +178,8 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
     public override CardLook StackLook(StackItemView item, CardLook fallback) =>
         _pick.Selected.Contains(item.Id) || _hover == item.Id ? new CardLook(CardGlow.Chosen, false) : fallback;
 
-    // TODO(stack targets): StackItemView carries no targets yet, so arrows are drawn only while
-    // you choose (from your spell on the stack to the hovered / chosen targets), never for
-    // spells already on the stack. Add them when the engine ships stack-object targets.
+    // While you choose: arrows from your spell to the hovered and chosen candidates. Objects
+    // already on the stack draw their own arrows from StackItemView.Targets (Match.StackArrows).
     public override IEnumerable<Arrow> Arrows()
     {
         // From your spell or ability on the stack, or (while it is being cast and not shown on

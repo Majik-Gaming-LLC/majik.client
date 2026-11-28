@@ -21,6 +21,7 @@ public partial class PlayerPlate : VBoxContainer
     private readonly Button _grave;
     private readonly Button _exile;
     private PlayerView? _player;
+    private readonly Label _priority;
     private string _ringState = "";
 
     public PlayerPlate(bool isYou)
@@ -33,7 +34,12 @@ public partial class PlayerPlate : VBoxContainer
         _name.AddThemeColorOverride("font_color", Tokens.Text);
         _status = Label("", V.Muted, wrap: true);
         _pips = HBox(3);
-        var info = VBox(4, _name, _status, _pips);
+        _priority = Label("Has priority", V.Small);
+        _priority.AddThemeColorOverride("font_color", Tokens.Brass);
+        _priority.TooltipText = "This player is deciding what to do (CR 117)";
+        _priority.MouseFilter = MouseFilterEnum.Pass;
+        _priority.Visible = false;
+        var info = VBox(4, _name, _priority, _status, _pips);
         info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.CustomMinimumSize = new Vector2(110, 0);
@@ -68,7 +74,7 @@ public partial class PlayerPlate : VBoxContainer
 
     /// <summary>Show <paramref name="player"/>; <paramref name="selectable"/> lights the life ring
     /// cyan (a legal target / choice), <paramref name="chosen"/> brighter.</summary>
-    public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null)
+    public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null, bool hasPriority = false)
     {
         _player = player;
         _life.Text = player.Life.ToString();
@@ -84,6 +90,7 @@ public partial class PlayerPlate : VBoxContainer
         _status.Visible = _status.Text.Length > 0;
         RenderPips(player.Mana);
         _life.Disabled = false;
+        _priority.Visible = hasPriority;
         SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
     }
 

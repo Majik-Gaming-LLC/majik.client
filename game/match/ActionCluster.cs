@@ -93,10 +93,11 @@ public partial class ActionCluster : VBoxContainer
         _info.Visible = !string.IsNullOrEmpty(infoBbcode);
     }
 
-    public void SetRejection(string? reason)
+    /// <summary>The engine's refusal, already readable (<see cref="Majik.Client.Ui.Interaction.RejectionText"/>).</summary>
+    public void SetRejection(string? text)
     {
-        _rejection.Text = reason == null ? "" : $"Not allowed: {reason}";
-        _rejection.Visible = reason != null;
+        _rejection.Text = text ?? "";
+        _rejection.Visible = text != null;
     }
 
     /// <summary>The big button. Null <paramref name="onPressed"/> disables it (waiting states).</summary>

@@ -89,7 +89,17 @@ public static class Tokens
     public const float CardCornerFraction = 0.0475f;
 
     public const int FontUi = 13;
-    public const int FontSmall = 11;
+    public const int FontSmall = 13;
+
+    /// <summary>Smallest body text at the base size. With <see cref="MinUiScale"/> it stays at
+    /// least 11.7 physical pixels on a 1280x720 window.</summary>
+    public const int FontBodyMin = 13;
+
+    /// <summary>Base logical sizes: the full one, and a smaller one used when the window would
+    /// otherwise scale the UI below <see cref="MinUiScale"/>.</summary>
+    public static readonly Vector2I BaseSize = new(1440, 900);
+    public static readonly Vector2I CompactBaseSize = new(1280, 800);
+    public const float MinUiScale = 0.9f;
     public const int FontHeading = 22;
     public const int FontModalTitle = 26;
     public const int FontTitle = 44;

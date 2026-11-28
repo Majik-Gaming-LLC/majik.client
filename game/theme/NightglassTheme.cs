@@ -83,21 +83,21 @@ public static class NightglassTheme
         t.SetConstant("shadow_offset_y", V.Heading, 2);
         Label(t, V.ModalTitle, Text, FontModalTitle, serif);
         Label(t, V.Sub, TextSub, FontUi, null);
-        Label(t, V.Muted, TextFaint, 12, null);
-        Label(t, V.Small, TextSoft, 12, null);
+        Label(t, V.Muted, TextFaint, FontBodyMin, null);
+        Label(t, V.Small, TextSoft, FontBodyMin, null);
         Label(t, V.Warning, Danger, FontUi, uiBold);
         Label(t, V.Life, Text, FontLife, serif);
         Label(t, V.Badge, Rgb(0xfff6e6), 16, serif);
         Label(t, V.CardName, Text, 13, uiBold);
         Label(t, V.CardCost, Brass, 12, uiBold);
-        Label(t, V.CardType, TextMuted, 10, null);
-        Label(t, V.CardText, TextSoft, 10, null);
+        Label(t, V.CardType, TextMuted, 11, null);
+        Label(t, V.CardText, TextSoft, 11, null);
         Label(t, V.CardBig, Text, 22, serif);
         Label(t, V.Tag, Rgb(0x2a0f06), 13, caps);
 
         t.SetColor("default_color", "RichTextLabel", TextSoft);
-        t.SetFontSize("normal_font_size", "RichTextLabel", 12);
-        t.SetFontSize("bold_font_size", "RichTextLabel", 12);
+        t.SetFontSize("normal_font_size", "RichTextLabel", FontBodyMin);
+        t.SetFontSize("bold_font_size", "RichTextLabel", FontBodyMin);
         if (uiBold != null) t.SetFont("bold_font", "RichTextLabel", uiBold);
 
         // ── Buttons ──────────────────────────────────────────────────────
@@ -212,9 +212,10 @@ public static class NightglassTheme
         return b;
     }
 
-    private static StyleBoxFlat FocusRing(int radius)
+    /// <summary>The keyboard focus ring (pale, never a gameplay colour).</summary>
+    public static StyleBoxFlat FocusRing(int radius, int width = 2)
     {
-        var f = Box(new Color(0, 0, 0, 0), Focus, 2, radius + 3);
+        var f = Box(new Color(0, 0, 0, 0), Focus, width, radius + 3);
         f.DrawCenter = false;
         f.SetExpandMarginAll(3);
         return f;
