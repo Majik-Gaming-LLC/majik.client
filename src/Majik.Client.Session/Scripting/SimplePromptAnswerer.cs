@@ -7,7 +7,8 @@ namespace Majik.Client.Session.Scripting;
 /// The scripted human: answers any prompt the engine raises with a legal, minimal choice taken
 /// only from the prompt and state DTOs (the same information a UI has). Passive policy: keep
 /// the opening hand, always pass priority, never attack or block, take the first candidate(s)
-/// up to the minimum, say "no" to optional choices, auto-pay mana, split divided damage evenly.
+/// up to the minimum, say "no" to optional choices, auto-pay mana, split divided damage evenly,
+/// order triggers as shown, choose the smallest X and the first mode the engine offers.
 /// <para>A prompt whose shape is unknown, or which lacks what a legal answer needs, throws
 /// <see cref="UnanswerablePromptException"/>; it is a gap in the prompt surface (or here),
 /// never something to guess around.</para>
@@ -31,10 +32,10 @@ public sealed class SimplePromptAnswerer
             // Empty source list = engine auto-pay (ManaPaymentResolver.TryAutoSelectSources).
             : Has(nameof(ChooseManaCommand)) ? new ChooseManaCommand([])
             : Has(nameof(ChooseTargetsCommand)) ? Targets(prompt)
-            : Has(nameof(ChooseXCommand)) ? new ChooseXCommand(0)
-            : Has(nameof(ChooseModeCommand)) ? new ChooseModeCommand(0)
-            : Has(nameof(OrderTriggersCommand)) ? throw new UnanswerablePromptException(prompt,
-                "the trigger-order prompt carries no trigger ids, and OrderTriggersCommand must list every one")
+            // CR 107.3 — the engine's smallest legal X (0 when it sends none).
+            : Has(nameof(ChooseXCommand)) ? new ChooseXCommand(prompt.MinX ?? 0)
+            : Has(nameof(ChooseModeCommand)) ? Mode(prompt)
+            : Has(nameof(OrderTriggersCommand)) ? OrderTriggers(prompt)
             // CR 508.1 / 509.1 — declaring no attackers / no blockers is always legal.
             : Has(nameof(DeclareAttackersCommand)) ? new DeclareAttackersCommand([])
             : Has(nameof(DeclareBlockersCommand)) ? new DeclareBlockersCommand([])
@@ -72,6 +73,19 @@ public sealed class SimplePromptAnswerer
         return new ChooseTargetsCommand(first is Guid id ? [id] : []);
     }
 
+    // CR 700.2 — the first mode the engine offers.
+    private static ChooseModeCommand Mode(PromptDto prompt) =>
+        prompt.ModeOptions is { Count: > 0 } modes
+            ? new ChooseModeCommand(modes[0].Index)
+            : throw new UnanswerablePromptException(prompt, "choose-mode prompt without ModeOptions");
+
+    // CR 603.3b — every trigger exactly once, in the order shown (the engine's default order).
+    private static OrderTriggersCommand OrderTriggers(PromptDto prompt) =>
+        prompt.TriggerOptions is { } triggers
+            ? new OrderTriggersCommand(triggers.Select(t => t.TriggerId).ToList())
+            : throw new UnanswerablePromptException(prompt,
+                "order-triggers prompt without TriggerOptions, and OrderTriggersCommand must list every trigger");
+
     // CR 701.20 — keep every peeked card on top, in the order shown.
     private static ChooseScryCommand Scry(PromptDto prompt) =>
         prompt.ScryView is { } view
@@ -104,15 +118,18 @@ public sealed class SimplePromptAnswerer
         if (string.Equals(view.Kind, "YesNo", StringComparison.OrdinalIgnoreCase))
             return new ChoiceCommand(view.Kind, [], YesNo: false);
 
-        var candidates = prompt.Candidates ?? [];
-        // "Order" ranks every candidate; everything else picks the first Min of them.
+        // ChoiceOptions lists every option (cards, players, spells, values) with the id the
+        // engine accepts back; Candidates only carries the card snapshots.
+        if (prompt.ChoiceOptions is not { } options)
+            throw new UnanswerablePromptException(prompt, "choice prompt without ChoiceOptions");
+        // "Order" ranks every option; everything else picks the first Min of them.
         var needed = string.Equals(view.Kind, "Order", StringComparison.OrdinalIgnoreCase)
-            ? candidates.Count
+            ? options.Count
             : Math.Max(0, view.Min);
-        if (needed > candidates.Count)
+        if (needed > options.Count)
             throw new UnanswerablePromptException(prompt,
-                $"{view.Kind} needs at least {view.Min} pick(s) but the prompt offers {candidates.Count} card candidate(s)");
-        return new ChoiceCommand(view.Kind, candidates.Take(needed).Select(c => c.InstanceId).ToList());
+                $"{view.Kind} needs at least {view.Min} pick(s) but the prompt offers {options.Count} option(s)");
+        return new ChoiceCommand(view.Kind, options.Take(needed).Select(o => o.Id).ToList());
     }
 
     // CR 601.2d — at least 1 to each target, the rest spread as evenly as possible, first targets first.

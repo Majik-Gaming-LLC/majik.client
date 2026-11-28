@@ -92,13 +92,36 @@ public class SimplePromptAnswererTests
             .Should().BeOfType<ChooseTargetsCommand>().Which.TargetInstanceIds.Should().BeEmpty();
 
     [Fact]
-    public void ChooseX_IsZero() => Answer(Prompt(nameof(ChooseXCommand))).Should().Be(new ChooseXCommand(0) { PlayerId = Me });
+    public void ChooseX_IsTheEngineMinimum() =>
+        Answer(Prompt(nameof(ChooseXCommand)) with { MinX = 1, MaxX = 4 }).Should().Be(new ChooseXCommand(1) { PlayerId = Me });
 
     [Fact]
-    public void ChooseMode_IsTheFirst() => Answer(Prompt(nameof(ChooseModeCommand))).Should().Be(new ChooseModeCommand(0) { PlayerId = Me });
+    public void ChooseX_WithoutAMinimum_IsZero() =>
+        Answer(Prompt(nameof(ChooseXCommand))).Should().Be(new ChooseXCommand(0) { PlayerId = Me });
 
     [Fact]
-    public void OrderTriggers_CarriesNoTriggerIds_SoIsUnanswerable() =>
+    public void ChooseMode_IsTheFirstOfferedMode() =>
+        Answer(Prompt(nameof(ChooseModeCommand)) with
+        {
+            ModeOptions = [new ModeOptionDto(2, "third"), new ModeOptionDto(0, "first")], MinModes = 1, MaxModes = 1,
+        }).Should().Be(new ChooseModeCommand(2) { PlayerId = Me });
+
+    [Fact]
+    public void ChooseMode_WithoutModes_IsUnanswerable() =>
+        FluentActions.Invoking(() => Answer(Prompt(nameof(ChooseModeCommand))))
+            .Should().Throw<UnanswerablePromptException>();
+
+    [Fact]
+    public void OrderTriggers_ListsEveryTriggerInTheOrderShown()
+    {
+        var a = new TriggerOptionDto(Guid.NewGuid(), Guid.NewGuid(), "Chancellor of the Tangle", "Add {G}.");
+        var b = new TriggerOptionDto(Guid.NewGuid(), Guid.NewGuid(), "Chancellor of the Tangle", "Add {G}.");
+        Answer(Prompt(nameof(OrderTriggersCommand)) with { TriggerOptions = [a, b] })
+            .Should().BeOfType<OrderTriggersCommand>().Which.StackObjectIdsInOrder.Should().Equal(a.TriggerId, b.TriggerId);
+    }
+
+    [Fact]
+    public void OrderTriggers_WithoutTriggerOptions_IsUnanswerable() =>
         FluentActions.Invoking(() => Answer(Prompt(nameof(OrderTriggersCommand))))
             .Should().Throw<UnanswerablePromptException>().Which.Prompt.ExpectedKinds.Should().Contain(nameof(OrderTriggersCommand));
 
@@ -179,28 +202,38 @@ public class SimplePromptAnswererTests
     [InlineData("PickN", 0, 3, 0)]
     [InlineData("OrderedPickN", 2, 2, 2)]
     [InlineData("SplitIntoPiles", 0, 3, 0)]
-    public void Choice_PicksTheFirstMinimumCandidates(string kind, int min, int max, int expected)
+    public void Choice_PicksTheFirstMinimumOptions(string kind, int min, int max, int expected)
     {
-        var cards = new[] { Card("a"), Card("b"), Card("c") };
-        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { Candidates = cards, ChoiceView = new ChoiceViewDto(kind, min, max) })
+        var options = Options("Card", "a", "b", "c");
+        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceOptions = options, ChoiceView = new ChoiceViewDto(kind, min, max) })
             .Should().BeOfType<ChoiceCommand>().Subject;
         cmd.Kind.Should().Be(kind);
-        cmd.SelectedInstanceIds.Should().Equal(cards.Take(expected).Select(c => c.InstanceId));
+        cmd.SelectedInstanceIds.Should().Equal(options.Take(expected).Select(o => o.Id));
     }
 
     [Fact]
-    public void Choice_Order_ListsEveryCandidate()
+    public void Choice_OverValueOptions_PicksBySyntheticId()
     {
-        var cards = new[] { Card("a"), Card("b") };
-        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { Candidates = cards, ChoiceView = new ChoiceViewDto("Order", 2, 2) })
+        // A colour choice: no card candidates at all, only value options.
+        var options = Options("Value", "White", "Blue");
+        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceOptions = options, ChoiceView = new ChoiceViewDto("PickOne", 1, 1) })
             .Should().BeOfType<ChoiceCommand>().Subject;
-        cmd.SelectedInstanceIds.Should().Equal(cards.Select(c => c.InstanceId));
+        cmd.SelectedInstanceIds.Should().Equal(options[0].Id);
+    }
+
+    [Fact]
+    public void Choice_Order_ListsEveryOption()
+    {
+        var options = Options("Card", "a", "b");
+        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceOptions = options, ChoiceView = new ChoiceViewDto("Order", 2, 2) })
+            .Should().BeOfType<ChoiceCommand>().Subject;
+        cmd.SelectedInstanceIds.Should().Equal(options.Select(o => o.Id));
     }
 
     [Fact]
     public void Choice_YesNo_SaysNo()
     {
-        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("YesNo", 0, 1) })
+        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceOptions = [], ChoiceView = new ChoiceViewDto("YesNo", 0, 1) })
             .Should().BeOfType<ChoiceCommand>().Subject;
         cmd.Kind.Should().Be("YesNo");
         cmd.YesNo.Should().BeFalse();
@@ -208,14 +241,22 @@ public class SimplePromptAnswererTests
     }
 
     [Fact]
-    public void Choice_RequiredPickWithNoCandidates_IsUnanswerable() =>
-        FluentActions.Invoking(() => Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("PickOne", 1, 1) }))
+    public void Choice_RequiredPickWithNoOptions_IsUnanswerable() =>
+        FluentActions.Invoking(() => Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceOptions = [], ChoiceView = new ChoiceViewDto("PickOne", 1, 1) }))
             .Should().Throw<UnanswerablePromptException>();
 
     [Fact]
     public void Choice_WithoutAView_IsUnanswerable() =>
-        FluentActions.Invoking(() => Answer(Prompt(nameof(ChoiceCommand)) with { Candidates = [Card()] }))
+        FluentActions.Invoking(() => Answer(Prompt(nameof(ChoiceCommand)) with { ChoiceOptions = Options("Card", "a") }))
             .Should().Throw<UnanswerablePromptException>();
+
+    [Fact]
+    public void Choice_WithoutOptions_IsUnanswerable() =>
+        FluentActions.Invoking(() => Answer(Prompt(nameof(ChoiceCommand)) with { Candidates = [Card()], ChoiceView = new ChoiceViewDto("PickOne", 1, 1) }))
+            .Should().Throw<UnanswerablePromptException>();
+
+    private static List<ChoiceOptionDto> Options(string kind, params string[] labels) =>
+        labels.Select(l => new ChoiceOptionDto(Guid.NewGuid(), kind, l)).ToList();
 
     [Theory]
     [InlineData(5, 2, new[] { 3, 2 })]
