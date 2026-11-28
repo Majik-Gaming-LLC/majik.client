@@ -1,0 +1,55 @@
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+
+namespace Majik.Client.Ui.Board;
+
+/// <summary>The glow around a card. Meaning is fixed (spec art direction): gold = playable now,
+/// cyan = selectable / targetable, bright cyan = the one under the pointer or chosen,
+/// ember = attacking or on the stack, green = assigned blocker.</summary>
+public enum CardGlow { None, Playable, Selectable, Chosen, Attacking, Blocking }
+
+/// <summary>Which part of the board a card is drawn in.</summary>
+public enum BoardZone { Hand, Battlefield, Stack, Modal }
+
+/// <summary>How a card looks by default, from the view's highlight alone.</summary>
+public readonly record struct CardLook(CardGlow Glow, bool Dim);
+
+public static class CardVisuals
+{
+    /// <summary>
+    /// <list type="bullet">
+    /// <item>Playable → gold, except a permanent whose only offered abilities are mana abilities:
+    ///   lands would otherwise glow at every priority window (they are still clickable).</item>
+    /// <item>Selectable → cyan; Attacking → ember.</item>
+    /// <item>Dimmed: tapped permanents; hand cards you cannot play while you are being asked
+    ///   something; battlefield cards a pick prompt does not offer.</item>
+    /// </list>
+    /// </summary>
+    public static CardLook Default(CardView card, BoardZone zone, PromptModel? prompt)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        switch (card.Highlight)
+        {
+            case CardHighlight.Playable when zone == BoardZone.Battlefield && IsManaOnly(card):
+                return new CardLook(CardGlow.None, card.Tapped);
+            case CardHighlight.Playable:
+                return new CardLook(CardGlow.Playable, false);
+            case CardHighlight.Selectable:
+                return new CardLook(CardGlow.Selectable, false);
+            case CardHighlight.Attacking:
+                return new CardLook(CardGlow.Attacking, false);
+        }
+        var pick = prompt is TargetsPrompt or AttackersPrompt or BlockersPrompt or DamageDivisionPrompt;
+        var dim = zone switch
+        {
+            BoardZone.Hand => prompt != null,
+            BoardZone.Battlefield => card.Tapped || pick,
+            _ => false,
+        };
+        return new CardLook(CardGlow.None, dim);
+    }
+
+    /// <summary>Every ability the prompt offers on this permanent is a mana ability.</summary>
+    public static bool IsManaOnly(CardView card) =>
+        card.Activatable.Count > 0 && card.Activatable.All(a => a.Kind == "Mana");
+}

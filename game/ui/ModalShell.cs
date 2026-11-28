@@ -69,6 +69,7 @@ public partial class ModalShell : Control
     public Button AddButton(string text, string variation, Action onPressed)
     {
         var b = Button(text, variation, onPressed, variation == V.Primary ? 56 : 52);
+        b.CustomMinimumSize = new Vector2(Mathf.Max(b.CustomMinimumSize.X, 160), b.CustomMinimumSize.Y);
         _buttons.AddChild(b);
         return b;
     }

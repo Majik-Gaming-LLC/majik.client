@@ -1,21 +1,53 @@
 using Godot;
 using Majik.Client.Game.Autoload;
+using Majik.Client.Game.Debug;
+using Majik.Client.Game.Table;
+using Majik.Client.Game.Table.Prompts;
 using Majik.Client.Game.Theme;
+using Majik.Client.Game.Ui;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Interaction;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Scenes;
 
-/// <summary>Match screen (placeholder): life totals, the prompt text, Pass and Concede.</summary>
+/// <summary>
+/// The match screen ("Open Table", RealCards.dc.html). Binds to the <see cref="MatchViewModel"/>
+/// owned by <see cref="SessionHost"/>: re-renders on <c>Changed</c>, routes clicks to the
+/// controller of the current prompt, and never decides what is legal.
+/// </summary>
 public partial class Match : Control
 {
-    private MatchViewModel _vm = null!;
-    private Label _status = null!;
-    private Label _prompt = null!;
-    private Button _pass = null!;
+    private PromptController _controller = null!;
+    private PromptModel? _shownPrompt;
+    private bool _hasShownPrompt;
     private double _endedFor = -1;
+    private Label _stackCaption = null!;
+    private Label _stackInfo = null!;
+    private LogPanel _log = null!;
+    private PreviewPanel _preview = null!;
+    private TableInlay _inlay = null!;
+    private Control _oppFront = null!;
+    private Control _yourFront = null!;
+    private Control _centre = null!;
+
+    public MatchViewModel Vm { get; private set; } = null!;
+    public BoardView Board { get; private set; } = null!;
+    public ActionCluster Cluster { get; private set; } = null!;
+    public PlayerPlate YourPlate { get; private set; } = null!;
+    public PlayerPlate OppPlate { get; private set; } = null!;
+    public ArrowLayer Arrows { get; private set; } = null!;
+
+    /// <summary>The band your hand fans across.</summary>
+    public Control HandBand { get; private set; } = null!;
+
+    /// <summary>Where prompt modals go (above the cards).</summary>
+    public Control ModalLayer { get; private set; } = null!;
+
+    public ClientSettings Settings => SessionHost.Instance.Settings;
 
     public override void _Ready()
     {
@@ -24,43 +56,234 @@ public partial class Match : Control
             SessionHost.Instance.GoTo(Screens.MainMenu);
             return;
         }
-        _vm = vm;
-        AddChild(new TableBackground().Full());
-        _status = Label("", V.Heading);
-        _prompt = Label("", V.Sub, wrap: true);
-        _pass = Button("Pass", V.Primary, () => _ = _vm.Submit(Intents.Pass()), 72);
-        var concede = Button("Concede", V.Secondary, () => _ = _vm.Concede(), 44);
-        AddChild(Margin(VBox(16, _status, _prompt, _pass, concede).MinSize(400, 0), 60, 60, 60, 60).Full());
-        _vm.Changed += Render;
-        Render();
+        Vm = vm;
+        Build();
+        _controller = new WaitingController(this);
+        Vm.Changed += OnChanged;
+        OnChanged();
     }
 
     public override void _ExitTree()
     {
-        if (_vm != null) _vm.Changed -= Render;
+        if (Vm != null) Vm.Changed -= OnChanged;
     }
 
-    private void Render()
+    private void Build()
     {
-        var v = _vm.View;
-        _status.Text = $"Turn {v.TurnNumber} · {v.Phase} · You {v.You.Life} · {v.Opponent.Name} {v.Opponent.Life}";
-        _prompt.Text = (_vm.CurrentPrompt?.Text ?? "Waiting for the engine...") + (_vm.LastRejection is { } r ? $"\n{r}" : "");
-        _pass.Disabled = _vm.CurrentPrompt is not PriorityPrompt;
-        if (_vm.Ended != null && _endedFor < 0) _endedFor = 0;
+        AddChild(new TableBackground().Full());
+        _inlay = new TableInlay().Full();
+        AddChild(_inlay);
+
+        // ── Left: opponent plate, enlarged card, your plate ─────────────
+        OppPlate = new PlayerPlate(false);
+        YourPlate = new PlayerPlate(true);
+        _preview = new PreviewPanel().Expand(true, true);
+        var left = VBox(14, OppPlate, _preview, YourPlate, new Control().MinSize(0, 18)).MinSize(200, 0);
+
+        // ── Centre: the battlefield rows and the hand band ──────────────
+        Control Region(float h) => new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0, h) };
+        var oppLands = Region(100);
+        _oppFront = Region(166);
+        _yourFront = Region(166);
+        var yourLands = Region(100);
+        var handRoom = Region(150);
+        var handBand = HandBand = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        handRoom.AddChild(handBand);
+        handBand.SetAnchorsPreset(LayoutPreset.FullRect);
+        handBand.OffsetTop = -16;
+        handBand.OffsetLeft = 40;
+        handBand.OffsetRight = -40;
+        _centre = VBox(0, oppLands, Spacer(), _oppFront, Region(40), _yourFront, Spacer(), yourLands, handRoom).Expand(true, true);
+
+        // ── Right: stack and log above the action cluster ───────────────
+        var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
+        _stackCaption = Label("On the stack", V.Eyebrow);
+        _stackInfo = Label("", V.Small, wrap: true);
+        var stackCol = VBox(10, _stackCaption, stackRegion, _stackInfo).MinSize(214, 0);
+        _log = new LogPanel().Expand(true, true);
+        var upper = HBox(14, stackCol, _log).Expand(true, true);
+        Cluster = new ActionCluster();
+        var right = VBox(14, upper, Cluster).MinSize(416, 0);
+        right.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+
+        AddChild(Margin(HBox(18, left, _centre, right), 14, 16, 14, 14).Full());
+
+        Board = new BoardView
+        {
+            Cards = Vm.Cards,
+            OppLands = oppLands,
+            OppFront = _oppFront,
+            YourFront = _yourFront,
+            YourLands = yourLands,
+            HandBand = handBand,
+            StackColumn = stackRegion,
+        }.Full();
+        Board.Destination = Destination;
+        Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
+        Board.CardClicked += (node, button) =>
+        {
+            if (button == MouseButton.Right) { _preview.Show(node.Face); return; }
+            if (!Vm.IsSubmitting) _controller.CardClicked(node);
+        };
+        Board.HoverChanged += node =>
+        {
+            if (node != null) _preview.Show(node.Face);
+            _controller.Hover(node);
+        };
+        Board.LaidOut += UpdateArrows;
+        AddChild(Board);
+
+        Arrows = new ArrowLayer().Full();
+        AddChild(Arrows);
+        ModalLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
+        AddChild(ModalLayer);
+
+        OppPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
+        YourPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
+        OppPlate.ZoneClicked += ShowZone;
+        YourPlate.ZoneClicked += ShowZone;
+        Cluster.Concede += () => _ = Vm.Concede();
     }
 
-    /// <summary>Autoplay hook: stage and capture a screenshot for this prompt; true while busy.</summary>
-    public bool TryDebugShot(PromptModel prompt, Debug.Screenshots? shots, ISet<string> seen) => false;
+    /// <summary>Centre of a control in board coordinates.</summary>
+    public Vector2 Centre(Control c)
+    {
+        var r = c.GetGlobalRect();
+        return r.Position + r.Size / 2 - Board.GetGlobalRect().Position;
+    }
+
+    private Vector2? Destination(Guid id, MatchView view)
+    {
+        foreach (var (player, plate) in new[] { (view.You, YourPlate), (view.Opponent, OppPlate) })
+        {
+            if (player.Graveyard.Any(c => c.InstanceId == id)) return Centre(plate.GraveButton);
+            if (player.Exile.Any(c => c.InstanceId == id)) return Centre(plate.ExileButton);
+        }
+        return null;
+    }
+
+    private void OnChanged()
+    {
+        var prompt = Vm.CurrentPrompt;
+        if (!_hasShownPrompt || !ReferenceEquals(prompt, _shownPrompt))
+        {
+            _hasShownPrompt = true;
+            _shownPrompt = prompt;
+            _controller.Exit();
+            _controller = PromptController.For(this, prompt);
+            _controller.Enter();
+        }
+        else
+        {
+            _controller.Refresh();
+        }
+        Redraw();
+        if (Vm.Ended != null && _endedFor < 0) _endedFor = 0;
+    }
+
+    /// <summary>Re-render everything from the current view and controller.</summary>
+    public void Redraw()
+    {
+        var v = Vm.View;
+        Board.Render(v, Vm.CurrentPrompt, _controller);
+        OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id), _controller.PlateStatus(false));
+        YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
+            _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null));
+        _stackCaption.Visible = v.Stack.Count > 0;
+        _stackInfo.Text = v.Stack.Count == 0 ? ""
+            : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : "The bot's")}: {v.Stack[0].Description}"
+              + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more below" : "");
+        _log.Render(Vm.Log, v.You.Name, v.Opponent.Name);
+        Cluster.SetPhase(v.Phase, v.IsYourTurn);
+        Cluster.SetRejection(Vm.LastRejection);
+        CallDeferred(MethodName.UpdateInlay);
+    }
+
+    /// <summary>The controller's look changed (selection, hover) without a new view.</summary>
+    public void Restyle()
+    {
+        var v = Vm.View;
+        Board.Restyle(_controller);
+        OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id), _controller.PlateStatus(false));
+        YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
+            _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null));
+        UpdateArrows();
+    }
+
+    private void UpdateInlay()
+    {
+        var a = _oppFront.GetGlobalRect();
+        var b = _yourFront.GetGlobalRect();
+        var c = _centre.GetGlobalRect();
+        var o = _inlay.GetGlobalRect().Position;
+        var combat = Vm.CurrentPrompt is AttackersPrompt or BlockersPrompt;
+        _inlay.SetLine((a.End.Y + b.Position.Y) / 2 - o.Y, c.Position.X - o.X, c.End.X - o.X, combat);
+    }
+
+    private void UpdateArrows() => Arrows.SetArrows(_controller.Arrows().ToList());
+
+    private void ShowZone(PlayerView player, string zone)
+    {
+        var cards = zone == "Graveyard" ? player.Graveyard : player.Exile;
+        ModalLayer.AddChild(new ZoneViewer(player.Name == Vm.View.You.Name ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards));
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.Keycode == Key.Space)
+        {
+            _controller.Primary();
+            GetViewport().SetInputAsHandled();
+        }
+        else if (key.Keycode == Key.Escape)
+        {
+            if (ModalLayer.GetChildren().OfType<ZoneViewer>().LastOrDefault() is { } viewer) viewer.QueueFree();
+            else _controller.Cancel();
+            GetViewport().SetInputAsHandled();
+        }
+    }
 
     public override void _Process(double delta)
     {
         if (_endedFor < 0) return;
         _endedFor += delta;
-        if (_endedFor > 0.8)
+        if (_endedFor > 1.2)
         {
             _endedFor = double.MinValue;
             var host = SessionHost.Instance;
-            host.FinishMatch(new MatchResult(_vm.Ended!, _vm.View, _vm.Log.ToList(), host.Options!));
+            host.FinishMatch(new MatchResult(Vm.Ended!, Vm.View, Vm.Log.ToList(), host.Options!));
         }
+    }
+
+    /// <summary>Autoplay hook: the first time a prompt kind shows, stage a representative
+    /// mid-interaction state and capture it. True while the capture is in progress.</summary>
+    public bool TryDebugShot(PromptModel prompt, Screenshots? shots, ISet<string> seen)
+    {
+        if (shots == null || !ReferenceEquals(prompt, _shownPrompt)) return false;
+        if (shots.Busy) return true;
+        var name = ShotName(prompt);
+        if (name == null || shots.Has(name)) return false;
+        _controller.DebugStage();
+        return shots.Take(name);
+    }
+
+    /// <summary>Debug gallery: stage the current prompt mid-choice.</summary>
+    public void DebugStage() => _controller.DebugStage();
+
+    private string? ShotName(PromptModel prompt)
+    {
+        var res = GetViewport().GetVisibleRect().Size;
+        var suffix = SessionHost.Instance.Args.Get("resolution") is { } r ? $"-{r}" : "";
+        return prompt switch
+        {
+            PriorityPrompt p when p.CastableCardIds.Count + p.PlayableLandIds.Count > 0 => "03-priority-playable" + suffix,
+            AttackersPrompt a when a.EligibleAttackerIds.Count > 0 && suffix == "" => "04-declare-attackers",
+            BlockersPrompt b when b.EligibleBlockerIds.Count > 0 && suffix == "" => "05-declare-blockers",
+            TargetsPrompt when suffix == "" => "06-choose-target",
+            MulliganPrompt when suffix == "" => "07-modal-row-mulligan",
+            _ when suffix == "" => "20-" + prompt.GetType().Name.Replace("Prompt", "").ToLowerInvariant(),
+            _ => null,
+        };
     }
 }

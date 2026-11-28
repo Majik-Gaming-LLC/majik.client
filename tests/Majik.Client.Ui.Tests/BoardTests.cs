@@ -87,3 +87,30 @@ public class BoardTests
         s.Entries.Last().Name.Should().Be("Mountain", "lands list last");
     }
 }
+
+public class CardVisualsTests
+{
+    [Fact]
+    public void Playable_IsGold_ButManaOnlyLandsDoNotGlow()
+    {
+        var spell = Make.Card("Lava Dart", land: false, highlight: Majik.Client.Presentation.Match.CardHighlight.Playable);
+        var land = Make.Card("Mountain", highlight: Majik.Client.Presentation.Match.CardHighlight.Playable,
+            activatable: [Make.Ability("Mana")]);
+        var prompt = Make.Priority();
+
+        Majik.Client.Ui.Board.CardVisuals.Default(spell, Majik.Client.Ui.Board.BoardZone.Hand, prompt).Glow
+            .Should().Be(Majik.Client.Ui.Board.CardGlow.Playable);
+        Majik.Client.Ui.Board.CardVisuals.Default(land, Majik.Client.Ui.Board.BoardZone.Battlefield, prompt).Glow
+            .Should().Be(Majik.Client.Ui.Board.CardGlow.None);
+    }
+
+    [Fact]
+    public void Dimmed_TappedPermanents_AndUnplayableHandCardsDuringAPrompt()
+    {
+        var tapped = Make.Card("Mountain", tapped: true);
+        var hand = Make.Card("Expressive Iteration", land: false);
+        Majik.Client.Ui.Board.CardVisuals.Default(tapped, Majik.Client.Ui.Board.BoardZone.Battlefield, null).Dim.Should().BeTrue();
+        Majik.Client.Ui.Board.CardVisuals.Default(hand, Majik.Client.Ui.Board.BoardZone.Hand, Make.Priority()).Dim.Should().BeTrue();
+        Majik.Client.Ui.Board.CardVisuals.Default(hand, Majik.Client.Ui.Board.BoardZone.Hand, null).Dim.Should().BeFalse();
+    }
+}

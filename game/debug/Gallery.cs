@@ -1,8 +1,280 @@
+using System.Collections.Concurrent;
 using Godot;
+using Majik.Client.Game.Autoload;
+using Majik.Client.Session;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+using MatchScreen = Majik.Client.Game.Scenes.Match;
 
 namespace Majik.Client.Game.Debug;
 
-/// <summary>Debug gallery of scripted boards (filled in with the board task).</summary>
+/// <summary>
+/// Debug gallery: <c>-- --gallery --shots=dir [--only=name]</c>. Shows the real match screen
+/// driven by <see cref="DemoSession"/>, a scripted <see cref="IGameSession"/> with hand-made
+/// states and prompts, for the prompts a short bot game rarely reaches (scry, trigger order,
+/// modes, X, damage division, piles, an unanswerable prompt) and a stress board (35 permanents,
+/// 15 cards in hand). Each scene is staged mid-choice, captured, and the app quits with 0.
+/// Nothing here is reachable from a normal launch.
+/// </summary>
 public partial class Gallery : Node
 {
+    private readonly DemoSession _session = new();
+    private List<(string Name, GameStateDto State, PromptDto Prompt)> _scenes = [];
+    private Screenshots? _shots;
+    private int _index = -1;
+    private double _wait;
+    private int _phase;
+
+    public override void _Ready()
+    {
+        var host = SessionHost.Instance;
+        var dir = host.Args.Get("shots") ?? ProjectSettings.GlobalizePath("user://gallery");
+        _shots = new Screenshots(dir) { Settle = 0.6 };
+        AddChild(_shots);
+        _scenes = DemoBoards.Scenes(_session.ViewerId, _session.BotId).ToList();
+        if (host.Args.Get("only") is { } only) _scenes = _scenes.Where(s => s.Name.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
+        GD.Print($"[gallery] {_scenes.Count} scenes -> {dir}");
+    }
+
+    public override void _Process(double delta)
+    {
+        var host = SessionHost.Instance;
+        _wait += delta;
+        switch (_phase)
+        {
+            case 0 when _wait > 0.5:
+                host.Attach(_session, new LocalGameOptions("You", "Prowess", "Burn", 0));
+                Next();
+                break;
+            case 1 when _wait > 0.5 && GetTree().CurrentScene is MatchScreen match && match.Vm == host.ViewModel:
+                match.DebugStage();
+                _shots!.Take(_scenes[_index].Name);
+                _phase = 2;
+                break;
+            case 2 when !_shots!.Busy:
+                Next();
+                break;
+        }
+    }
+
+    private void Next()
+    {
+        _index++;
+        _wait = 0;
+        if (_index >= _scenes.Count)
+        {
+            GD.Print("[gallery] done: exit 0");
+            SessionHost.Instance.Quit(0);
+            _phase = 3;
+            return;
+        }
+        var (name, state, prompt) = _scenes[_index];
+        GD.Print($"[gallery] {name}");
+        _session.Show(state, prompt);
+        _phase = 1;
+    }
+}
+
+/// <summary>A scripted session: shows whatever state and prompt it is given; accepts every answer.</summary>
+public sealed class DemoSession : IGameSession
+{
+    private readonly ConcurrentQueue<SessionMessage> _queue = new();
+    private GameStateDto? _state;
+
+    public Guid ViewerId { get; } = Guid.NewGuid();
+    public Guid BotId { get; } = Guid.NewGuid();
+
+    public void Show(GameStateDto state, PromptDto prompt)
+    {
+        _state = state;
+        _queue.Enqueue(new PromptMessage(prompt));
+    }
+
+    public GameStateDto? GetState() => _state;
+
+    public bool TryDequeue(out SessionMessage message) => _queue.TryDequeue(out message!);
+
+    public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default) => Task.FromResult(SubmitResult.Ok);
+
+    public Task ConcedeAsync()
+    {
+        _queue.Enqueue(new EndedMessage(GameOutcome.Lost, BotId, null));
+        return Task.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>Hand-made boards and prompts for the gallery (real card names, so printed text shows).</summary>
+public static class DemoBoards
+{
+    private static readonly Guid Game = Guid.NewGuid();
+
+    private static CardSnapshotDto C(string name, string cost, string[] types, int? p = null, int? t = null, bool tapped = false,
+        bool sick = false, string mana = "", Dictionary<string, int>? counters = null) =>
+        new(Guid.NewGuid(), name, cost, types, p, t, tapped, sick, [], mana) { Counters = counters ?? new Dictionary<string, int>() };
+
+    private static CardSnapshotDto Land(string name, string mana, bool tapped = false) => C(name, "", ["Land"], tapped: tapped, mana: mana);
+
+    private static CardSnapshotDto Hidden() => new(Guid.Empty, "(hidden)", "", [], null, null, false, false, []);
+
+    private static ZoneDto Z(IEnumerable<CardSnapshotDto> cards) => new(cards.ToList());
+
+    private static ZoneDto Hiddens(int n) => Z(Enumerable.Range(0, n).Select(_ => Hidden()));
+
+    private static PromptDto P(Guid me, string kind) => new(Game, me, [kind]);
+
+    public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot)
+    {
+        // A mid-game board: Prowess (you) against Burn (the bot).
+        var swiftspear = C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2);
+        var drc = C("Dragon's Rage Channeler", "{R}", ["Creature"], 1, 1);
+        var slickshot = C("Slickshot Show-Off", "{1}{R}", ["Creature"], 1, 2, counters: new() { ["+1/+1"] = 1 });
+        var myLands = new[]
+        {
+            Land("Mountain", "R"), Land("Mountain", "R"), Land("Steam Vents", "UR", tapped: true), Land("Spirebluff Canal", "UR"),
+        };
+        var bolt = C("Lightning Bolt", "{R}", ["Instant"]);
+        var hand = new[]
+        {
+            bolt, C("Expressive Iteration", "{U}{R}", ["Sorcery"]), C("Mishra's Bauble", "{0}", ["Artifact"]),
+            C("Lava Dart", "{R}", ["Instant"]), Land("Mountain", "R"),
+        };
+        var guide = C("Goblin Guide", "{R}", ["Creature"], 2, 2);
+        var eidolon = C("Eidolon of the Great Revel", "{R}{R}", ["Enchantment", "Creature"], 2, 2);
+        var oppLands = new[] { Land("Mountain", "R", true), Land("Mountain", "R"), Land("Sacred Foundry", "RW"), Land("Inspiring Vantage", "RW", true) };
+        var library = Hiddens(41);
+
+        GameStateDto State(IEnumerable<CardSnapshotDto>? myHand = null, IEnumerable<CardSnapshotDto>? myField = null,
+            IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4) =>
+            new(Game, 6, "PreCombatMain", me,
+                [
+                    new PlayerDto(bot, "Bot", 14, false, ManaPoolDto.Empty, Hiddens(oppHand),
+                        Z(oppField ?? [guide, eidolon, .. oppLands]), Z([C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
+                        Hiddens(44), Z([])),
+                    new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
+                        Z(myField ?? [swiftspear, drc, slickshot, .. myLands]), Z([C("Consider", "{U}", ["Instant"])]), library,
+                        Z([])),
+                ],
+                stack ?? [], me, Seq: 100);
+
+        var board = State();
+
+        // Modal pattern 2: scry and surveil.
+        yield return ("30-modal-piles-scry", board, P(me, "ChooseScryCommand") with
+        {
+            ScryView = [C("Lightning Bolt", "{R}", ["Instant"]), C("Mountain", "", ["Land"]), C("Fiery Impulse", "{R}", ["Instant"])],
+        });
+        yield return ("31-modal-piles-surveil", board, P(me, "ChooseSurveilCommand") with
+        {
+            SurveilView = [C("Manamorphose", "{1}{R/G}", ["Instant"]), C("Mountain", "", ["Land"])],
+        });
+
+        // Modal pattern 3: trigger order and modes.
+        yield return ("32-modal-list-order-triggers", board, P(me, "OrderTriggersCommand") with
+        {
+            TriggerOptions =
+            [
+                new TriggerOptionDto(Guid.NewGuid(), swiftspear.InstanceId, "Monastery Swiftspear", "Prowess: gets +1/+1 until end of turn."),
+                new TriggerOptionDto(Guid.NewGuid(), drc.InstanceId, "Dragon's Rage Channeler", "Surveil 1."),
+                new TriggerOptionDto(Guid.NewGuid(), slickshot.InstanceId, "Slickshot Show-Off", "Gets +2/+0 until end of turn."),
+            ],
+        });
+        yield return ("33-modal-list-modes", board, P(me, "ChooseModeCommand") with
+        {
+            ModeOptions =
+            [
+                new ModeOptionDto(0, "Return target creature card from your graveyard to your hand."),
+                new ModeOptionDto(1, "Target player discards a card."),
+                new ModeOptionDto(2, "Destroy target artifact."),
+                new ModeOptionDto(3, "Kolaghan's Command deals 2 damage to any target."),
+            ],
+        });
+        var options = new[] { "Bot", "You" }.Select(n => new ChoiceOptionDto(Guid.NewGuid(), "Player", n)).ToList();
+        yield return ("34-modal-list-choice", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Choose a player",
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1),
+            ChoiceOptions = options,
+        });
+
+        // Modal pattern 1: library search and reveal-and-choose.
+        var fetchable = new[] { Land("Mountain", "R"), Land("Steam Vents", "UR"), Land("Mountain", "R") };
+        var lib = fetchable.Concat(new[]
+        {
+            C("Lightning Bolt", "{R}", ["Instant"]), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2), C("Consider", "{U}", ["Instant"]),
+            C("Lava Dart", "{R}", ["Instant"]), C("Expressive Iteration", "{U}{R}", ["Sorcery"]), C("Mishra's Bauble", "{0}", ["Artifact"]),
+        }).ToList();
+        yield return ("35-modal-row-library-search", board, P(me, "ChooseLibraryPickCommand") with
+        {
+            Label = "Search for a Mountain or Island card",
+            Candidates = fetchable,
+            LibraryView = lib,
+        });
+        var revealed = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2) };
+        yield return ("36-modal-row-reveal", board, P(me, "ChooseFromRevealedCommand") with
+        {
+            RevealView = new RevealView(revealed, new HashSet<Guid> { revealed[0].InstanceId, revealed[2].InstanceId }, true, "Put a revealed card into your hand"),
+        });
+        yield return ("37-modal-row-bottom", board, P(me, "ChooseCardsToBottomCommand") with { BottomCount = 2 });
+
+        // Modal pattern 2 again: split into piles (Fact or Fiction style).
+        var pile = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Consider", "{U}", ["Instant"]), C("Lava Dart", "{R}", ["Instant"]), Land("Steam Vents", "UR") };
+        yield return ("38-modal-piles-split", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Separate these cards into two piles",
+            ChoiceView = new ChoiceViewDto("SplitIntoPiles", 0, pile.Length),
+            ChoiceOptions = pile.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            Candidates = pile,
+        });
+
+        // Number entry.
+        yield return ("39-number-x", board, P(me, "ChooseXCommand") with { MinX = 0, MaxX = 3 });
+        yield return ("40-number-damage-division", board, P(me, "ChooseDamageDivisionCommand") with
+        {
+            DamageDivisionView = new DamageDivisionViewDto("Arc Lightning", 3,
+                [new DamageDivisionTargetDto(guide.InstanceId, "Goblin Guide"), new DamageDivisionTargetDto(eidolon.InstanceId, "Eidolon of the Great Revel"), new DamageDivisionTargetDto(bot, "Bot")]),
+        });
+
+        // Question from a choice prompt.
+        yield return ("41-question-choice", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Pay {2} for Eidolon of the Great Revel?",
+            ChoiceView = new ChoiceViewDto("YesNo", 0, 0),
+        });
+
+        // Targets with a spell on the stack (the arrow runs from it to the hovered target).
+        var onStack = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt");
+        var targeting = State(myHand: hand.Skip(1), stack: [onStack]);
+        yield return ("42-choose-target-with-stack", targeting, P(me, "ChooseTargetsCommand") with
+        {
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, drc, slickshot],
+            PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+        });
+
+        // Manual mana payment (auto-pay off) with cancel.
+        yield return ("43-pay-mana", targeting, P(me, "ChooseManaCommand") with { ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"] });
+
+        // Stress: 35 permanents in play, 15 cards in hand, three objects on the stack.
+        var names = new[] { "Monastery Swiftspear", "Dragon's Rage Channeler", "Slickshot Show-Off", "Goblin Guide", "Eidolon of the Great Revel", "Mishra's Bauble" };
+        var myBig = Enumerable.Range(0, 12).Select(i => C(names[i % 3], "{R}", ["Creature"], 1 + i % 3, 2, tapped: i % 4 == 1))
+            .Concat(Enumerable.Range(0, 9).Select(i => Land(i % 3 == 0 ? "Steam Vents" : "Mountain", "R", tapped: i % 2 == 0))).ToList();
+        var oppBig = Enumerable.Range(0, 8).Select(i => C(names[3 + i % 2], "{R}", ["Creature"], 2, 2, tapped: i % 3 == 0))
+            .Concat(Enumerable.Range(0, 6).Select(i => Land(i % 2 == 0 ? "Sacred Foundry" : "Mountain", "RW", tapped: i < 3))).ToList();
+        var bigHand = Enumerable.Range(0, 15).Select(i => i % 5 == 4 ? Land("Mountain", "R") : C(new[] { "Lightning Bolt", "Lava Dart", "Consider", "Expressive Iteration" }[i % 4], "{R}", ["Instant"])).ToList();
+        var stress = State(myHand: bigHand, myField: myBig, oppField: oppBig, oppHand: 7, stack:
+        [
+            new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt"),
+            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger"),
+            new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart"),
+        ]);
+        yield return ("50-stress-35-permanents-15-hand", stress, P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([bigHand[4].InstanceId], bigHand.Where((_, i) => i % 5 != 4).Take(6).Select(c => c.InstanceId).ToList(), []),
+        });
+
+        // Unanswerable: a prompt kind this client does not know.
+        yield return ("60-unknown-prompt", board, P(me, "ChooseSomethingNewCommand") with { Label = "A future engine prompt" });
+    }
 }

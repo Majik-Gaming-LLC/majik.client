@@ -1,0 +1,109 @@
+using Godot;
+using Majik.Client.Game.Theme;
+
+namespace Majik.Client.Game.Table;
+
+/// <summary>One arrow on the table: targeting (cyan), an attack (ember, dashed) or a block (green).</summary>
+public readonly record struct Arrow(Vector2 From, Vector2 To, Color Colour, bool Dashed = false, bool Head = true);
+
+/// <summary>Draws curved glowing arrows over the board. Purely decorative: no input.</summary>
+public partial class ArrowLayer : Control
+{
+    private IReadOnlyList<Arrow> _arrows = [];
+
+    public ArrowLayer()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+    }
+
+    public void SetArrows(IReadOnlyList<Arrow> arrows)
+    {
+        _arrows = arrows;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        foreach (var a in _arrows) DrawArrow(a);
+    }
+
+    private void DrawArrow(Arrow a)
+    {
+        var d = a.To - a.From;
+        if (d.Length() < 60) return;
+        // Stop short of the target's centre so the head does not cover what it points at.
+        a = a with { To = a.To - d.Normalized() * 34 };
+        d = a.To - a.From;
+        // A gentle curve: control point pushed sideways by a fifth of the length.
+        var normal = new Vector2(-d.Y, d.X).Normalized() * d.Length() * 0.18f;
+        var c = (a.From + a.To) / 2 + normal;
+        const int n = 28;
+        var points = new Vector2[n + 1];
+        for (var i = 0; i <= n; i++)
+        {
+            var t = i / (float)n;
+            points[i] = (1 - t) * (1 - t) * a.From + 2 * (1 - t) * t * c + t * t * a.To;
+        }
+        var end = points[n];
+        var dir = (points[n] - points[n - 2]).Normalized();
+        // Stop the line short of the head.
+        var shaft = a.Head ? points[..(n - 1)] : points;
+        var glow = a.Colour with { A = 0.28f };
+        if (a.Dashed)
+        {
+            for (var i = 0; i + 1 < shaft.Length; i += 2)
+            {
+                DrawLine(shaft[i], shaft[i + 1], glow, 10, true);
+                DrawLine(shaft[i], shaft[i + 1], a.Colour, 4, true);
+            }
+        }
+        else
+        {
+            DrawPolyline(shaft, glow, 11, true);
+            DrawPolyline(shaft, a.Colour, 4, true);
+        }
+        if (!a.Head) return;
+        var side = new Vector2(-dir.Y, dir.X);
+        var head = new[] { end, end - dir * 22 + side * 11, end - dir * 22 - side * 11 };
+        DrawColoredPolygon(head, a.Colour);
+    }
+}
+
+/// <summary>The table inlay: a thin brass combat line between the two front rows and faint rings.</summary>
+public partial class TableInlay : Control
+{
+    private float _y;
+    private float _left;
+    private float _right;
+    private Color _colour = Tokens.Brass;
+
+    public TableInlay()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+    }
+
+    public void SetLine(float y, float left, float right, bool combat)
+    {
+        _y = y;
+        _left = left;
+        _right = right;
+        _colour = combat ? Tokens.Ember : Tokens.Brass;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        if (_right <= _left) return;
+        var centre = new Vector2((_left + _right) / 2, _y);
+        const int segments = 40;
+        var w = (_right - _left) / segments;
+        for (var i = 0; i < segments; i++)
+        {
+            var t = (i + 0.5f) / segments;
+            var alpha = 0.85f * (1 - Mathf.Abs(t - 0.5f) * 2);
+            DrawLine(new Vector2(_left + i * w, _y), new Vector2(_left + (i + 1) * w, _y), _colour with { A = alpha }, 2);
+        }
+        DrawArc(centre, 150, 0, Mathf.Tau, 96, Tokens.Brass with { A = 0.14f }, 1.5f, true);
+        DrawArc(centre, 210, 0, Mathf.Tau, 128, Tokens.Brass with { A = 0.08f }, 1f, true);
+    }
+}

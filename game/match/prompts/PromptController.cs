@@ -1,0 +1,136 @@
+using Godot;
+using Majik.Client.Game.Theme;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Interaction;
+using Majik.Core.Api.Commands;
+using MatchScreen = Majik.Client.Game.Scenes.Match;
+using V = Majik.Client.Game.Theme.NightglassTheme.V;
+
+namespace Majik.Client.Game.Table.Prompts;
+
+/// <summary>
+/// Drives the screen while one prompt is pending: says what is asked in the action cluster,
+/// adds its marks to the board, turns clicks into a selection and the selection into an
+/// <see cref="Intents"/> call. One controller per prompt family; <see cref="For"/> picks it
+/// from <see cref="PromptSurfaces"/>. No legality is decided here.
+/// </summary>
+public abstract class PromptController : IBoardOverlay
+{
+    protected PromptController(MatchScreen screen) => Screen = screen;
+
+    protected MatchScreen Screen { get; }
+    protected MatchViewModel Vm => Screen.Vm;
+    protected MatchView View => Screen.Vm.View;
+    protected ActionCluster Cluster => Screen.Cluster;
+
+    public static PromptController For(MatchScreen screen, PromptModel? prompt)
+    {
+        if (prompt == null) return new WaitingController(screen);
+        return PromptSurfaces.For(prompt) switch
+        {
+            PromptSurface.Board => prompt switch
+            {
+                PriorityPrompt p => new PriorityController(screen, p),
+                TargetsPrompt t => new TargetsController(screen, t),
+                AttackersPrompt a => new AttackersController(screen, a),
+                BlockersPrompt b => new BlockersController(screen, b),
+                PayManaPrompt m => new ManaController(screen, m),
+                _ => new UnknownController(screen, prompt),
+            },
+            PromptSurface.ModalRow => new CardRowController(screen, prompt),
+            PromptSurface.ModalPiles => new PilesController(screen, prompt),
+            PromptSurface.ModalList => new ListController(screen, prompt),
+            PromptSurface.Number => new NumberController(screen, prompt),
+            PromptSurface.Question => new QuestionController(screen, prompt),
+            _ => new UnknownController(screen, prompt),
+        };
+    }
+
+    /// <summary>The prompt just arrived.</summary>
+    public virtual void Enter() { }
+
+    /// <summary>The prompt was answered or replaced (also when the screen closes).</summary>
+    public virtual void Exit() { }
+
+    /// <summary>A new view arrived while the same prompt is still pending (e.g. after a refusal).</summary>
+    public virtual void Refresh() { }
+
+    /// <summary>Space: the big button.</summary>
+    public virtual void Primary() => Cluster.PressPrimary();
+
+    /// <summary>Esc.</summary>
+    public virtual void Cancel() { }
+
+    public virtual void CardClicked(CardNode node) { }
+
+    public virtual void PlayerClicked(Guid playerId) { }
+
+    public virtual void Hover(CardNode? node) { }
+
+    public virtual bool PlayerSelectable(Guid playerId) => false;
+
+    public virtual bool PlayerChosen(Guid playerId) => false;
+
+    /// <summary>A status line for a player plate (e.g. "Taking up to 3"), or null.</summary>
+    public virtual string? PlateStatus(bool you) => null;
+
+    public virtual IEnumerable<Arrow> Arrows() => [];
+
+    /// <summary>Autoplay screenshots: put the screen in a representative mid-choice state.</summary>
+    public virtual void DebugStage() { }
+
+    public virtual CardLook Look(CardView card, BoardZone zone, CardLook fallback) => fallback;
+
+    public virtual (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone) => (null, CardGlow.None);
+
+    public virtual CardLook StackLook(StackItemView item, CardLook fallback) => fallback;
+
+    /// <summary>Send an answer without blocking the frame; a refusal comes back as LastRejection.</summary>
+    protected void Submit(GameCommand command)
+    {
+        if (Vm.IsSubmitting) return;
+        _ = Vm.Submit(command);
+    }
+
+    protected void Restyle() => Screen.Restyle();
+
+    protected Vector2? CentreOf(Guid id) => Screen.Board.CentreOf(id);
+
+    protected Vector2 PlateCentre(bool you) => Screen.Centre(you ? Screen.YourPlate.LifeRing : Screen.OppPlate.LifeRing);
+
+    protected string NameOf(Guid id) =>
+        View.FindCard(id)?.Name
+        ?? (id == View.You.Id ? "you" : id == View.Opponent.Id ? View.Opponent.Name : null)
+        ?? View.Stack.FirstOrDefault(s => s.Id == id)?.Description
+        ?? "?";
+
+    protected static SecondaryAction FullControlToggle(MatchScreen screen) =>
+        new(screen.Settings.FullControl ? "Full control: on" : "Full control", () =>
+        {
+            screen.Settings.FullControl = !screen.Settings.FullControl;
+            screen.Settings.Save();
+            screen.Cluster.SetSecondary(FullControlToggle(screen));
+        }, Toggled: screen.Settings.FullControl,
+            Tooltip: "Stop at every priority window, even when you can only make mana");
+}
+
+/// <summary>No prompt for you: the engine or the bot is acting.</summary>
+public sealed class WaitingController(MatchScreen screen) : PromptController(screen)
+{
+    public override void Enter()
+    {
+        var v = View;
+        if (Vm.Ended != null)
+            Cluster.Set("The game is over", "");
+        else if (v.TurnNumber == 0)
+            Cluster.Set("Dealing opening hands", "");
+        else
+            Cluster.Set(v.IsYourTurn ? "Resolving..." : "The bot is playing", v.IsYourTurn ? "" : "You will be asked when you can respond.");
+        Cluster.SetPrimary(v.IsYourTurn ? "Working" : "Bot's turn", null);
+        Cluster.SetSecondary(FullControlToggle(Screen));
+    }
+
+    public override void Refresh() => Enter();
+}

@@ -1,0 +1,543 @@
+using Godot;
+using Majik.Client.Game.Theme;
+using Majik.Client.Game.Ui;
+using Majik.Client.Presentation.Cards;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Interaction;
+using Majik.Client.Ui.Layout;
+using Majik.Core.Api.Dtos;
+using static Majik.Client.Game.Theme.UiKit;
+using MatchScreen = Majik.Client.Game.Scenes.Match;
+using V = Majik.Client.Game.Theme.NightglassTheme.V;
+
+namespace Majik.Client.Game.Table.Prompts;
+
+/// <summary>A card shown inside a modal: a <see cref="CardNode"/> at a fixed size, clickable.</summary>
+public partial class CardTile : Control
+{
+    private readonly CardNode _card = new();
+
+    public CardTile(CardFace face, Vector2 size, Action? onClick = null, Action<CardFace>? onHover = null)
+    {
+        CustomMinimumSize = size + new Vector2(0, 26);
+        MouseFilter = MouseFilterEnum.Ignore;
+        AddChild(_card);
+        _card.SetFace(face);
+        _card.MoveTo(new Placement(new Box(0, 0, size.X, size.Y), 0, 0), false);
+        _card.Clicked += (_, b) => { if (b == MouseButton.Left) onClick?.Invoke(); };
+        _card.Hovered += (_, inside) => { if (inside) onHover?.Invoke(face); };
+        if (onClick == null) _card.MouseDefaultCursorShape = CursorShape.Arrow;
+    }
+
+    public void SetLook(CardGlow glow, bool dim, string? tag = null)
+    {
+        _card.SetLook(glow, dim);
+        _card.SetBadges(tag, glow, 0);
+    }
+}
+
+/// <summary>Base for the modal patterns: one <see cref="ModalShell"/> over the board, rebuilt on change.</summary>
+public abstract class ModalController : PromptController
+{
+    protected ModalController(MatchScreen screen, PromptModel prompt) : base(screen) => Prompt = prompt;
+
+    protected PromptModel Prompt { get; }
+    protected ModalShell? Shell { get; private set; }
+    protected ICardInfoService Cards => Vm.Cards;
+    protected Vector2 TileSize { get; set; } = Tokens.CardModal;
+
+    public override void Enter()
+    {
+        Shell = new ModalShell();
+        Screen.ModalLayer.AddChild(Shell);
+        Cluster.Set(Prompt.Text, "Answer in the window above the table.");
+        Cluster.SetPrimary("Answer above", null);
+        Cluster.SetSecondary();
+        Rebuild();
+        Shell.FocusFirstButton();
+    }
+
+    public override void Exit()
+    {
+        Shell?.QueueFree();
+        Shell = null;
+    }
+
+    public override void Refresh() => Rebuild();
+
+    protected void Rebuild()
+    {
+        if (Shell == null) return;
+        Shell.ClearBody();
+        Shell.ClearButtons();
+        Build(Shell);
+        if (Vm.LastRejection is { } r) Shell.Body.AddChild(Label($"Not allowed: {r}", V.Warning, HorizontalAlignment.Center, wrap: true));
+    }
+
+    protected abstract void Build(ModalShell shell);
+
+    public override void Primary()
+    {
+        if (Shell == null) return;
+        // Space presses the modal's main (first enabled primary) button.
+        foreach (var b in Shell.FindChildren("*", nameof(Button), true, false).OfType<Button>())
+            if (b.ThemeTypeVariation == V.Primary && !b.Disabled && !b.IsQueuedForDeletion())
+            {
+                b.EmitSignal(BaseButton.SignalName.Pressed);
+                return;
+            }
+    }
+
+    protected CardTile Tile(CardSnapshotDto card, Action? onClick) =>
+        new(CardFace.FromName(card.Name, Cards, card.Power, card.Toughness), TileSize, onClick);
+
+    protected CardTile Tile(CardView card, Action? onClick) => new(CardFace.From(card, Cards), TileSize, onClick);
+
+    /// <summary>A wrapping row of cards that scrolls when long.</summary>
+    protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1130)
+    {
+        var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
+        flow.AddThemeConstantOverride("h_separation", 12);
+        flow.AddThemeConstantOverride("v_separation", 10);
+        foreach (var t in tiles) flow.AddChild(t);
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
+        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1130), Mathf.Min(520, 250 * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
+        flow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        scroll.AddChild(flow);
+        return scroll;
+    }
+}
+
+/// <summary>Modal pattern 1: a row of cards plus buttons (mulligan, bottom cards, library
+/// search, reveal-and-choose, card choices).</summary>
+public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : ModalController(screen, prompt)
+{
+    private PickSet? _picks;
+    private Guid? _one;
+
+    protected override void Build(ModalShell shell)
+    {
+        shell.PanelWidth = 1180;
+        switch (Prompt)
+        {
+            case MulliganPrompt:
+                shell.Set("Opening hand", "Keep this hand?", $"{View.You.Hand.Count} cards. A mulligan shuffles it away and draws a new hand; you then put cards on the bottom.");
+                shell.Body.AddChild(CardRow(View.You.Hand.Select(c => (Control)Tile(c, null))));
+                shell.AddButton("Keep hand", V.Primary, () => Submit(Intents.Keep()));
+                shell.AddButton("Mulligan", V.Secondary, () => Submit(Intents.Mulligan()));
+                break;
+
+            case BottomCardsPrompt b:
+                _picks ??= new PickSet(View.You.Hand.Select(c => c.InstanceId), b.Count, b.Count);
+                shell.Set("Mulligan", b.Text, $"Click {b.Count} card{(b.Count == 1 ? "" : "s")} to put on the bottom. {_picks.Picked.Count} of {b.Count} chosen.");
+                shell.Body.AddChild(CardRow(View.You.Hand.Select(c =>
+                {
+                    var t = Tile(c, () => { if (_picks.Toggle(c.InstanceId)) Rebuild(); });
+                    t.SetLook(_picks.IsPicked(c.InstanceId) ? CardGlow.Chosen : CardGlow.Selectable, false, _picks.IsPicked(c.InstanceId) ? "Bottom" : null);
+                    return (Control)t;
+                })));
+                shell.AddButton("Put on bottom", V.Primary, () => Submit(Intents.PutOnBottom(_picks.Picked))).Disabled = !_picks.CanConfirm;
+                break;
+
+            case LibraryPickPrompt l:
+                var eligible = l.Candidates.Select(c => c.InstanceId).ToHashSet();
+                var shown = l.Library.Count > 0 ? l.Library : l.Candidates;
+                shell.Set("Search your library", l.Text, eligible.Count == 0
+                    ? "Nothing in your library can be chosen."
+                    : $"{eligible.Count} card{(eligible.Count == 1 ? "" : "s")} can be chosen (outlined). Choose one, or find nothing.");
+                TileSize = shown.Count > 12 ? Tokens.CardModalSmall : Tokens.CardModal;
+                shell.Body.AddChild(CardRow(shown.Select(c =>
+                {
+                    var ok = eligible.Contains(c.InstanceId);
+                    var t = Tile(c, ok ? () => { _one = c.InstanceId; Rebuild(); } : null);
+                    t.SetLook(_one == c.InstanceId ? CardGlow.Chosen : ok ? CardGlow.Selectable : CardGlow.None, !ok);
+                    return (Control)t;
+                })));
+                shell.AddButton(_one is Guid g ? $"Take {shown.First(c => c.InstanceId == g).Name}" : "Choose a card", V.Primary,
+                    () => Submit(Intents.LibraryPick(_one))).Disabled = _one == null;
+                shell.AddButton("Find nothing", V.Secondary, () => Submit(Intents.LibraryPick(null)));
+                break;
+
+            case RevealPrompt r:
+                shell.Set("Revealed", r.Text, r.EligibleIds.Count == 0 ? "None of these can be chosen." : "Choose one of the outlined cards.");
+                shell.Body.AddChild(CardRow(r.Revealed.Select(c =>
+                {
+                    var ok = r.EligibleIds.Contains(c.InstanceId);
+                    var t = Tile(c, ok ? () => { _one = c.InstanceId; Rebuild(); } : null);
+                    t.SetLook(_one == c.InstanceId ? CardGlow.Chosen : ok ? CardGlow.Selectable : CardGlow.None, !ok);
+                    return (Control)t;
+                })));
+                shell.AddButton(_one is Guid rg ? $"Take {r.Revealed.First(c => c.InstanceId == rg).Name}" : "Choose a card", V.Primary,
+                    () => Submit(Intents.Reveal(_one))).Disabled = _one == null;
+                if (r.CanDecline) shell.AddButton("Take nothing", V.Secondary, () => Submit(Intents.Reveal(null)));
+                break;
+
+            case ChoicePrompt c:
+                _picks ??= new PickSet(c.Options.Select(o => o.Id), c.Min, c.Max);
+                shell.Set("Choose", c.Text, c.Min == c.Max ? $"Choose {c.Min}. {_picks.Picked.Count} chosen." : $"Choose {c.Min} to {c.Max}. {_picks.Picked.Count} chosen.");
+                shell.Body.AddChild(CardRow(c.Options.Select(o =>
+                {
+                    var card = c.Cards.First(x => x.InstanceId == o.Id);
+                    var t = Tile(card, () => { if (_picks.Toggle(o.Id)) Rebuild(); });
+                    t.SetLook(_picks.IsPicked(o.Id) ? CardGlow.Chosen : CardGlow.Selectable, false);
+                    return (Control)t;
+                })));
+                shell.AddButton("Confirm", V.Primary, () => Submit(Intents.Choose(c, _picks.Picked))).Disabled = !_picks.CanConfirm;
+                break;
+        }
+    }
+
+    public override void DebugStage()
+    {
+        switch (Prompt)
+        {
+            case BottomCardsPrompt when _picks != null && View.You.Hand.Count > 0:
+                _picks.Toggle(View.You.Hand[0].InstanceId);
+                break;
+            case LibraryPickPrompt l when l.Candidates.Count > 0:
+                _one = l.Candidates[0].InstanceId;
+                break;
+        }
+        Rebuild();
+    }
+}
+
+/// <summary>Modal pattern 2: sort cards into two piles (scry, surveil, split into piles).</summary>
+public sealed class PilesController : ModalController
+{
+    private readonly PileSort _sort;
+    private readonly IReadOnlyList<CardSnapshotDto> _cards;
+    private readonly string _one, _two, _eyebrow;
+
+    public PilesController(MatchScreen screen, PromptModel prompt) : base(screen, prompt)
+    {
+        (_cards, _eyebrow, _one, _two) = prompt switch
+        {
+            ScryPrompt s => (s.Cards, "Scry", "Top of library", "Bottom of library"),
+            SurveilPrompt s => (s.Cards, "Surveil", "Top of library", "Graveyard"),
+            ChoicePrompt c => (c.Cards.Count > 0 ? c.Cards : [], "Split into piles", "Pile one", "Pile two"),
+            _ => ([], "", "", ""),
+        };
+        var ids = prompt is ChoicePrompt cp ? cp.Options.Select(o => o.Id) : _cards.Select(c => c.InstanceId);
+        _sort = new PileSort(ids);
+    }
+
+    private string LabelOf(Guid id) =>
+        _cards.FirstOrDefault(c => c.InstanceId == id)?.Name
+        ?? (Prompt as ChoicePrompt)?.Options.FirstOrDefault(o => o.Id == id)?.Label ?? "?";
+
+    protected override void Build(ModalShell shell)
+    {
+        shell.PanelWidth = 980;
+        shell.Set(_eyebrow, Prompt.Text, Prompt is ChoicePrompt
+            ? "Click a card to move it to the other pile."
+            : "Click a card to move it to the other pile. In the top pile, the leftmost card ends up on top; use Earlier to move a card up.");
+        Control Pile(string title, IReadOnlyList<Guid> ids, bool first)
+        {
+            var tiles = ids.Select((id, i) =>
+            {
+                var card = _cards.FirstOrDefault(c => c.InstanceId == id);
+                var face = card != null ? CardFace.FromName(card.Name, Cards, card.Power, card.Toughness) : CardFace.FromName(LabelOf(id), Cards);
+                var t = new CardTile(face, Tokens.CardModalSmall, () => { _sort.Move(id); Rebuild(); });
+                t.SetLook(first ? CardGlow.Selectable : CardGlow.None, false, first && Prompt is not ChoicePrompt ? (i == 0 ? "Top" : $"{i + 1}") : null);
+                var box = VBox(4, t);
+                if (first && i > 0 && Prompt is not ChoicePrompt)
+                    box.AddChild(Button("Earlier", V.Chip, () => { _sort.Earlier(id); Rebuild(); }, 30).Tip($"Put {face.Name} above the card before it"));
+                return (Control)box;
+            }).ToList();
+            var row = new HFlowContainer { CustomMinimumSize = new Vector2(440, 200) };
+            row.AddThemeConstantOverride("h_separation", 10);
+            foreach (var t in tiles) row.AddChild(t);
+            if (tiles.Count == 0) row.AddChild(Label("Empty", V.Muted));
+            var panel = Panel(V.Well, VBox(8, Label($"{title}  ({ids.Count})", V.Eyebrow), row));
+            panel.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+            return panel;
+        }
+        shell.Body.AddChild(HBox(16, Pile(_one, _sort.PileOne, true), Pile(_two, _sort.PileTwo, false)));
+        shell.AddButton("Done", V.Primary, () => Submit(Prompt switch
+        {
+            ScryPrompt => _sort.Scry(),
+            SurveilPrompt => _sort.Surveil(),
+            _ => _sort.Split((ChoicePrompt)Prompt),
+        }));
+    }
+
+    public override void DebugStage()
+    {
+        if (_sort.PileOne.Count > 1) _sort.Move(_sort.PileOne[^1]);
+        Rebuild();
+    }
+}
+
+/// <summary>Modal pattern 3: a list (modes, trigger order, ordered picks, other choices).</summary>
+public sealed class ListController : ModalController
+{
+    private readonly OrderList? _order;
+    private readonly PickSet? _picks;
+    private readonly List<Guid> _ordered = new();
+
+    public ListController(MatchScreen screen, PromptModel prompt) : base(screen, prompt)
+    {
+        switch (prompt)
+        {
+            case OrderTriggersPrompt t:
+                _order = new OrderList(t.Triggers.Select(x => x.TriggerId));
+                break;
+            case ChoicePrompt { IsOrderAll: true } c:
+                _order = new OrderList(c.Options.Select(o => o.Id));
+                break;
+            case ChoicePrompt c:
+                _picks = new PickSet(c.Options.Select(o => o.Id), c.Min, c.Max);
+                break;
+        }
+    }
+
+    private bool OrderedPick => Prompt is ChoicePrompt c && string.Equals(c.Kind, "OrderedPickN", StringComparison.OrdinalIgnoreCase);
+
+    private string LabelOf(Guid id) => Prompt switch
+    {
+        OrderTriggersPrompt t => t.Triggers.First(x => x.TriggerId == id) is var x ? $"{x.SourceName}: {x.Text}" : "?",
+        ChoicePrompt c => c.Options.First(o => o.Id == id).Label,
+        _ => "?",
+    };
+
+    protected override void Build(ModalShell shell)
+    {
+        shell.PanelWidth = 720;
+        var list = VBox(8);
+        switch (Prompt)
+        {
+            case ModePrompt m:
+                shell.Set("Choose a mode", m.Text, "Click the mode you want.");
+                foreach (var mode in m.Modes)
+                {
+                    var b = Button(mode.Text, V.Row, () => Submit(Intents.ChooseMode(mode)), 52);
+                    b.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+                    b.Alignment = HorizontalAlignment.Left;
+                    list.AddChild(b);
+                }
+                break;
+
+            case OrderTriggersPrompt or ChoicePrompt { IsOrderAll: true }:
+                shell.Set("Order", Prompt.Text, Prompt is OrderTriggersPrompt
+                    ? "The first one goes on the stack first, so it resolves last (CR 603.3b)."
+                    : "Put every item in the order you want, first at the top.");
+                for (var i = 0; i < _order!.Items.Count; i++)
+                {
+                    var index = i;
+                    var row = HBox(8,
+                        Label($"{i + 1}.", V.Heading).MinSize(34, 0),
+                        Label(LabelOf(_order.Items[i]), null, wrap: true).Expand(true, false),
+                        Button("Up", V.Chip, () => { _order.MoveUp(index); Rebuild(); }, 36),
+                        Button("Down", V.Chip, () => { _order.MoveDown(index); Rebuild(); }, 36));
+                    ((Button)row.GetChild(2)).Disabled = i == 0;
+                    ((Button)row.GetChild(3)).Disabled = i == _order.Items.Count - 1;
+                    list.AddChild(Panel(V.Info, row));
+                }
+                shell.AddButton("Confirm order", V.Primary, () => Submit(Prompt is OrderTriggersPrompt
+                    ? Intents.OrderTriggers(_order.Items)
+                    : Intents.Choose((ChoicePrompt)Prompt, _order.Items)));
+                break;
+
+            case ChoicePrompt c:
+                var picked = OrderedPick ? (IReadOnlyList<Guid>)_ordered : _picks!.Picked;
+                shell.Set("Choose", c.Text, (c.Min == c.Max ? $"Choose {c.Min}" : $"Choose {c.Min} to {c.Max}")
+                    + (OrderedPick ? ", in order" : "") + $". {picked.Count} chosen.");
+                foreach (var o in c.Options)
+                {
+                    var at = OrderedPick ? _ordered.IndexOf(o.Id) : -1;
+                    var b = Button((at >= 0 ? $"{at + 1}.  " : "") + o.Label, V.Row, () =>
+                    {
+                        if (OrderedPick)
+                        {
+                            if (!_ordered.Remove(o.Id) && _ordered.Count < c.Max) _ordered.Add(o.Id);
+                        }
+                        else _picks!.Toggle(o.Id);
+                        Rebuild();
+                    }, 48);
+                    b.ToggleMode = true;
+                    b.SetPressedNoSignal(OrderedPick ? at >= 0 : _picks!.IsPicked(o.Id));
+                    b.Alignment = HorizontalAlignment.Left;
+                    list.AddChild(b);
+                }
+                var ok = OrderedPick ? _ordered.Count >= c.Min && _ordered.Count <= c.Max : _picks!.CanConfirm;
+                shell.AddButton("Confirm", V.Primary, () => Submit(Intents.Choose(c, OrderedPick ? _ordered : _picks!.Picked))).Disabled = !ok;
+                break;
+        }
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(660, Mathf.Min(460, 60 * Mathf.Max(1, list.GetChildCount()))) };
+        list.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        scroll.AddChild(list);
+        shell.Body.AddChild(scroll);
+    }
+
+    public override void DebugStage()
+    {
+        if (_order is { Items.Count: > 1 }) _order.MoveDown(0);
+        Rebuild();
+    }
+}
+
+/// <summary>Number entry: X (CR 107.3), or damage divided among targets (CR 601.2d).</summary>
+public sealed class NumberController : ModalController
+{
+    private readonly NumberEntry? _x;
+    private readonly DamageSplit? _split;
+
+    public NumberController(MatchScreen screen, PromptModel prompt) : base(screen, prompt)
+    {
+        if (prompt is ChooseXPrompt x) _x = new NumberEntry(x.Min, x.Max);
+        if (prompt is DamageDivisionPrompt d) _split = new DamageSplit(d);
+    }
+
+    private static Control Stepper(string value, Action down, Action up, bool canDown, bool canUp)
+    {
+        var minus = Button("-", V.Secondary, down, 48).MinSize(56, 48);
+        var plus = Button("+", V.Secondary, up, 48).MinSize(56, 48);
+        minus.Disabled = !canDown;
+        plus.Disabled = !canUp;
+        var label = Label(value, V.Title, HorizontalAlignment.Center).MinSize(90, 0);
+        var box = HBox(14, minus, label, plus);
+        box.Alignment = BoxContainer.AlignmentMode.Center;
+        return box;
+    }
+
+    protected override void Build(ModalShell shell)
+    {
+        shell.PanelWidth = 560;
+        if (_x != null)
+        {
+            var p = (ChooseXPrompt)Prompt;
+            shell.Set("Choose X", p.Text, p.Max is int max ? $"You can afford up to {max}." : "");
+            shell.Body.AddChild(Stepper(_x.Value.ToString(), () => { _x.Decrease(); Rebuild(); }, () => { _x.Increase(); Rebuild(); },
+                _x.Value > _x.Min, _x.Max is not int m || _x.Value < m));
+            shell.AddButton($"X = {_x.Value}", V.Primary, () => Submit(Intents.ChooseX(_x.Value)));
+        }
+        else if (_split != null)
+        {
+            var d = (DamageDivisionPrompt)Prompt;
+            shell.Set("Divide damage", d.Text, $"At least 1 to each. {_split.Remaining} left to assign.");
+            for (var i = 0; i < d.Targets.Count; i++)
+            {
+                var index = i;
+                var row = HBox(12, Label(d.Targets[i].Name, V.Heading).Expand(true, false),
+                    Stepper(_split.Amounts[i].ToString(), () => { _split.Decrease(index); Rebuild(); }, () => { _split.Increase(index); Rebuild(); },
+                        _split.Amounts[i] > 1, _split.Remaining > 0));
+                shell.Body.AddChild(Panel(V.Info, row));
+            }
+            shell.AddButton("Deal damage", V.Primary, () => Submit(_split.Command())).Disabled = !_split.CanConfirm;
+        }
+    }
+}
+
+/// <summary>A yes/no question.</summary>
+public sealed class QuestionController(MatchScreen screen, PromptModel prompt) : ModalController(screen, prompt)
+{
+    protected override void Build(ModalShell shell)
+    {
+        shell.PanelWidth = 620;
+        switch (Prompt)
+        {
+            case YesNoPrompt q:
+                shell.Set(q.SourceCardName ?? "Question", q.Question);
+                if (q.SourceCardName is { Length: > 0 } src)
+                    shell.Body.AddChild(Centred(new CardTile(CardFace.FromName(src, Cards), Tokens.CardModal)));
+                shell.AddButton(q.YesLabel, V.Primary, () => Submit(Intents.YesNo(true)));
+                shell.AddButton(q.NoLabel, V.Secondary, () => Submit(Intents.YesNo(false)));
+                break;
+            case ChoicePrompt c:
+                shell.Set("Question", c.Text);
+                shell.AddButton("Yes", V.Primary, () => Submit(Intents.ChooseYesNo(c, true)));
+                shell.AddButton("No", V.Secondary, () => Submit(Intents.ChooseYesNo(c, false)));
+                break;
+        }
+    }
+
+    private static Control Centred(Control c)
+    {
+        var cc = new CenterContainer();
+        cc.AddChild(c);
+        return cc;
+    }
+}
+
+/// <summary>A prompt the client cannot answer: show what the engine asked, write it to the log
+/// folder as a defect report, and offer Concede. Never a dead end.</summary>
+public sealed class UnknownController(MatchScreen screen, PromptModel prompt) : ModalController(screen, prompt)
+{
+    private string? _savedTo;
+
+    public override void Enter()
+    {
+        _savedTo = DefectLog.Write(Prompt, Vm.View);
+        base.Enter();
+        Cluster.Set("The client cannot answer this", "See the window above.");
+    }
+
+    protected override void Build(ModalShell shell)
+    {
+        shell.PanelWidth = 680;
+        var reason = Prompt is UnknownPrompt u ? u.Reason : "The engine asked for a choice but offered nothing to choose from.";
+        shell.Set("Something went wrong", "The engine asked something this client cannot answer",
+            "This is a defect, not your mistake. You can concede this game and start another.");
+        var details = $"[b]Asked:[/b] {Escape(Prompt.Raw.Label ?? Prompt.Text)}\n[b]Expected answer:[/b] {Escape(string.Join(", ", Prompt.Raw.ExpectedKinds))}\n[b]Why:[/b] {Escape(reason)}"
+            + (_savedTo != null ? $"\n[b]Saved for a bug report:[/b] {Escape(_savedTo)}" : "");
+        var text = new RichTextLabel { BbcodeEnabled = true, FitContent = true, SelectionEnabled = true, CustomMinimumSize = new Vector2(620, 0) };
+        text.Text = details;
+        shell.Body.AddChild(Panel(V.Info, text));
+        shell.AddButton("Concede this game", V.Primary, () => _ = Vm.Concede());
+    }
+
+    private static string Escape(string s) => s.Replace("[", "[lb]");
+}
+
+/// <summary>Writes an unanswerable prompt to <c>user://logs</c> for a bug report.</summary>
+public static class DefectLog
+{
+    public static string? Write(PromptModel prompt, MatchView view)
+    {
+        try
+        {
+            var dir = ProjectSettings.GlobalizePath("user://logs");
+            System.IO.Directory.CreateDirectory(dir);
+            var path = System.IO.Path.Combine(dir, $"prompt-defect-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            var json = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                kind = prompt.GetType().Name,
+                reason = (prompt as UnknownPrompt)?.Reason,
+                turn = view.TurnNumber,
+                phase = view.Phase,
+                prompt = prompt.Raw,
+            }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            System.IO.File.WriteAllText(path, json);
+            GD.PushWarning($"[match] unanswerable prompt written to {path}");
+            return "user://logs/" + System.IO.Path.GetFileName(path);
+        }
+        catch (Exception e)
+        {
+            GD.PushWarning($"[match] could not write the prompt defect log: {e.Message}");
+            return null;
+        }
+    }
+}
+
+/// <summary>A read-only viewer for a graveyard or exile (Esc or Close).</summary>
+public partial class ZoneViewer : ModalShell
+{
+    public ZoneViewer(string owner, string zone, IReadOnlyList<CardView> cards, ICardInfoService info)
+    {
+        var name = zone == "Graveyard" ? "graveyard" : "exile";
+        Set(owner + " " + name, $"{cards.Count} card{(cards.Count == 1 ? "" : "s")}", zone == "Graveyard" ? "Top of the graveyard first." : "");
+        PanelWidth = 900;
+        var size = cards.Count > 12 ? Tokens.CardModalSmall : Tokens.CardModal;
+        var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
+        flow.AddThemeConstantOverride("h_separation", 12);
+        foreach (var c in cards.Reverse()) flow.AddChild(new CardTile(CardFace.From(c, info), size));
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(860, Mathf.Min(520, (size.Y + 40) * Mathf.CeilToInt(cards.Count / 7f))) };
+        flow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        scroll.AddChild(flow);
+        Body.AddChild(scroll);
+        AddButton("Close", V.Primary, QueueFree);
+    }
+}

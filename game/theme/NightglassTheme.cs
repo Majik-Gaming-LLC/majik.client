@@ -31,6 +31,10 @@ public static class NightglassTheme
         public const string Badge = "BadgeLabel";
         public const string CardName = "CardNameLabel";
         public const string CardText = "CardTextLabel";
+        public const string CardCost = "CardCostLabel";
+        public const string CardType = "CardTypeLabel";
+        public const string CardBig = "CardBigLabel";
+        public const string Tag = "TagLabel";
 
         public const string Primary = "PrimaryButton";
         public const string Attack = "AttackButton";
@@ -42,6 +46,7 @@ public static class NightglassTheme
         public const string Row = "RowButton";
         public const string Tile = "TileButton";
         public const string Chip = "ChipButton";
+        public const string LifeRing = "LifeRingButton";
 
         public const string Glass = "GlassPanel";
         public const string Log = "LogPanel";
@@ -83,8 +88,12 @@ public static class NightglassTheme
         Label(t, V.Warning, Danger, FontUi, uiBold);
         Label(t, V.Life, Text, FontLife, serif);
         Label(t, V.Badge, Rgb(0xfff6e6), 16, serif);
-        Label(t, V.CardName, Rgb(0x1b1712), 12, uiBold);
-        Label(t, V.CardText, Rgb(0x2a241c), 10, null);
+        Label(t, V.CardName, Text, 13, uiBold);
+        Label(t, V.CardCost, Brass, 12, uiBold);
+        Label(t, V.CardType, TextMuted, 10, null);
+        Label(t, V.CardText, TextSoft, 10, null);
+        Label(t, V.CardBig, Text, 22, serif);
+        Label(t, V.Tag, Rgb(0x2a0f06), 13, caps);
 
         t.SetColor("default_color", "RichTextLabel", TextSoft);
         t.SetFontSize("normal_font_size", "RichTextLabel", 12);
@@ -102,6 +111,10 @@ public static class NightglassTheme
         Pill(t, V.Row, ButtonSurface, BrassLine, Text, 14, 14, null, align: true);
         Pill(t, V.Tile, new Color(0.03f, 0.055f, 0.094f, 0.7f), new Color(1f, 0.886f, 0.667f, 0.25f), Text, 20, 14, serif, align: true);
         Pill(t, V.Chip, ButtonSurface, BrassLine, TextSoft, 13, 22, null);
+        Pill(t, V.LifeRing, TableMid, Brass, Text, FontLife, 32, serif);
+        t.SetColor("font_hover_color", V.LifeRing, Text);
+        t.SetColor("font_pressed_color", V.LifeRing, Text);
+        t.SetColor("font_disabled_color", V.LifeRing, Text);
         // Toggled-on stop / chip / tile: bright border.
         foreach (var type in new[] { V.Stop, V.Chip })
         {
@@ -129,7 +142,7 @@ public static class NightglassTheme
         Panel(t, V.Info, Box(new Color(0.024f, 0.039f, 0.071f, 0.7f), new Color(1f, 0.886f, 0.667f, 0.25f), 1, 12), 12);
         Panel(t, V.Well, Box(new Color(0, 0, 0, 0.18f), new Color(1f, 0.886f, 0.667f, 0.35f), 1, 14), 12);
         Panel(t, V.BadgePanel, Box(CardBack, new Color(1f, 0.886f, 0.667f, 0.7f), 1, 8, new Color(0, 0, 0, 0.6f), 6), 1, 8);
-        Panel(t, V.TextFrame, Box(Rgb(0xe9e1cf), Rgb(0x2b2418), 3, 6), 6);
+        Panel(t, V.TextFrame, Box(Rgb(0x111925), new Color(1f, 0.886f, 0.667f, 0.55f), 2, 7), 7);
         Panel(t, V.Pill, Box(Brass, Brass, 0, 99), 1, 8);
 
         // ── Inputs ───────────────────────────────────────────────────────

@@ -1,0 +1,136 @@
+using Godot;
+using Majik.Client.Game.Theme;
+using Majik.Client.Presentation.Match;
+using static Majik.Client.Game.Theme.UiKit;
+using V = Majik.Client.Game.Theme.NightglassTheme.V;
+
+namespace Majik.Client.Game.Table;
+
+/// <summary>The player plate (left side): life ring, name, a status line (hand size or mana
+/// pool), and Library / Grave / Exile zone buttons. The life ring is a real button: it is how a
+/// player is chosen as a target.</summary>
+public partial class PlayerPlate : VBoxContainer
+{
+    private readonly bool _isYou;
+    private readonly Button _life;
+    private readonly Label _name;
+    private readonly Label _status;
+    private readonly HBoxContainer _pips;
+    private readonly PanelContainer _library;
+    private readonly Label _libraryCount;
+    private readonly Button _grave;
+    private readonly Button _exile;
+    private PlayerView? _player;
+    private string _ringState = "";
+
+    public PlayerPlate(bool isYou)
+    {
+        _isYou = isYou;
+        AddThemeConstantOverride("separation", 10);
+        _life = new Button { CustomMinimumSize = new Vector2(64, 64), FocusMode = FocusModeEnum.All, ThemeTypeVariation = V.LifeRing };
+        _life.Pressed += () => { if (_player != null) LifeClicked?.Invoke(_player.Id); };
+        _name = Label("", V.Eyebrow);
+        _name.AddThemeColorOverride("font_color", Tokens.Text);
+        _status = Label("", V.Muted, wrap: true);
+        _pips = HBox(3);
+        var info = VBox(4, _name, _status, _pips);
+        info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        info.CustomMinimumSize = new Vector2(110, 0);
+        AddChild(HBox(12, _life, info));
+
+        _libraryCount = Label("0", V.Badge, HorizontalAlignment.Center);
+        _library = Panel(V.Info, VBox(0, Label("Library", V.Muted, HorizontalAlignment.Center), _libraryCount));
+        _library.TooltipText = "Cards left in the library";
+        _library.MouseFilter = MouseFilterEnum.Pass;
+        _grave = ZoneButton("Grave", () => ZoneClicked?.Invoke(_player!, "Graveyard"));
+        _exile = ZoneButton("Exile", () => ZoneClicked?.Invoke(_player!, "Exile"));
+        var zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
+        AddChild(zones);
+        SetRing("");
+    }
+
+    public event Action<Guid>? LifeClicked;
+    public event Action<PlayerView, string>? ZoneClicked;
+
+    public Control LibraryButton => _library;
+    public Control GraveButton => _grave;
+    public Control ExileButton => _exile;
+    public Button LifeRing => _life;
+
+    private static Button ZoneButton(string title, Action onPressed)
+    {
+        var b = new Button { ThemeTypeVariation = V.Zone, CustomMinimumSize = new Vector2(0, 48), FocusMode = FocusModeEnum.All };
+        b.Text = title + "\n0";
+        b.Pressed += onPressed;
+        return b;
+    }
+
+    /// <summary>Show <paramref name="player"/>; <paramref name="selectable"/> lights the life ring
+    /// cyan (a legal target / choice), <paramref name="chosen"/> brighter.</summary>
+    public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null)
+    {
+        _player = player;
+        _life.Text = player.Life.ToString();
+        _life.TooltipText = $"{player.Name}: {player.Life} life";
+        _name.Text = _isYou ? "You" : player.Name;
+        _libraryCount.Text = player.LibraryCount.ToString();
+        _grave.Text = $"Grave\n{player.GraveyardCount}";
+        _exile.Text = $"Exile\n{player.ExileCount}";
+        _grave.Disabled = player.GraveyardCount == 0;
+        _exile.Disabled = player.ExileCount == 0;
+        _status.Text = statusOverride ?? (_isYou ? "" : $"{player.HandCount} card{(player.HandCount == 1 ? "" : "s")} in hand");
+        _status.ThemeTypeVariation = statusOverride != null ? V.Warning : V.Muted;
+        _status.Visible = _status.Text.Length > 0;
+        RenderPips(player.Mana);
+        _life.Disabled = false;
+        SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
+    }
+
+    private void RenderPips(Majik.Core.Api.Dtos.ManaPoolDto mana)
+    {
+        foreach (var c in _pips.GetChildren()) c.QueueFree();
+        void Add(char colour, int n)
+        {
+            for (var i = 0; i < Math.Min(n, 8); i++)
+            {
+                var pip = new Label { Text = colour == 'C' ? "◇" : colour.ToString(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                pip.CustomMinimumSize = new Vector2(18, 18);
+                pip.ThemeTypeVariation = V.Tag;
+                pip.AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.Pip(colour), Tokens.Pip(colour), 0, 9));
+                pip.AddThemeFontSizeOverride("font_size", 10);
+                pip.TooltipText = $"{colour} mana in your pool";
+                pip.MouseFilter = MouseFilterEnum.Pass;
+                _pips.AddChild(pip);
+            }
+        }
+        Add('W', mana.White);
+        Add('U', mana.Blue);
+        Add('B', mana.Black);
+        Add('R', mana.Red);
+        Add('G', mana.Green);
+        Add('C', mana.Colorless + mana.Generic);
+        _pips.Visible = _pips.GetChildCount() > 0;
+    }
+
+    private void SetRing(string state)
+    {
+        if (state == _ringState && _life.HasThemeStyleboxOverride("normal")) return;
+        _ringState = state;
+        var fill = _isYou ? Tokens.Rgb(0x2b5f73) : Tokens.Rgb(0x5a2a22);
+        var (ring, glow, width) = state switch
+        {
+            "chosen" => (Tokens.CyanBright, Tokens.CyanGlow with { A = 0.85f }, 4),
+            "target" => (Tokens.Cyan, Tokens.CyanGlow, 3),
+            "active" => (Tokens.Gold, Tokens.GoldGlow with { A = 0.5f }, 2),
+            _ => (Tokens.Rgb(0xb8894a), new Color(0.72f, 0.54f, 0.29f, 0.25f), 2),
+        };
+        foreach (var s in new[] { "normal", "hover", "pressed", "disabled", "hover_pressed" })
+        {
+            var box = NightglassTheme.Box(s == "hover" ? fill.Lightened(0.1f) : fill, ring, width, 32, glow, s == "hover" ? 26 : 20);
+            _life.AddThemeStyleboxOverride(s, box);
+        }
+        _life.AddThemeStyleboxOverride("focus", NightglassTheme.Box(new Color(0, 0, 0, 0), Tokens.Focus, 2, 36));
+        _life.MouseDefaultCursorShape = state is "target" or "chosen" ? CursorShape.PointingHand : CursorShape.Arrow;
+    }
+}

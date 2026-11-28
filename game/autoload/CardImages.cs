@@ -15,5 +15,5 @@ public partial class CardImages : Node
 
     /// <summary>The cached texture for <paramref name="cardName"/>, or null (then
     /// <paramref name="onReady"/> runs on the main thread once it arrives).</summary>
-    public Texture2D? Get(string cardName, Action<Texture2D>? onReady = null) => null;
+    public Texture2D? Get(string cardName, Action<string, Texture2D>? onReady = null) => null;
 }
