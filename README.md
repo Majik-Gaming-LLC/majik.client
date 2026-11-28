@@ -59,7 +59,8 @@ tools/run.ps1                       # build, then open the game window
 tools/run.ps1 -NoBuild -- --offline # no network: cards show as text frames
 ```
 
-Keys: Space = the big button (pass, attack, confirm), Esc = cancel / clear / close. Tab or an
+Keys: Space = the big button (pass, attack, confirm), Esc = cancel / clear / close, L = hide or
+show the log. Tab or an
 arrow key focuses the first card you can act on (else the first card in hand); Tab / Shift+Tab
 and the arrows then move focus (shown by a pale ring, and the card is enlarged), and Enter acts
 on the focused card like a click. Focus covers cards in hand, glowing cards and modal card tiles.

@@ -76,10 +76,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   for {U}{R}"); the payment right before a cast goes on the cast line ("Bot casts Goblin Guide
   ({R})"); a permanent spell's resolve and enter are one line; a counter names its source or
   says the targets are gone; masked or unknown names read "a card" / "a permanent", never an
-  id. `Match/LogSections` gives the reader's log: chronological, minor lines out, each turn's
+  id. "Enters the battlefield tapped" comes from `CardMoved.tapped`; damage names its source
+  (`sourceName`); a creature going battlefield → graveyard "dies"; a cancelled cast (hand →
+  stack → hand with no `SpellCast`) prints nothing (its lines go minor). A trigger line's
+  `LogEntry.Link` is its ability id, so the log can point at the stack entry. `Match/LogSections` gives the reader's log: chronological, minor lines out, each turn's
   header ("Turn 3 · Your turn") above its lines.
 - Several modes (CR 700.2) arrive as a `ChoicePrompt` with `Modes` (`IsModes`); its text is
   the printed pick words (`ChoicePrompt.ModeWords`: "Choose two", "Choose one or both").
+  A mode with `IsChoosable` false is shown disabled with its `UnavailableReason`
+  (`ChoicePrompt.Unavailable`); `SimplePromptAnswerer` never picks one.
+- `PayManaPrompt` reads `PromptDto.ManaPayment` when present: `Heading` ("Pay {1}{R} for
+  Lightning Bolt"), `Remaining` (only as the engine reports it; the client never subtracts),
+  `CanAutoPay` and `PaysFor` (stack entry, else source card, to light). Null → the old wording.
 - Face-down permanents (CR 708): `CardView.IsFaceDown`, and `FaceDownCard` for the controller
   only; never show a name the DTO does not give.
 - `MatchViewModel.SafetyNetMessage`: the engine's loop safety net ended the game (a draw,
@@ -103,8 +111,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Theme: every colour and size is in `theme/Tokens.cs`; `theme/NightglassTheme.cs` builds the
   one `Theme` (type variations in `NightglassTheme.V`). No per-node colour overrides outside
   the card scene, plates and arrows. Fonts load from `game/assets/fonts/` when present.
-- Colour meaning is fixed: gold = playable, cyan = selectable / target, ember = attacking or
-  on the stack, green = assigned blocker, dimmed = not actionable.
+- Colour meaning is fixed: gold = playable (including a creature that can attack or block),
+  cyan = selectable / target, ember = declared attacker or on the stack, green = assigned
+  blocker, dimmed = not actionable (`Ui.Board.CombatGlow` pins the combat cases).
+- `theme/RichRow`: a focusable Button row whose text holds mana pips, with an optional reason
+  line; used by mode, choice and ability-menu lists (Enter / Space and disabled behave like any
+  Button).
 - `match/BoardView` keeps one `CardNode` per instance id; positions come from region
   controls plus `Majik.Client.Ui.Layout`. `match/prompts/` has one controller per prompt
   family (`PromptController.For`), each turning clicks into an `Intents` call.
@@ -119,12 +131,16 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   one continuous node: `BoardView.Continue` re-keys the hand card's node to the new stack entry
   (and back on a cancelled cast), paired by `StackObjectDto.SourceCardId` (`Ui.Board.CastContinuity`),
   never by name. Hovering an ability on the stack rings its source permanent. An ability is
-  drawn over its source card, dimmed (`CardFace.Source`), with its description in a panel; the
-  preview shows the source card in full (the stack DTO carries no ability text).
+  drawn over its source card, dimmed (`CardFace.Source`), with its description as the title and
+  `RulesText` under it; the preview shows the ability's full text. A trigger's log line and
+  its trigger pulse reach the stack entry by `AbilityId`. A spell countered because its targets
+  are gone shows "Fizzled" over the stack column. A card leaving the stack flies to the zone its
+  `CardMoved` names (exile for flashback).
 - The opponent's hand is a row of card backs over the top edge (`HiddenHandLayout`, at most
   seven; land-card size, 42% showing, the count beside them), drawn under the board. The log
   panel is oldest-first and follows new lines unless scrolled up ("New entries" jumps back).
-  A tapped text frame draws its name upright. `HandFanLayout.MinRestVisible`: every hand card
+  A tapped text frame draws its name upright. The log column widens to 252 px at 1440 wide and
+  up (stack column 176); below that it stays 188 (stack 214). L hides or shows the log. `HandFanLayout.MinRestVisible`: every hand card
   at rest keeps its top 62% above the window edge. Mana costs are pips from `Tokens.Mana*`
   (`theme/ManaPips`; chips in the log). A covered hand card shows a cost chip, and its name
   only when the printed name is cut (`Ui.Board.HandTab`, `TextFit`).
@@ -134,7 +150,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.
-- Keyboard: Space = primary action, Esc = cancel / close; Tab or an arrow with nothing focused
+- Keyboard: Space = primary action, Esc = cancel / close, L = hide / show the log; Tab or an arrow with nothing focused
   focuses the first actionable card, then Tab / Shift+Tab / arrows move focus (pale ring, the
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
   clickable modal tiles.
@@ -182,3 +198,5 @@ engine defects that stop a game are listed in `tests/Majik.Client.Session.Tests/
 and skipped with a reason. Games are not reproducible per seed (the heuristic bot's combat
 search is wall-clock bounded), so defects that strike only some runs are matched by failure
 signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.
+Add an entry only with the exact failure text and a repro (current: Drown in the Loch, castable
+with no choosable mode and no way to cancel the cast).
