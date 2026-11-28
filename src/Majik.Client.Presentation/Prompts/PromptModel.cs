@@ -19,6 +19,14 @@ public abstract record PromptModel(PromptDto Raw)
     /// spec "Prompt models"). The UI shows the prompt, offers concede and logs it; it must
     /// never be a dead end.</summary>
     public virtual bool IsEmptyRequired => false;
+
+    /// <summary>CR 601.2: a cast is in progress and the engine lets the player take it back at this
+    /// step (targets, modes, X, a cost choice, payment): the card returns to hand.</summary>
+    public bool CanCancelCast => Raw.ExpectedKinds?.Contains("CancelCastCommand") == true;
+
+    /// <summary>CR 732.1: why the player's last action was reversed (e.g. a cast that found no legal
+    /// target), sent once on their next prompt. Null when there is nothing to tell.</summary>
+    public string? Notice => Raw.Notice;
 }
 
 /// <summary>Priority (CR 117): pass, or one of the actions the engine listed.</summary>

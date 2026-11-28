@@ -121,7 +121,11 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
                 () => Submit(_pick.Command()));
         else
             Cluster.SetPrimary("Click a target", null);
-        Cluster.SetSecondary(new SecondaryAction("Clear  ·  Esc", Clear, _pick.Selected.Count > 0));
+        // Esc clears a pick first; with nothing picked it takes the cast back (CR 601.2).
+        var clear = new SecondaryAction(_pick.Selected.Count > 0 || !prompt.CanCancelCast ? "Clear  ·  Esc" : "Clear", Clear, _pick.Selected.Count > 0);
+        if (prompt.CanCancelCast)
+            Cluster.SetSecondary(clear, new SecondaryAction(_pick.Selected.Count > 0 ? "Cancel" : "Cancel  ·  Esc", () => Submit(Intents.CancelCast())));
+        else Cluster.SetSecondary(clear);
     }
 
     private void Clear()
@@ -131,7 +135,11 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         Restyle();
     }
 
-    public override void Cancel() => Clear();
+    public override void Cancel()
+    {
+        if (_pick.Selected.Count > 0 || !prompt.CanCancelCast) Clear();
+        else Submit(Intents.CancelCast());
+    }
 
     public override void CardClicked(CardNode node)
     {

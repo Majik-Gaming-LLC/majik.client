@@ -343,12 +343,17 @@ public partial class Match : Control
     }
 
     /// <summary>The last refusal with ids replaced by the names on screen, or null.</summary>
-    public string? Rejection => Majik.Client.Ui.Interaction.RejectionText.For(Vm.LastRejection, NameOf);
+    /// <summary>Also the prompt's notice when there is no refusal: why the player's last cast was
+    /// taken back (CR 732.1), shown where a refusal shows.</summary>
+    public string? Rejection => Majik.Client.Ui.Interaction.RejectionText.For(Vm.LastRejection, NameOf)
+        ?? Majik.Client.Ui.Interaction.RejectionText.Notice(Vm.CurrentPrompt?.Notice, NameOf);
 
     private string? NameOf(Guid id)
     {
         if (Board.NodeOf(id) is { Face.IsHidden: false } n && n.Face.Name.Length > 0) return n.Face.Name;
         var v = Vm.View;
+        // On the first render a card's node may not have its face yet: the view knows its name.
+        if (v.FindCard(id) is { Name.Length: > 0 } card) return card.Name;
         return id == v.You.Id ? "you" : id == v.Opponent.Id ? v.Opponent.ShortName : null;
     }
 

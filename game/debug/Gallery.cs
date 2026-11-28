@@ -443,6 +443,21 @@ public static class DemoBoards
             PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
         });
 
+        // The same, with the cast cancellable (CR 601.2): Esc takes it back.
+        yield return ("42c-choose-target-cancel", targeting, P(me, "ChooseTargetsCommand") with
+        {
+            ExpectedKinds = ["ChooseTargetsCommand", "CancelCastCommand"],
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, drc, slickshot],
+            PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+        });
+        // A cast the engine took back (CR 732.1): the same priority prompt again, with the reason.
+        yield return ("42d-cast-taken-back", board, P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
+            Notice = $"Cannot cast {bolt.InstanceId}: target request 'any target' needs 1 legal target(s); there are 0 (CR 601.2c).",
+        });
+
         // A refused target answer: the engine's reason shows by the action, the pick stays.
         var outOfPool = Guid.NewGuid();
         Refusals["44-choose-target-refused"] = (Majik.Client.Presentation.Match.Intents.Targets([outOfPool]),
@@ -488,6 +503,16 @@ public static class DemoBoards
         yield return ("48-two-firings-same-trigger", twoTriggers, P(me, "PassPriorityCommand") with
         {
             LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
+        });
+
+        // A sacrifice cost (Arcbound Ravager, "Sacrifice an artifact": CR 602.2b, 118.3): which artifact.
+        var artifacts = new[] { C("Mishra's Bauble", "{0}", ["Artifact"]), C("Frogmite", "{4}", ["Artifact", "Creature"], 2, 2), C("Springleaf Drum", "{1}", ["Artifact"]) };
+        yield return ("46b-modal-row-sacrifice-cost", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Sacrifice an artifact",
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1),
+            ChoiceOptions = artifacts.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            Candidates = artifacts,
         });
 
         // A choice among cards (ChoiceCommand over card ids) shows as a card row.

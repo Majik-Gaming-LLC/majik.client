@@ -56,6 +56,9 @@ public partial class UiDriver : Node
     /// <summary>Prompt kinds the client answered itself (auto-pass) before the driver acted.</summary>
     public SortedDictionary<string, int> AutoAnswered { get; } = new();
 
+    /// <summary>Prompt notices seen (casts the engine took back, with its reason).</summary>
+    public List<string> Notices { get; } = new();
+
     /// <summary>A step: find the control to act on (null = not on screen), and how.</summary>
     private sealed record Step(string What, Func<Control?> Find, bool OnlyIfUnanswered = false, Key? Key = null);
 
@@ -63,6 +66,8 @@ public partial class UiDriver : Node
     {
         _match = match;
         _vm = vm;
+        // CR 732.1: the engine reversed a cast and says why (a cast with no legal target, say).
+        if (prompt.Notice is { } notice && !ReferenceEquals(prompt, _prompt)) Notices.Add(notice);
         _prompt = prompt;
         _want = want;
         _frame = frame;
@@ -139,7 +144,8 @@ public partial class UiDriver : Node
                 yield return primary with { OnlyIfUnanswered = true };
                 break;
             case CancelCastCommand:
-                yield return new Step("Cancel", () => _match!.Cluster.Secondary.FirstOrDefault(b => b.Text.StartsWith("Cancel", StringComparison.Ordinal)), Key: Key.Escape);
+                // On the board it is the cluster's "Cancel cast"; in a modal (modes, X, a choice) the modal's button.
+                yield return new Step("Cancel", () => (Control?)_match!.Cluster.Secondary.FirstOrDefault(b => b.Text.StartsWith("Cancel", StringComparison.Ordinal)) ?? ByTag("cancel-cast"), Key: Key.Escape);
                 break;
             case DeclareAttackersCommand a:
                 foreach (var d in a.Attackers) yield return CardOrTile(d.AttackerInstanceId);

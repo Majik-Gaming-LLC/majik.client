@@ -65,7 +65,6 @@ public static class PromptSurfaces
 
     private static bool Is(ChoicePrompt c, string kind) => string.Equals(c.Kind, kind, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The engine offers a cancel at this prompt (only alongside pay-mana today).</summary>
-    public static bool CanCancelCast(PromptModel prompt) =>
-        prompt.Raw.ExpectedKinds.Contains("CancelCastCommand");
+    /// <summary>The engine offers a cancel at this prompt (any casting step).</summary>
+    public static bool CanCancelCast(PromptModel prompt) => prompt.CanCancelCast;
 }

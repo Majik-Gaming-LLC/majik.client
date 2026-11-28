@@ -22,4 +22,14 @@ public static partial class RejectionText
             Guid.TryParse(m.Groups[1].Value, out var id) && nameOf(id) is { Length: > 0 } name ? name : "an unknown object");
         return $"Not allowed: {char.ToUpperInvariant(text[0])}{text[1..]}";
     }
+
+    /// <summary>A prompt's notice (CR 732.1: the player's last action was reversed and why), with
+    /// ids replaced by names; null when there is none.</summary>
+    public static string? Notice(string? notice, Func<Guid, string?> nameOf)
+    {
+        if (string.IsNullOrWhiteSpace(notice)) return null;
+        var text = GuidPattern().Replace(notice.Trim(), m =>
+            Guid.TryParse(m.Groups[1].Value, out var id) && nameOf(id) is { Length: > 0 } name ? name : "an unknown object");
+        return $"Taken back: {char.ToUpperInvariant(text[0])}{text[1..]}";
+    }
 }

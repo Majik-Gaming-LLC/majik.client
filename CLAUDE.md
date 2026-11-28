@@ -208,6 +208,11 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.
+- Casting prompts (CR 601.2): when the engine lists `CancelCastCommand` (`PromptModel.CanCancelCast`:
+  targets, modes, X, a cost choice, payment) the board shows "Cancel" in the cluster and a
+  modal adds a "Cancel cast" button; Esc cancels (at targets Esc first clears a pick). A cast the
+  engine reverses comes back as the same priority prompt with `PromptDto.Notice` (CR 732.1),
+  shown once where a refusal shows ("Taken back: ...", `RejectionText.Notice`).
 - Keyboard: Space = primary action, Esc = cancel / close, L = hide / show the log; Tab or an arrow with nothing focused
   focuses the first actionable card, then Tab / Shift+Tab / arrows move focus (pale ring, the
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
@@ -293,5 +298,6 @@ engine defects that stop a game are listed in `tests/Majik.Client.Session.Tests/
 and skipped with a reason. Games are not reproducible per seed (the heuristic bot's combat
 search is wall-clock bounded), so defects that strike only some runs are matched by failure
 signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.
-Add an entry only with the exact failure text and a repro (current: Drown in the Loch, castable
-with no choosable mode and no way to cancel the cast).
+Add an entry only with the exact failure text and a repro (none today: since engine d8a8563a a
+cast with no choosable mode or no target offers `CancelCastCommand`, and the scripted player takes
+the cast back).

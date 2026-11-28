@@ -77,12 +77,21 @@ public abstract class ModalController : PromptController
         Shell.ClearBody();
         Shell.ClearButtons();
         Build(Shell);
+        // CR 601.2: at a casting step the cast can be taken back (the card returns to hand).
+        if (Prompt.CanCancelCast)
+            Tagged(Shell.AddButton("Cancel cast  ·  Esc", V.Secondary, () => Submit(Intents.CancelCast())), "cancel-cast");
         // Next to the buttons the player just pressed; the selection is kept for a retry.
         if (Screen.Rejection is { } r) Shell.Body.AddChild(Label(r, V.Warning, HorizontalAlignment.Center, wrap: true));
         Shell.EnsureFocus(focus);
     }
 
     protected abstract void Build(ModalShell shell);
+
+    /// <summary>Esc takes the cast back when the engine offers it.</summary>
+    public override void Cancel()
+    {
+        if (Prompt.CanCancelCast) Submit(Intents.CancelCast());
+    }
 
     public override void Primary()
     {

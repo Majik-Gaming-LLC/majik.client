@@ -327,6 +327,16 @@ public class RejectionTextTests
 
     [Fact]
     public void NoReason_IsNull() => RejectionText.For(null, _ => null).Should().BeNull();
+
+    [Fact]
+    public void ANotice_SaysTheActionWasTakenBack_WithNames()
+    {
+        // CR 732.1: the engine reversed the player's last cast and says why, once.
+        var bolt = Guid.NewGuid();
+        RejectionText.Notice($"Cannot cast {bolt}: no legal target (CR 601.2c).", id => id == bolt ? "Lightning Bolt" : null)
+            .Should().Be("Taken back: Cannot cast Lightning Bolt: no legal target (CR 601.2c).");
+        RejectionText.Notice(null, _ => null).Should().BeNull();
+    }
 }
 
 public class KeyHintTests

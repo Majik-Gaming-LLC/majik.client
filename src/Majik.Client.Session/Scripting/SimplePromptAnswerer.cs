@@ -52,6 +52,11 @@ public sealed class SimplePromptAnswerer
                 ? new CancelCastCommand()
             // Empty source list = engine auto-pay (ManaPaymentResolver.TryAutoSelectSources).
             : Has(nameof(ChooseManaCommand)) ? new ChooseManaCommand([])
+            // CR 601.2: nothing offered to pick (no target, no choosable mode) while the engine
+            // lets the cast be taken back: take it back rather than send an answer it must refuse.
+            : Has(nameof(ChooseTargetsCommand)) && Has(nameof(CancelCastCommand)) && NoTargets(prompt) ? new CancelCastCommand()
+            : Has(nameof(ChooseModeCommand)) && Has(nameof(CancelCastCommand)) && prompt.ModeOptions is { Count: > 0 } offered && !offered.Any(m => m.IsChoosable)
+                ? new CancelCastCommand()
             : Has(nameof(ChooseTargetsCommand)) ? Targets(prompt)
             // CR 107.3 — the engine's smallest legal X (0 when it sends none).
             : Has(nameof(ChooseXCommand)) ? new ChooseXCommand(prompt.MinX ?? 0)
@@ -121,6 +126,9 @@ public sealed class SimplePromptAnswerer
             throw new UnanswerablePromptException(prompt, $"must bottom {count} cards but the hand has {hand.Count}");
         return new ChooseCardsToBottomCommand(hand.Take(count).Select(c => c.InstanceId).ToList());
     }
+
+    private static bool NoTargets(PromptDto prompt) =>
+        (prompt.Candidates?.Count ?? 0) + (prompt.PlayerCandidates?.Count ?? 0) + (prompt.StackCandidates?.Count ?? 0) == 0;
 
     // The prompt does not say how many targets are required; one target is the common minimum
     // for a targeted spell or ability. Cards first, then players, then stack objects.

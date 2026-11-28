@@ -62,6 +62,22 @@ public class SimplePromptAnswererTests
         }).Should().BeOfType<CancelCastCommand>();
 
     [Fact]
+    public void Mode_WhenNoModeCanBeChosen_CancelsTheCast_IfOffered()
+    {
+        // CR 601.2: Drown in the Loch with neither mode choosable; the engine offers the cancel.
+        ModeOptionDto Off(int i) => new(i, "mode") { IsChoosable = false, UnavailableReason = "No legal target" };
+        Answer(Prompt(nameof(ChooseModeCommand), nameof(CancelCastCommand)) with { ModeOptions = [Off(0), Off(1)] })
+            .Should().BeOfType<CancelCastCommand>();
+        FluentActions.Invoking(() => Answer(Prompt(nameof(ChooseModeCommand)) with { ModeOptions = [Off(0), Off(1)] }))
+            .Should().Throw<UnanswerablePromptException>();
+    }
+
+    [Fact]
+    public void Targets_WithNoCandidates_CancelsTheCast_IfOffered() =>
+        Answer(Prompt(nameof(ChooseTargetsCommand), nameof(CancelCastCommand)))
+            .Should().BeOfType<CancelCastCommand>();
+
+    [Fact]
     public void PayMana_AutoPays() =>
         Answer(Prompt(nameof(ChooseManaCommand), nameof(CancelCastCommand)))
             .Should().BeOfType<ChooseManaCommand>().Which.SourceInstanceIds.Should().BeEmpty();

@@ -51,6 +51,49 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     }
 
     [UiScenarioFact]
+    public void Targets_EscClearsAPick_ThenTakesTheCastBack()
+    {
+        // CR 601.2: while a spell is being cast the engine offers to cancel it at each step.
+        using var app = Launch(On(Boards.TargetCancel));
+        app.Prompt.Should().BeTargets();
+        app.Button("Cancel").Should().BeEnabled();
+        app.OpponentBoard.Card("Goblin Guide").Click();
+        app.Keyboard.Escape();
+        // The first Esc only clears the pick (the pointer still rests on the card, so read the button).
+        app.Prompt.Should().WithPrimary("Click a target");
+        app.State.Commands.Should().BeEmpty();
+        app.Layout.ShouldBeClean();
+        app.Keyboard.Escape();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CancelCast", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void CastTakenBack_ShowsWhy_OnTheSamePriorityPrompt()
+    {
+        // CR 732.1: a reversed cast comes back as the same priority prompt with a notice.
+        using var app = Launch(On(Boards.CastTakenBack));
+        app.Prompt.Should().BeKind("Priority").ShowRejection("Taken back: Cannot cast Lightning Bolt");
+        app.Hand.Card("Lightning Bolt").Should().Glow(Glow.Playable);
+        app.Layout.ShouldBeClean();
+        app.Primary.Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("PassPriority", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void SacrificeCost_PicksTheArtifact()
+    {
+        // Arcbound Ravager's "Sacrifice an artifact" asks which artifact (CR 602.2b, 118.3).
+        using var app = Launch(On(Boards.SacrificeCost));
+        app.Prompt.Should().BeKind("Choice");
+        var frogmite = app.Modal.Card("Frogmite").Node;
+        app.Modal.Card("Frogmite").Click();
+        app.Layout.ShouldBeClean();
+        app.Screen.ShouldMatchGolden("sacrifice-cost");
+        app.Modal.Button("Confirm").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("Choice", StringComparison.Ordinal) && c.Contains(frogmite.Id.ToString()!, StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
     public void Blockers_AssignOne()
     {
         using var app = Launch(On(Boards.DeclareBlockers));

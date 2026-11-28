@@ -21,6 +21,9 @@ public static class Boards
     public const string BottomCards = "37-modal-row-bottom";
     public const string ChooseX = "39-number-x";
     public const string DamageDivision = "40-number-damage-division";
+    public const string TargetCancel = "42c-choose-target-cancel";
+    public const string CastTakenBack = "42d-cast-taken-back";
+    public const string SacrificeCost = "46b-modal-row-sacrifice-cost";
 }
 
 /// <summary>What to launch: a seeded real game (<see cref="Deck"/>, <see cref="BotDeck"/>,

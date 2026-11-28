@@ -100,6 +100,50 @@ public class PromptClassifierTests
             .Should().BeOfType<PayManaPrompt>().Which.CanCancel.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(nameof(ChooseTargetsCommand))]
+    [InlineData(nameof(ChooseModeCommand))]
+    [InlineData(nameof(ChooseXCommand))]
+    [InlineData(nameof(ChoiceCommand))]
+    [InlineData(nameof(ChooseManaCommand))]
+    public void EveryCastingPrompt_KnowsWhetherCancelIsOffered(string kind)
+    {
+        // CR 601.2: the engine lists CancelCastCommand at each casting step while a cast is in
+        // progress (targets, modes, X, a cost choice, payment).
+        PromptDto With(params string[] kinds) => Prompt(kinds) with { ChoiceView = new ChoiceViewDto("PickOne", 1, 1), ChoiceOptions = [] };
+        PromptClassifier.Classify(With(kind, nameof(CancelCastCommand))).CanCancelCast.Should().BeTrue();
+        PromptClassifier.Classify(With(kind)).CanCancelCast.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Notice_IsCarriedOnAnyPrompt()
+    {
+        // CR 732.1: why the player's last cast was reversed, shown once on their next prompt.
+        var raw = Prompt(nameof(PassPriorityCommand)) with { Notice = "Lightning Bolt has no legal target." };
+        PromptClassifier.Classify(raw).Notice.Should().Be("Lightning Bolt has no legal target.");
+        PromptClassifier.Classify(Prompt(nameof(PassPriorityCommand))).Notice.Should().BeNull();
+    }
+
+    [Fact]
+    public void SacrificeCostChoice_IsACardChoiceOverTheArtifacts()
+    {
+        // Arcbound Ravager: "Sacrifice an artifact: ..." asks which artifact (CR 602.2b, 118.3).
+        var bauble = Card("Mishra's Bauble");
+        var frogmite = Card("Frogmite");
+        var raw = Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1),
+            Label = "Sacrifice an artifact",
+            Candidates = [bauble, frogmite],
+            ChoiceOptions = [new ChoiceOptionDto(bauble.InstanceId, "Card", bauble.Name), new ChoiceOptionDto(frogmite.InstanceId, "Card", frogmite.Name)],
+        };
+        var model = PromptClassifier.Classify(raw).Should().BeOfType<ChoicePrompt>().Subject;
+        model.Cards.Select(c => c.Name).Should().Equal("Mishra's Bauble", "Frogmite");
+        model.Min.Should().Be(1);
+        model.Max.Should().Be(1);
+        model.Text.Should().Contain("Sacrifice an artifact");
+    }
+
     [Fact]
     public void OrderTriggers_CarriesTheTriggers()
     {
