@@ -253,7 +253,7 @@ public class MatchViewModelTests
 
         _vm.Log.Where(l => !l.IsMinor).Select(l => l.Text).Should().Equal(
             "Goblin Guide deals 2 damage to you",
-            "Goblin Guide's triggered ability resolves",
+            "Goblin Guide's trigger resolves",
             "A source deals 1 damage to Monastery Swiftspear");
         _vm.Log.Should().HaveCount(6, "hidden lines are kept, only marked minor");
     }

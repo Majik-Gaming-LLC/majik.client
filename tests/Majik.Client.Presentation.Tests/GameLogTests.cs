@@ -184,6 +184,11 @@ public class GameLogTests
     }
 
     [Fact]
+    public void ACreatureGoingToTheGraveyardFromTheBattlefield_Dies() =>
+        Line("CardMovedEvent", new { cardId = _guide.InstanceId, cardName = "Goblin Guide", ownerId = Bot, from = "Battlefield", to = "Graveyard", types = new[] { "Creature" } })
+            .Should().Be("Goblin Guide dies");
+
+    [Fact]
     public void Damage_NamesItsSource_FromThePayload() =>
         Line("DamageDealtEvent", new { sourceInstanceId = Guid.NewGuid(), sourceName = "Lava Dart", amount = 1, targetInstanceId = _guide.InstanceId, targetIsPlayer = false })
             .Should().Be("Lava Dart deals 1 damage to Goblin Guide");

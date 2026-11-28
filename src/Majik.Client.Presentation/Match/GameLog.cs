@@ -359,6 +359,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         {
             "Battlefield" => Bool(p, "tapped") ? $"{card} enters the battlefield tapped" : $"{card} enters the battlefield",
             "Graveyard" when from == "Stack" => $"{card} goes to {Owner(p)} graveyard",
+            // CR 700.4: a creature put into a graveyard from the battlefield dies.
+            "Graveyard" when from == "Battlefield" && Items(p, "types").Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == "Creature") => $"{card} dies",
             "Graveyard" => $"{card} is put into {Owner(p)} graveyard from {Zone(from)}",
             "Exile" => $"{card} is exiled from {Zone(from)}",
             // A spell leaving the stack for the hand: its cast was cancelled or it was bounced.
@@ -384,7 +386,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         var description = Str(p, "description") ?? "An ability";
         const string trigger = " trigger";
         if (Str(p, "kind") == "TriggeredAbility" && description.EndsWith(trigger, StringComparison.Ordinal))
-            return $"{description[..^trigger.Length]}'s triggered ability resolves";
+            return $"{description[..^trigger.Length]}'s trigger resolves";
         return $"{description} resolves";
     }
 

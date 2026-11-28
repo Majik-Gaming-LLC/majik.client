@@ -101,7 +101,7 @@ public partial class Match : Control
         var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
         _stackCaption = Label("On the stack", V.Eyebrow);
         _stackInfo = Label("", V.Small, wrap: true);
-        var stackCol = VBox(10, _stackCaption, stackRegion, _stackInfo).MinSize(214, 0);
+        var stackCol = _stackCol = VBox(10, _stackCaption, stackRegion, _stackInfo).MinSize(214, 0);
         _log = new LogPanel().Expand(true, true);
         // Hovering a trigger's log line shows its stack entry (by AbilityId) like hovering it.
         _log.LinkHovered += ability =>
@@ -111,7 +111,9 @@ public partial class Match : Control
         };
         var upper = HBox(14, stackCol, _log).Expand(true, true);
         Cluster = new ActionCluster();
-        var right = VBox(14, upper, Cluster).MinSize(416, 0);
+        var right = _right = VBox(14, upper, Cluster).MinSize(416, 0);
+        GetViewport().SizeChanged += UpdateLogWidth;
+        CallDeferred(MethodName.UpdateLogWidth);
         right.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
 
         AddChild(Margin(HBox(18, left, _centre, right), 14, 16, 14, 14).Full());
@@ -373,12 +375,36 @@ public partial class Match : Control
             _controller.Primary();
             GetViewport().SetInputAsHandled();
         }
+        else if (key.Keycode == Key.L && !key.CtrlPressed && !key.AltPressed)
+        {
+            _logCollapsed = !_logCollapsed;
+            UpdateLogWidth();
+            GetViewport().SetInputAsHandled();
+        }
         else if (key.Keycode == Key.Escape)
         {
             if (ModalLayer.GetChildren().OfType<ZoneViewer>().LastOrDefault() is { } viewer) viewer.QueueFree();
             else _controller.Cancel();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    private VBoxContainer _stackCol = null!;
+    private VBoxContainer _right = null!;
+    private bool _logCollapsed;
+
+    /// <summary>The log column: wider in a window at least 1440 px wide (taken from the stack
+    /// column's slack and 26 px of the battlefield; the hand band stays over 600 px), as now in a
+    /// smaller one, and hidden with L (the battlefield takes the room).</summary>
+    private void UpdateLogWidth()
+    {
+        var wide = DisplayServer.WindowGetSize().X >= 1440;
+        _log.Visible = !_logCollapsed;
+        var stack = _logCollapsed || !wide ? 214 : 176;
+        var log = _logCollapsed ? 0 : wide ? 252 : 188;
+        _stackCol.CustomMinimumSize = new Vector2(stack, 0);
+        _log.CustomMinimumSize = new Vector2(log, 0);
+        _right.CustomMinimumSize = new Vector2(_logCollapsed ? 416 : stack + 14 + log, 0);
     }
 
     private Control? FirstFocusable()
