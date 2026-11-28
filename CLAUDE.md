@@ -24,8 +24,9 @@ task; engine changes are separate PRs on that repo.
 ## Layers
 
 ```
-Godot project (game/, later task)        renders view state, raises intents; main thread only
-Majik.Client.Presentation                 view state, prompt models, intents (no Godot)
+Godot project (game/)                     renders view state, raises intents; main thread only
+Majik.Client.Ui                           Godot-free UI logic: layouts, selections, auto-pass (tested)
+Majik.Client.Presentation                 view state, prompt models, intents, image cache (no Godot)
 Majik.Client.Session                      IGameSession; LocalGameSession wraps GameFacade
 Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 ```
@@ -58,6 +59,32 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   a refusal sets `LastRejection` and keeps `CurrentPrompt`.
 - `Match/Intents` builds every `GameCommand`; Godot scripts never construct commands.
 - `Cards/CardInfoService` reads printed card text from the embedded pool.
+- `Cards/ScryfallImageCache` (`ICardImageCache`) fetches card images. Scryfall's rules, which
+  it enforces: a generic `User-Agent` (`MajikClient/0.1`) and an `Accept` header on every
+  request; at most 10 requests a second (at least 100 ms apart); honour 429 / Retry-After;
+  cache forever and never re-download. Only the card name is sent. Tests use a fake
+  `HttpMessageHandler`; automated tests never touch the network.
+
+## Godot project (game/)
+
+- `autoload/SessionHost` owns the session and the `MatchViewModel` (created on the main
+  thread) and calls `Pump()` every frame. Screens: `scenes/` MainMenu, DeckSelect, Loading,
+  Match, GameOver.
+- Theme: every colour and size is in `theme/Tokens.cs`; `theme/NightglassTheme.cs` builds the
+  one `Theme` (type variations in `NightglassTheme.V`). No per-node colour overrides outside
+  the card scene, plates and arrows. Fonts load from `game/assets/fonts/` when present.
+- Colour meaning is fixed: gold = playable, cyan = selectable / target, ember = attacking or
+  on the stack, green = assigned blocker, dimmed = not actionable.
+- `match/BoardView` keeps one `CardNode` per instance id; positions come from region
+  controls plus `Majik.Client.Ui.Layout`. `match/prompts/` has one controller per prompt
+  family (`PromptController.For`), each turning clicks into an `Intents` call.
+- Client pass preference: `AutoPass` passes a priority window whose only actions are mana
+  abilities unless Full control or a phase stop (bot's turn) says otherwise. It decides no
+  legality.
+- Debug: `--autoplay` (smoke) and `--gallery` (scripted boards, `debug/Gallery.cs`) are
+  offline unless `--online`. See README for switches.
+- Never open the editor GUI. An export runs Godot in editor mode, which writes `*.cs.uid`
+  (ignored) and would upgrade the csproj if it lacked an explicit `TargetFramework`.
 
 ## Global constraints (from the plan)
 
@@ -69,9 +96,20 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Godot scripts hold no game logic; gestures become commands in `Presentation`.
 - Godot is fetched by `tools/get-godot.ps1` into `tools/godot/` (gitignored). No system
   installs; never open the Godot editor GUI.
-- Licence Apache-2.0. No card images, no network calls at runtime.
+- Licence Apache-2.0. The only runtime network use is the Scryfall image cache (can be turned
+  off: setting or `--offline`). Card images are never committed.
 - Cite Comprehensive Rules numbers where a rule decides behaviour.
 - Commit after every task with a conventional message.
+
+## Godot commands
+
+```powershell
+$g = "tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe"
+dotnet build Majik.Client.sln
+& $g --headless --path game -- --autoplay --seed=1     # smoke; exit 0 = pass
+& $g --path game -- --gallery --shots=docs/screenshots # every modal + stress board
+tools/export-windows.ps1                               # needs export templates (not downloaded)
+```
 
 ## Tests
 
