@@ -134,17 +134,41 @@ public partial class Gallery : Node
     {
         var host = SessionHost.Instance;
         var options = new LocalGameOptions("You", "Prowess", "Burn", 0);
-        void Finish(EndedMessage ended, string? safety, Func<MatchView, MatchView>? change = null)
+        var me = _session.ViewerId;
+        var bot = _session.BotId;
+        // The game's events for the recap (#20): a fresh view model over them, so the final blow and
+        // the counts come through the same code as a real game.
+        void Finish(EndedMessage ended, string? safety, Func<MatchView, MatchView>? change = null,
+            IEnumerable<EventDto>? events = null, bool concede = false)
         {
-            var view = host.ViewModel?.View ?? _lastView!;
+            // With --only, no board scene ran: the first scene's board stands in.
+            var view = host.ViewModel?.View ?? _lastView
+                ?? MatchViewBuilder.Build(DemoBoards.Scenes(me, bot).First().Item2, me, null);
             _lastView = view;
-            host.FinishMatch(new MatchResult(ended, change?.Invoke(view) ?? view, host.ViewModel?.Log.ToList() ?? [], options, safety));
+            var final = change?.Invoke(view) ?? view;
+            var replay = new DemoSession(me, bot);
+            var vm = new MatchViewModel(replay, Majik.Client.Presentation.Cards.CardInfoService.Shared);
+            if (safety != null) replay.Seed([Ev("LoopSafetyNetTrippedEvent", new { message = safety })]);
+            replay.Seed(events ?? []);
+            if (concede) _ = vm.Concede();
+            vm.Pump();
+            var log = (host.ViewModel?.Log ?? []).Concat(vm.Log).ToList();
+            host.FinishMatch(new MatchResult(ended, final, log, options, safety, vm.Recap(ended, final, options.MaxTurns)));
         }
         _ends.Add(("70-gameover-safety-net", Screens.GameOver,
             () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step"), null));
         _ends.Add(("71-gameover-victory", Screens.GameOver,
-            () => Finish(new EndedMessage(GameOutcome.Won, _session.ViewerId, null), null,
-                v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } }), null));
+            () => Finish(new EndedMessage(GameOutcome.Won, me, null), null,
+                v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } },
+                DemoGames.Victory(me, bot)), null));
+        _ends.Add(("72-gameover-defeat", Screens.GameOver,
+            () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
+                v => v with { TurnNumber = 6, Opponent = v.Opponent with { Life = 7 }, You = v.You with { Life = 0 } },
+                DemoGames.Defeat(me, bot)), null));
+        _ends.Add(("73-gameover-conceded", Screens.GameOver,
+            () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
+                v => v with { TurnNumber = 4, Opponent = v.Opponent with { Life = 14 }, You = v.You with { Life = 9 } },
+                DemoGames.Defeat(me, bot).Take(6), concede: true), null));
         _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), null));
         _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect), null));
         _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
@@ -158,6 +182,10 @@ public partial class Gallery : Node
     }
 
     private MatchView? _lastView;
+
+    private static EventDto Ev(string type, object payload) =>
+        new(Guid.NewGuid(), type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(payload,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), 2000);
     private (double Seconds, ulong Start, int Frames) _timing;
 
     private void NextEnd()
@@ -201,13 +229,15 @@ public partial class Gallery : Node
 }
 
 /// <summary>A scripted session: shows whatever state and prompt it is given; accepts every answer.</summary>
-public sealed class DemoSession : IGameSession
+public sealed class DemoSession(Guid viewer, Guid bot) : IGameSession
 {
     private readonly ConcurrentQueue<SessionMessage> _queue = new();
     private GameStateDto? _state;
 
-    public Guid ViewerId { get; } = Guid.NewGuid();
-    public Guid BotId { get; } = Guid.NewGuid();
+    public DemoSession() : this(Guid.NewGuid(), Guid.NewGuid()) { }
+
+    public Guid ViewerId { get; } = viewer;
+    public Guid BotId { get; } = bot;
 
     public void Show(GameStateDto state, PromptDto prompt)
     {
@@ -253,6 +283,66 @@ public sealed class DemoSession : IGameSession
     }
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+}
+
+/// <summary>Scripted event streams for the game-over scenes (#20): what a real game would have sent.</summary>
+public static class DemoGames
+{
+    private static EventDto E(string type, object payload) =>
+        new(Guid.NewGuid(), type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(payload,
+            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), 2000);
+
+    private static EventDto Hit(Guid target, int amount, string source, string type) =>
+        E(type + "DamageDealtEvent", new { sourceInstanceId = Guid.NewGuid(), targetInstanceId = target, targetIsPlayer = true, amount, damageType = type, sourceName = source });
+
+    private static EventDto Cast(Guid who, string card) =>
+        E("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = who, kind = "Spell", description = card, cardId = Guid.NewGuid(), cardName = card });
+
+    private static EventDto Draw(Guid who) => E("CardDrawnEvent", new { playerId = who, cardId = Guid.NewGuid(), cardName = "Mountain" });
+
+    /// <summary>Prowess beats Burn on turn 9: Monastery Swiftspear attacks for the last 4.</summary>
+    public static IEnumerable<EventDto> Victory(Guid me, Guid bot)
+    {
+        yield return E("TurnStartedEvent", new { playerId = me, turn = 1 });
+        for (var i = 0; i < 8; i++) yield return Draw(me);
+        foreach (var c in new[] { "Monastery Swiftspear", "Lightning Bolt", "Dragon's Rage Channeler", "Preordain", "Lava Dart",
+                     "Mutagenic Growth", "Lightning Bolt", "Slickshot Show-Off", "Expressive Iteration", "Lava Dart",
+                     "Mishra's Bauble", "Preordain", "Mutagenic Growth", "Faithless Looting" })
+            yield return Cast(me, c);
+        yield return Hit(me, 2, "Goblin Guide", "Combat");
+        yield return Hit(bot, 3, "Lightning Bolt", "Spell");
+        yield return Hit(bot, 2, "Monastery Swiftspear", "Combat");
+        yield return Hit(me, 3, "Lava Spike", "Spell");
+        yield return Hit(bot, 3, "Dragon's Rage Channeler", "Combat");
+        yield return Hit(bot, 1, "Lava Dart", "Spell");
+        yield return Hit(bot, 3, "Lightning Bolt", "Spell");
+        yield return Hit(me, 3, "Lightning Bolt", "Spell");
+        yield return Hit(bot, 4, "Slickshot Show-Off", "Combat");
+        yield return E("TurnStartedEvent", new { playerId = me, turn = 9 });
+        yield return Hit(bot, 4, "Monastery Swiftspear", "Combat");
+        yield return E("LifeChangedEvent", new { playerId = bot, previous = 4, current = 0 });
+    }
+
+    /// <summary>Burn beats Prowess on turn 6: Goblin Guide attacks for the last 2.</summary>
+    public static IEnumerable<EventDto> Defeat(Guid me, Guid bot)
+    {
+        yield return E("TurnStartedEvent", new { playerId = bot, turn = 1 });
+        for (var i = 0; i < 5; i++) yield return Draw(me);
+        foreach (var c in new[] { "Monastery Swiftspear", "Lightning Bolt", "Preordain", "Lava Dart", "Mishra's Bauble", "Dragon's Rage Channeler" })
+            yield return Cast(me, c);
+        yield return Hit(me, 2, "Goblin Guide", "Combat");
+        yield return Hit(bot, 3, "Lightning Bolt", "Spell");
+        yield return Hit(me, 3, "Lava Spike", "Spell");
+        yield return Hit(me, 4, "Boros Charm", "Spell");
+        yield return Hit(bot, 2, "Monastery Swiftspear", "Combat");
+        yield return Hit(me, 3, "Skewer the Critics", "Spell");
+        yield return Hit(me, 3, "Lightning Bolt", "Spell");
+        yield return Hit(bot, 1, "Lava Dart", "Spell");
+        yield return Hit(me, 3, "Eidolon of the Great Revel", "Ability");
+        yield return E("TurnStartedEvent", new { playerId = bot, turn = 6 });
+        yield return Hit(me, 2, "Goblin Guide", "Combat");
+        yield return E("LifeChangedEvent", new { playerId = me, previous = 2, current = 0 });
+    }
 }
 
 /// <summary>Hand-made boards and prompts for the gallery (real card names, so printed text shows).</summary>

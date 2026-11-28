@@ -3,14 +3,18 @@ using FileAccess = Godot.FileAccess;
 using Majik.Client.Game.Autoload;
 using Majik.Client.Game.Theme;
 using Majik.Client.Game.Ui;
+using Majik.Client.Presentation.Match;
 using Majik.Client.Session;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Scenes;
 
-/// <summary>Game over (End.dc.html, right half): result, a few facts from the final board,
-/// play again / change decks / review the log / menu. A fault says so plainly and can save the log.</summary>
+/// <summary>Game over (End.dc.html, right half; #20): the result, the final blow (the last damage
+/// event's source card and amount, or what ended the game instead: decking, poison, a concession,
+/// an effect), counts from the game's events (<see cref="GameRecap"/>), and play again / change
+/// decks / review the log / main menu. Victory is warm, defeat cool blue, a draw grey. A fault says
+/// so plainly and can save the log.</summary>
 public partial class GameOver : Control
 {
     private static SessionHost Host => SessionHost.Instance;
@@ -37,6 +41,7 @@ public partial class GameOver : Control
         AddChild(new TableBackground(centre, 0.5f, 0.42f).Full());
 
         var view = r.FinalView;
+        var recap = r.Recap;
         var title = outcome switch
         {
             GameOutcome.Won => "Victory",
@@ -46,6 +51,7 @@ public partial class GameOver : Control
         };
         var reason = outcome switch
         {
+            GameOutcome.Lost when recap?.Ending == EndingKind.Conceded => "You conceded the game.",
             GameOutcome.Won when view.Opponent.Life <= 0 => "The bot's life reached 0.",
             GameOutcome.Won => "The bot lost the game.",
             GameOutcome.Lost when view.You.Life <= 0 => "Your life reached 0.",
@@ -55,44 +61,115 @@ public partial class GameOver : Control
             GameOutcome.Draw => "The game was drawn.",
             _ => "The rules engine hit an error and the game could not continue. This is a defect, not your doing.",
         };
-        var titleLabel = Label(title, V.ResultTitle, HorizontalAlignment.Center);
+        var titleLabel = Label(title, outcome switch { GameOutcome.Won => V.ResultTitle, GameOutcome.Lost => V.ResultDefeat, _ => V.ResultDraw },
+            HorizontalAlignment.Center);
+        titleLabel.VerticalAlignment = VerticalAlignment.Center;
+        var halo = outcome switch { GameOutcome.Won => Tokens.VictoryHalo, GameOutcome.Lost => Tokens.DefeatHalo, _ => Tokens.DrawHalo };
+        var titleBox = new MarginContainer { MouseFilter = MouseFilterEnum.Ignore };
+        titleBox.AddChild(Halo(halo));
+        titleBox.AddChild(titleLabel);
+        titleBox.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        // An ending that is not damage: the recap's sentence is the line under the word.
+        if (recap is { Ending: EndingKind.Conceded or EndingKind.Poison or EndingKind.Decked or EndingKind.LifeLoss or EndingKind.Other })
+            reason = recap.Line;
+        var turns = recap?.Turns ?? view.TurnNumber;
         var column = VBox(10,
-            Label($"Turn {view.TurnNumber} · {r.Options.PlayerDeck} against {r.Options.BotDeck}", V.Eyebrow, HorizontalAlignment.Center),
-            titleLabel,
-            Label(reason, V.Small, HorizontalAlignment.Center, wrap: true).MinSize(560, 0));
+            Label($"Turn {turns} · {BuiltInDecks.Label(r.Options.PlayerDeck)} against {BuiltInDecks.Label(r.Options.BotDeck)}", V.Eyebrow, HorizontalAlignment.Center),
+            titleBox,
+            Label(reason, V.Line, HorizontalAlignment.Center, wrap: true).MinSize(560, 0));
 
         if (outcome == GameOutcome.Faulted)
         {
             var fault = new RichTextLabel { Text = r.Ended.FaultText ?? "(no details)", SelectionEnabled = true, FitContent = false }.MinSize(640, 160);
             column.AddChild(Panel(V.Info, fault));
         }
-        else
+        else if (recap != null)
         {
+            if (recap.Ending == EndingKind.Damage) column.AddChild(Margin(FinalBlow(recap, outcome), 0, 18, 0, 0));
+            var biggest = recap.BiggestHit is { } hit ? hit.SourceName is { } name ? $"biggest hit ({name})" : "biggest hit" : "biggest hit";
             var stats = HBox(12,
-                Stat(view.You.Life.ToString(), "your life at the end"),
-                Stat(view.Opponent.Life.ToString(), "the bot's life at the end"),
-                Stat(view.TurnNumber.ToString(), "turns played"));
+                Stat(recap.Turns.ToString(), "turns"),
+                Stat(recap.DamageDealt.ToString(), "damage to the bot"),
+                Stat(recap.DamageTaken.ToString(), "damage to you"),
+                Stat(recap.SpellsCast.ToString(), "spells you cast"),
+                Stat(recap.CardsDrawn.ToString(), "cards you drew"),
+                Stat(recap.BiggestHit?.Amount.ToString() ?? "–", biggest));
             stats.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-            column.AddChild(Margin(stats, 0, 16, 0, 0));
+            column.AddChild(Margin(stats, 0, 18, 0, 0));
         }
 
         var status = Label("", V.Muted, HorizontalAlignment.Center, wrap: true).MinSize(420, 0);
-        var buttons = VBox(12,
-            Button("Play again", V.Primary, PlayAgain, 64),
+        var play = Button("Play again", V.Primary, PlayAgain, 64).MinSize(260, 64);
+        var buttons = HBox(12, play,
             Button("Change decks", V.Secondary, () => Host.GoTo(Screens.DeckSelect), 52),
-            Button("Review the game log", V.Secondary, () => AddChild(new LogModal(r.Log)), 52),
-            Button(outcome == GameOutcome.Faulted || safetyNet ? "Save the log to a file" : "Save the log", V.Secondary, () => status.Text = SaveLog(r), 52),
-            Button("Back to menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52)).MinSize(340, 0);
+            Button("Review the game log", V.Secondary, () => AddChild(new LogModal(r.Log)), 52));
+        if (outcome == GameOutcome.Faulted || safetyNet)
+            buttons.AddChild(Button("Save the log to a file", V.Secondary, () => status.Text = SaveLog(r), 52));
+        buttons.AddChild(Button("Main menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52));
+        foreach (var b in buttons.GetChildren().OfType<Button>().Skip(1)) { b.SizeFlagsVertical = SizeFlags.ShrinkCenter; b.CustomMinimumSize = new Vector2(170, 52); }
         buttons.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         column.AddChild(Spacer());
         column.AddChild(buttons);
         column.AddChild(status);
-        AddChild(Margin(column, 80, 70, 80, 50).Full());
-        buttons.GetChild<Button>(0).CallDeferred(Control.MethodName.GrabFocus);
+        AddChild(Margin(column, 64, 56, 64, 40).Full());
+        play.CallDeferred(Control.MethodName.GrabFocus);
     }
 
-    private static Control Stat(string value, string caption) =>
-        Panel(V.Info, VBox(2, Label(value, V.ModalTitle), Label(caption, V.Muted))).MinSize(170, 0);
+    /// <summary>The final blow (mockup: the card large, ringed in the result's colour, "Final blow"
+    /// and one line); for an ending that is not damage, only the line ("How it ended").</summary>
+    private static Control FinalBlow(GameRecap recap, GameOutcome outcome)
+    {
+        var card = recap.FinalBlow?.SourceName is { } name ? name : null;
+        var text = VBox(6,
+            Label(card != null ? "Final blow" : "How it ended", V.Eyebrow),
+            Label(recap.Line, V.Line, wrap: true).MinSize(Tokens.FinalBlowLineWidth, 0));
+        text.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        var row = HBox(18);
+        row.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        if (card != null)
+        {
+            var size = Tokens.CardModal;
+            var holder = new Control { CustomMinimumSize = size, MouseFilter = MouseFilterEnum.Ignore };
+            var (ring, halo) = outcome == GameOutcome.Won ? (Tokens.Gold, Tokens.VictoryHalo) : (Tokens.DefeatInk, Tokens.DefeatHalo);
+            var glow = new Panel { MouseFilter = MouseFilterEnum.Ignore, Size = size };
+            glow.AddThemeStyleboxOverride("panel", NightglassTheme.Glow(ring, halo, size.X, glowSize: 40));
+            holder.AddChild(glow);
+            var node = new Table.CardNode { Zone = Majik.Client.Ui.Board.BoardZone.Modal, KeyboardFocusable = false, MouseFilter = MouseFilterEnum.Ignore };
+            node.SetFace(Majik.Client.Ui.Board.CardFace.FromName(card, Majik.Client.Presentation.Cards.CardInfoService.Shared));
+            node.MoveTo(new Majik.Client.Ui.Layout.Placement(new Majik.Client.Ui.Layout.Box(0, 0, size.X, size.Y), 0, 0), false);
+            holder.AddChild(node);
+            row.AddChild(holder);
+        }
+        row.AddChild(text);
+        return row;
+    }
+
+    /// <summary>A soft radial glow in <paramref name="colour"/>, fading to nothing at its edge.</summary>
+    private static TextureRect Halo(Color colour)
+    {
+        var g = new Gradient();
+        g.SetColor(0, colour);
+        g.SetColor(1, colour with { A = 0 });
+        g.AddPoint(0.45f, colour with { A = colour.A * 0.45f });
+        return new TextureRect
+        {
+            MouseFilter = MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            CustomMinimumSize = Tokens.ResultHalo,
+            Texture = new GradientTexture2D
+            {
+                Gradient = g, Fill = GradientTexture2D.FillEnum.Radial,
+                FillFrom = new Vector2(0.5f, 0.5f), FillTo = new Vector2(0.5f, 0f), Width = 128, Height = 64,
+            },
+        };
+    }
+
+    private static Control Stat(string value, string caption)
+    {
+        var c = Label(caption, V.Muted, wrap: true);
+        return Panel(V.Info, VBox(2, Label(value, V.ModalTitle), c)).MinSize(Tokens.StatMinWidth, 0);
+    }
 
     /// <summary>Same decks, a new seed.</summary>
     public void PlayAgain()

@@ -1,0 +1,154 @@
+using Majik.Client.Session;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Match;
+
+/// <summary>One damage event to a player (CR 120): its source as the payload names it.</summary>
+/// <param name="SourceName">The source card's name, or null when the payload gives none (never guessed).</param>
+/// <param name="IsCombat">Combat damage (CR 510): "attacked for N".</param>
+public sealed record Hit(string? SourceName, int Amount, bool IsCombat, Guid TargetPlayerId);
+
+/// <summary>How a game ended, as far as the events and the final board say (CR 104.3).</summary>
+public enum EndingKind
+{
+    /// <summary>A player's life reached 0 and the last change was damage (CR 704.5a).</summary>
+    Damage,
+    /// <summary>Life reached 0 by life loss that was not damage (paying life, "loses N life").</summary>
+    LifeLoss,
+    /// <summary>Ten or more poison counters (CR 704.5c).</summary>
+    Poison,
+    /// <summary>Drew from an empty library (CR 704.5b).</summary>
+    Decked,
+    /// <summary>The viewer conceded (CR 104.3a).</summary>
+    Conceded,
+    /// <summary>A player lost and nothing above explains it (an effect such as "you lose the game").</summary>
+    Other,
+    /// <summary>A draw: the turn limit, both players at once, or the loop safety net.</summary>
+    Draw,
+    /// <summary>The engine faulted.</summary>
+    Fault,
+}
+
+/// <summary>What the game-over screen says: the ending, its final blow (only from a damage event's
+/// payload), and counts over the viewer's events.</summary>
+/// <param name="FinalBlow">The last damage to the loser, when the ending is <see cref="EndingKind.Damage"/>.</param>
+/// <param name="Line">One sentence on the ending ("Monastery Swiftspear attacked for 4.").</param>
+/// <param name="DamageDealt">Damage to the opponent (every source), from damage events.</param>
+/// <param name="DamageTaken">Damage to the viewer.</param>
+/// <param name="BiggestHit">The largest single damage event to the opponent.</param>
+public sealed record GameRecap(EndingKind Ending, Hit? FinalBlow, string Line, int Turns, int DamageDealt, int DamageTaken,
+    int SpellsCast, int CardsDrawn, Hit? BiggestHit);
+
+/// <summary>
+/// Collects what the game-over screen needs from the viewer's event stream (display only; no
+/// rules decisions): damage to each player, spells cast and cards drawn by the viewer, poison
+/// counters on players, the last life change of each player. Fed by <see cref="MatchViewModel"/>.
+/// </summary>
+internal sealed class GameRecorder(Guid viewerId)
+{
+    private readonly Dictionary<Guid, Hit> _lastHit = new();
+    private readonly Dictionary<Guid, bool> _lastLifeChangeWasDamage = new();
+    private readonly Dictionary<Guid, int> _poison = new();
+    private int _turns;
+    private int _dealt, _taken, _spells, _drawn;
+    private Hit? _biggest;
+    private Guid? _pendingDamageTo;
+
+    public void Add(EventDto e)
+    {
+        var p = e.Payload;
+        if (e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal))
+        {
+            if (!GameLog.Bool(p, "targetIsPlayer") || GameLog.Id(p, "targetInstanceId") is not Guid target) return;
+            var amount = GameLog.Int(p, "amount") ?? 0;
+            if (amount <= 0) return;
+            var hit = new Hit(GameLog.Str(p, "sourceName") is { Length: > 0 } s ? s : null, amount,
+                GameLog.Str(p, "damageType") == "Combat", target);
+            _lastHit[target] = hit;
+            _lastLifeChangeWasDamage[target] = true;
+            // The life change this damage causes comes next (CR 120.3a).
+            _pendingDamageTo = target;
+            if (target == viewerId) _taken += amount;
+            else
+            {
+                _dealt += amount;
+                if (_biggest == null || amount > _biggest.Amount) _biggest = hit;
+            }
+            return;
+        }
+        switch (e.Type)
+        {
+            case "LifeChangedEvent" when GameLog.Id(p, "playerId") is Guid player:
+                if ((GameLog.Int(p, "current") ?? 0) < (GameLog.Int(p, "previous") ?? 0))
+                    _lastLifeChangeWasDamage[player] = _pendingDamageTo == player;
+                _pendingDamageTo = null;
+                break;
+            case "LifePaidEvent" when GameLog.Id(p, "playerId") is Guid payer:
+                _lastLifeChangeWasDamage[payer] = false;
+                _pendingDamageTo = null;
+                break;
+            case "SpellCastEvent" when GameLog.Id(p, "controllerId") == viewerId:
+                _spells++;
+                break;
+            // Draws in the game, not the opening hand (CR 103.4: before the first turn).
+            case "CardDrawnEvent" when GameLog.Id(p, "playerId") == viewerId && _turns >= 1:
+                _drawn++;
+                break;
+            case "TurnStartedEvent" when GameLog.Int(p, "turn") is int turn:
+                _turns = Math.Max(_turns, turn);
+                break;
+            case "CounterAddedEvent" when GameLog.Id(p, "targetInstanceId") is Guid on
+                                          && string.Equals(GameLog.Str(p, "counterType"), "Poison", StringComparison.OrdinalIgnoreCase):
+                _poison[on] = _poison.GetValueOrDefault(on) + (GameLog.Int(p, "amount") ?? 1);
+                break;
+        }
+    }
+
+    /// <summary>The recap for a game that ended with <paramref name="outcome"/>.</summary>
+    /// <param name="final">The last view of the board.</param>
+    /// <param name="youConceded">The viewer conceded (the client sent it).</param>
+    /// <param name="safetyNet">The loop safety net ended the game (a draw that is an engine fault).</param>
+    /// <param name="maxTurns">The game's turn limit.</param>
+    public GameRecap Recap(MatchView final, GameOutcome outcome, bool youConceded, bool safetyNet, int maxTurns)
+    {
+        ArgumentNullException.ThrowIfNull(final);
+        var turns = Math.Max(_turns, final.TurnNumber);
+        GameRecap Make(EndingKind kind, string line, Hit? blow = null) =>
+            new(kind, blow, line, turns, _dealt, _taken, _spells, _drawn, _biggest);
+
+        switch (outcome)
+        {
+            case GameOutcome.Faulted:
+                return Make(EndingKind.Fault, "The rules engine hit an error and the game could not continue.");
+            case GameOutcome.Draw:
+                return Make(EndingKind.Draw,
+                    safetyNet ? "The game was stopped because it stopped making progress (an engine fault)."
+                    : final.TurnNumber >= maxTurns ? $"The game reached the {maxTurns}-turn limit."
+                    : "Both players lost at the same time.");
+        }
+
+        var youLost = outcome == GameOutcome.Lost;
+        if (youLost && youConceded) return Make(EndingKind.Conceded, "You conceded.");
+        var loser = youLost ? final.You : final.Opponent;
+        var who = youLost ? "You" : "The bot";
+        var whose = youLost ? "your" : "its";
+        if (loser.Life <= 0)
+        {
+            if (_lastHit.TryGetValue(loser.Id, out var hit) && _lastLifeChangeWasDamage.GetValueOrDefault(loser.Id, true))
+                return Make(EndingKind.Damage, BlowLine(hit), hit.SourceName != null ? hit : null);
+            return Make(EndingKind.LifeLoss, $"{who} lost the last of {whose} life (life loss, not damage).");
+        }
+        if (_poison.GetValueOrDefault(loser.Id) >= 10)
+            return Make(EndingKind.Poison, $"{who} got {whose} tenth poison counter.");
+        if (loser.LibraryCount == 0)
+            return Make(EndingKind.Decked, $"{who} had to draw from an empty library.");
+        return Make(EndingKind.Other, youLost ? "You lost the game to an effect." : "The bot lost the game to an effect.");
+    }
+
+    private static string BlowLine(Hit hit) => hit switch
+    {
+        { SourceName: null } => $"The last {hit.Amount} damage came from an unknown source.",
+        { IsCombat: true } => $"{hit.SourceName} attacked for {hit.Amount}.",
+        _ => $"{hit.SourceName} dealt {hit.Amount} damage.",
+    };
+}

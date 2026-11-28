@@ -19,8 +19,9 @@ public static class Screens
 
 /// <summary>How a game ended, kept for the game-over screen after the session is gone.</summary>
 /// <param name="SafetyNet">The engine's loop safety net ended the game (its message): a draw, but an engine fault.</param>
+/// <param name="Recap">The final blow and the game's counts, from the events (#20).</param>
 public sealed record MatchResult(EndedMessage Ended, MatchView FinalView, IReadOnlyList<LogEntry> Log, LocalGameOptions Options,
-    string? SafetyNet = null);
+    string? SafetyNet = null, GameRecap? Recap = null);
 
 /// <summary>
 /// Autoload. Owns the one live game: starts it off the main thread behind the loading screen,

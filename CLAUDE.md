@@ -227,6 +227,17 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`GameHost.StartingSlot`; null = the seed's flip, CR 103.1). Tab ring: search, chips, visible
   tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
+- Game over (#20, `scenes/GameOver`): the result word (warm / cool blue / grey, a soft halo
+  behind it), the final blow (the source card of the last damage event to the loser, ringed in the
+  result's colour, "Monastery Swiftspear attacked for 4." / "Lightning Bolt dealt 3 damage."),
+  six counts (turns, damage to the bot, damage to you, spells you cast, cards you drew after the
+  opening hand, biggest hit), Play again (same decks) / Change decks / Review the game log / Main
+  menu (Save the log only for a fault or the safety net). Everything comes from
+  `Presentation.Match.GameRecap` (`MatchViewModel.Recap`, fed every event; `MatchResult.Recap`): a
+  card only from a damage payload's `sourceName`; life loss after the last damage, poison (ten
+  counters from `CounterAddedEvent`), an empty library, a concession (`MatchViewModel.YouConceded`)
+  or an unexplained loss say so in the line under the word, never a guessed card. Gallery 70-73
+  (`DemoGames` event streams).
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.

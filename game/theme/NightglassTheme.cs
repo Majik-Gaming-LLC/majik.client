@@ -21,6 +21,9 @@ public static class NightglassTheme
         public const string Hero = "HeroLabel";
         public const string Title = "TitleLabel";
         public const string ResultTitle = "ResultLabel";
+        public const string ResultDefeat = "ResultDefeatLabel";
+        public const string ResultDraw = "ResultDrawLabel";
+        public const string Line = "LineLabel";
         public const string Heading = "HeadingLabel";
         public const string ModalTitle = "ModalTitleLabel";
         public const string Sub = "SubLabel";
@@ -84,7 +87,10 @@ public static class NightglassTheme
         Label(t, V.Eyebrow, Brass, 14, caps);
         Label(t, V.Hero, Text, FontHero, serif);
         Label(t, V.Title, Text, FontTitle, serif);
-        Label(t, V.ResultTitle, Brass, FontResult, caps);
+        // The glow behind the word is a soft halo the screen paints (a label shadow cannot blur).
+        foreach (var (name, ink) in new[] { (V.ResultTitle, VictoryInk), (V.ResultDefeat, DefeatInk), (V.ResultDraw, DrawInk) })
+            Label(t, name, ink, FontResult, caps);
+        Label(t, V.Line, Text, 15, null);
         Label(t, V.Heading, Text, FontHeading, serif);
         t.SetColor("font_shadow_color", V.Heading, new Color(0, 0, 0, 0.7f));
         t.SetConstant("shadow_offset_y", V.Heading, 2);

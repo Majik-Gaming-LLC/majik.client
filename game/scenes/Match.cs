@@ -609,7 +609,8 @@ public partial class Match : Control
         {
             _endedFor = double.MinValue;
             var host = SessionHost.Instance;
-            host.FinishMatch(new MatchResult(Vm.Ended!, Vm.View, Vm.Log.ToList(), host.Options!, Vm.SafetyNetMessage));
+            host.FinishMatch(new MatchResult(Vm.Ended!, Vm.View, Vm.Log.ToList(), host.Options!, Vm.SafetyNetMessage,
+                Vm.Recap(Vm.Ended!, Vm.View, host.Options!.MaxTurns)));
         }
     }
 

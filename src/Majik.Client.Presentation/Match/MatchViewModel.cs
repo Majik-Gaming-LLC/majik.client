@@ -28,6 +28,7 @@ public sealed class MatchViewModel
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly ConcurrentQueue<Action> _deferred = new();
     private readonly GameLog _log;
+    private readonly GameRecorder _recorder;
     private readonly Dictionary<Guid, string> _names = new();
     private GameStateDto? _state;
     private long _lastSeq;
@@ -38,6 +39,7 @@ public sealed class MatchViewModel
         Cards = cards ?? throw new ArgumentNullException(nameof(cards));
         View = MatchView.Empty(session.ViewerId);
         _log = new GameLog(session.ViewerId, NameOf);
+        _recorder = new GameRecorder(session.ViewerId);
     }
 
     /// <summary>The seat this screen shows.</summary>
@@ -128,6 +130,7 @@ public sealed class MatchViewModel
             {
                 GameLog.Learn(e, _names);
                 _log.Add(e);
+                _recorder.Add(e);
                 if (e.Type == "LoopSafetyNetTrippedEvent")
                     SafetyNetMessage = GameLog.Str(e.Payload, "message") is { Length: > 0 } m ? m : "The game stopped making progress.";
                 Activity = EngineActivity.After(e, Activity, NameOf);
@@ -176,9 +179,27 @@ public sealed class MatchViewModel
         });
     }
 
+    /// <summary>The viewer conceded (this view model sent it).</summary>
+    public bool YouConceded { get; private set; }
+
+    /// <summary>The game-over recap from the events seen so far and the board (see
+    /// <see cref="GameRecap"/>); null until <see cref="Ended"/>.</summary>
+    /// <param name="maxTurns">The game's turn limit (tells a turn-limit draw apart).</param>
+    public GameRecap? Recap(int maxTurns) => Ended is { } ended ? Recap(ended, View, maxTurns) : null;
+
+    /// <summary>The recap for <paramref name="ended"/> over the events seen so far, read against
+    /// <paramref name="final"/> (the board the game-over screen reports).</summary>
+    public GameRecap Recap(EndedMessage ended, MatchView final, int maxTurns)
+    {
+        ArgumentNullException.ThrowIfNull(ended);
+        return _recorder.Recap(final, ended.Outcome, YouConceded, SafetyNetMessage != null, maxTurns);
+    }
+
     /// <summary>Concede (CR 104.3a). The end arrives as <see cref="Ended"/> through <see cref="Pump"/>. Never throws.</summary>
     public async Task Concede()
     {
+        if (Environment.CurrentManagedThreadId == _ownerThread) YouConceded = true;
+        else ApplyOnOwner(() => YouConceded = true);
         try
         {
             await _session.ConcedeAsync().ConfigureAwait(false);

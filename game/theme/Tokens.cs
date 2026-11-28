@@ -17,6 +17,17 @@ public static class Tokens
     public static readonly Color VictoryCentre = Rgb(0x7a5a1c); // mockup End: a warm amber glow behind the result
     public static readonly Color DefeatCentre = Rgb(0x1d3a5a);
     public static readonly Color DrawCentre = Rgb(0x3a3f46);
+    /// <summary>The result word and the final-blow card's ring (#20): warm for a win, cool blue for a
+    /// loss, grey for a draw (mockup End: "a loss uses the same layout in cool blue").</summary>
+    public static readonly Color VictoryInk = Rgb(0xffe2aa);
+    public static readonly Color DefeatInk = Rgb(0xa9d4ff);
+    public static readonly Color DrawInk = Rgb(0xcfd8e3);
+    public static readonly Color VictoryHalo = new(1f, 0.745f, 0.353f, 0.55f);
+    public static readonly Color DefeatHalo = new(0.45f, 0.68f, 1f, 0.5f);
+    public static readonly Color DrawHalo = new(0.8f, 0.85f, 0.9f, 0.25f);
+    public static readonly Vector2 ResultHalo = new(640, 170); // the soft glow behind the result word (mockup text-shadow 0 0 40px)
+    public const int StatMinWidth = 150;       // one stat on the game-over screen
+    public const int FinalBlowLineWidth = 300; // the final-blow sentence beside the card
 
     // ── Text ─────────────────────────────────────────────────────────────
     public static readonly Color Text = Rgb(0xeef3f8);
