@@ -58,6 +58,10 @@ public partial class CardNode : Control
     private readonly Label _pt, _counters, _tag, _count;
     private Tween? _move;
     private Tween? _pulse;
+    private Tween? _castPulse;
+    private bool _casting;
+    private readonly PanelContainer _stripTab;
+    private readonly Label _stripText;
     private CardGlow _glowKind = (CardGlow)(-1);
     private float _scale = 1;
     private bool _dim;
@@ -126,6 +130,16 @@ public partial class CardNode : Control
             Hovered?.Invoke(this, false);
         };
         FocusMode = FocusModeEnum.None;
+
+        // Strip tab: on a covered hand card, the cost then the name, inside the part in view.
+        _stripText = Label("", V.Small);
+        _stripText.ClipText = true;
+        _stripText.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _stripTab = Panel(V.BadgePanel, _stripText);
+        _stripTab.MouseFilter = MouseFilterEnum.Ignore;
+        _stripTab.ClipContents = true;
+        _stripTab.Visible = false;
+        AddChild(_stripTab);
 
         (_ptBadge, _pt) = Badge(V.BadgePanel, V.Badge);
         (_counterBadge, _counters) = Badge(V.BadgePanel, V.Small);
@@ -203,6 +217,97 @@ public partial class CardNode : Control
         var fit = size;
         while (fit > 12 && Widest(fit) > Canonical.X - 20) fit--;
         if (fit != size) _bigName.AddThemeFontSizeOverride("font_size", fit);
+    }
+
+    /// <summary>Show the strip tab when only <paramref name="visibleWidth"/> canonical pixels of
+    /// the card's left edge are in view (null = the whole card is in view): the cost, then the
+    /// name, so a covered hand card still says what it is.</summary>
+    public void SetStrip(float? visibleWidth)
+    {
+        var show = visibleWidth is float v && v < Canonical.X - 12 && !Face.IsHidden && Face.Name.Length > 0;
+        _stripTab.Visible = show;
+        if (!show) return;
+        _stripText.Text = Face.ManaCost.Length > 0 ? $"{Face.ManaCost} {Face.Name}" : Face.Name;
+        PlaceStrip(new Vector2(3, 3), Mathf.Max(24f, visibleWidth!.Value - 8), 1f);
+    }
+
+    /// <summary>A stack object covered by the one above it shows only its bottom edge: label it
+    /// there with <paramref name="text"/> (null hides the tab).</summary>
+    public void SetBottomStrip(string? text)
+    {
+        _stripTab.Visible = text != null;
+        if (text == null) return;
+        _stripText.Text = text;
+        var k = Mathf.Clamp(1f / _scale, 1f, 1.4f);
+        var width = (Canonical.X - 10) / k;
+        PlaceStrip(new Vector2(5, 0), width, k);
+        _stripTab.Position = new Vector2(5, Canonical.Y - _stripTab.Size.Y * k - 5);
+    }
+
+    private void PlaceStrip(Vector2 at, float width, float scale)
+    {
+        _stripTab.Scale = new Vector2(scale, scale);
+        _stripTab.Position = at;
+        _stripTab.Size = new Vector2(width, 0);
+        _stripText.CustomMinimumSize = new Vector2(width - 12, 0);
+        _stripTab.Size = new Vector2(width, _stripTab.GetCombinedMinimumSize().Y);
+    }
+
+    /// <summary>A spell still being cast (CR 601.2): its glow breathes and the face is held back
+    /// a little, so it never reads as a resolved-ready stack object.</summary>
+    public void SetCasting(bool casting)
+    {
+        if (casting == _casting) return;
+        _casting = casting;
+        _castPulse?.Kill();
+        _castPulse = null;
+        _art.SelfModulate = casting ? new Color(1, 1, 1, 0.82f) : Colors.White;
+        _frame.SelfModulate = _art.SelfModulate;
+        if (casting && !ReduceMotion)
+        {
+            _castPulse = CreateTween().SetLoops();
+            _castPulse.TweenProperty(_glow, "modulate:a", 0.35f, 0.45).SetTrans(Tween.TransitionType.Sine);
+            _castPulse.TweenProperty(_glow, "modulate:a", 1f, 0.45).SetTrans(Tween.TransitionType.Sine);
+        }
+        else _glow.Modulate = Colors.White;
+    }
+
+    /// <summary>One short pulse (a triggered ability's source). Never queues: a pulse already
+    /// running is simply restarted. Skipped under reduce motion.</summary>
+    public void PulseOnce()
+    {
+        if (ReduceMotion || Leaving || !IsInsideTree()) return;
+        _flash?.Kill();
+        _flash = CreateTween();
+        _flash.TweenProperty(this, "modulate", new Color(1.35f, 1.25f, 1.1f), 0.09);
+        _flash.TweenProperty(this, "modulate", Colors.White, 0.13);
+    }
+
+    private Tween? _flash;
+
+    /// <summary>Set before it leaves: a countered spell flashes and fades instead of travelling.</summary>
+    public bool Countered { get; set; }
+
+    /// <summary>Centre of where the card is going (its last placement), not where a running
+    /// tween has it now; null before it was ever placed.</summary>
+    public Vector2? RestCentre => _target is { } t ? new Vector2(t.Rect.CentreX, t.Rect.CentreY) : null;
+
+    /// <summary>Last shown as a spell being cast (a cancelled cast may return it to the hand).</summary>
+    public bool WasBeingCast { get; set; }
+
+    // Keep text legible on scaled-down cards: a card shown smaller than its canonical size
+    // drops the rules text (the hover preview shows it) and grows the remaining labels so they
+    // stay near their canonical on-screen size.
+    private void ApplyTextScale()
+    {
+        var k = Mathf.Clamp(1f / _scale, 1f, 1.45f);
+        _text.Visible = _scale >= 0.95f;
+        foreach (var (label, size) in new[] { (_name, 13), (_cost, 12), (_type, 11), (_framePt, 13) })
+        {
+            var want = Mathf.RoundToInt(size * k);
+            if (want == size) label.RemoveThemeFontSizeOverride("font_size");
+            else label.AddThemeFontSizeOverride("font_size", want);
+        }
     }
 
     private void FitRulesText()
@@ -402,6 +507,7 @@ public partial class CardNode : Control
     {
         if (Mathf.IsEqualApprox(s, _scale)) return;
         _scale = s;
+        ApplyTextScale();
         _full.Visible = !Face.IsHidden && s * Canonical.X >= 95;
         _compact.Visible = !_full.Visible;
         var glow = _glowKind;
@@ -431,6 +537,16 @@ public partial class CardNode : Control
         }
         _move?.Kill();
         _target = null;
+        _castPulse?.Kill();
+        if (Countered)
+        {
+            // A bright flash, then a fade where it stands (under 250 ms).
+            var f = CreateTween();
+            f.TweenProperty(this, "modulate", new Color(1.8f, 1.6f, 1.4f, 1f), 0.07);
+            f.TweenProperty(this, "modulate", new Color(1, 1, 1, 0), 0.17);
+            f.TweenCallback(Callable.From(QueueFree));
+            return;
+        }
         var t = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.In);
         if (to is { } target)
         {

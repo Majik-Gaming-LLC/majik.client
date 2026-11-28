@@ -57,6 +57,21 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `Match/MatchViewModel` is owned by the thread that constructs it. Call `Pump()` every frame;
   it drains the session, re-snapshots once and raises `Changed` once. `Submit` never throws:
   a refusal sets `LastRejection` and keeps `CurrentPrompt`.
+- `MatchView.PriorityPlayerId` means exactly "the engine is waiting for this player's
+  priority decision now": the viewer while a priority prompt is pending for them, else
+  `GameStateDto.PriorityPlayerId` (null during state-based actions, triggers going on the
+  stack, resolution, or any non-priority prompt). A prompt for the viewer is authoritative:
+  never hide or disable it because of this field, and never infer the holder from the turn.
+- `Match/EngineActivity`: the waiting line ("Bot is deciding...", "Bot is casting X",
+  "Resolving X", else "Working...") from the holder, the stack and the latest events
+  (`MatchViewModel.Activity`).
+- `StackItemView.IsBeingCast`: a spell still being cast (CR 601.2a) is the top stack entry from
+  the moment it leaves the hand, with the id it keeps once cast and its targets filling in; it
+  disappears if the cast is cancelled. Abilities being activated are not shown.
+- `Match/GameLog` formats every log line from event payloads (one per view model, tested in
+  `GameLogTests`): "You" with second-person verbs, the opponent by name; a tap folded into its
+  mana ability / attack / activation and targets folded into the cast line become minor;
+  masked or unknown names read "a card" / "a permanent", never an id.
 - `Match/Intents` builds every `GameCommand`; Godot scripts never construct commands.
 - `Cards/CardInfoService` reads printed card text from the embedded pool.
 - `Cards/ScryfallImageCache` (`ICardImageCache`) fetches card images. Scryfall's rules, which
@@ -81,6 +96,19 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Client pass preference: `AutoPass` passes a priority window whose only actions are mana
   abilities unless Full control or a phase stop (bot's turn) says otherwise. It decides no
   legality.
+- Stack nodes are keyed by stack id (each trigger firing has its own). A spell being cast is
+  one continuous node: `BoardView.Continue` re-keys the hand card's node to the new stack entry
+  (and back on a cancelled cast), paired by name for the animation only.
+- `Majik.Client.Ui.Layout`: `StackLayout` keeps tilted cards inside the column (the caption
+  above stays clear); `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
+  in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.
+- Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
+  (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
+  (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.
+- Keyboard: Space = primary action, Esc = cancel / close; Tab or an arrow with nothing focused
+  focuses the first actionable card, then Tab / Shift+Tab / arrows move focus (pale ring, the
+  card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
+  clickable modal tiles.
 - Debug: `--autoplay` (smoke) and `--gallery` (scripted boards, `debug/Gallery.cs`) are
   offline unless `--online`. See README for switches.
 - Never open the editor GUI. An export runs Godot in editor mode, which writes `*.cs.uid`

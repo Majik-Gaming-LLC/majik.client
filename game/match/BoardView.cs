@@ -75,7 +75,20 @@ public partial class BoardView : Control
     {
         GetViewport().SizeChanged += () => Request(Pass.Snap);
         Resized += () => Request(Pass.Snap);
+        // A region the containers move or resize after the first layout (the stack column once
+        // its caption appears, the hand band) re-places its cards.
+        foreach (var region in new[] { OppLands, OppFront, YourFront, YourLands, HandBand, StackColumn })
+            region.ItemRectChanged += () => Request(Pass.Glide);
     }
+
+    /// <summary>A spell left the stack because it was countered: flash and fade it there.</summary>
+    public void MarkCountered(Guid stackId)
+    {
+        if (_nodes.TryGetValue(stackId, out var n)) n.Countered = true;
+    }
+
+    /// <summary>A short pulse on a card (a triggered ability's source).</summary>
+    public void Pulse(Guid key) => NodeOf(key)?.PulseOnce();
 
     /// <summary>Show <paramref name="view"/>; positions settle next frame, after containers sort.</summary>
     public void Render(MatchView view, PromptModel? prompt, IBoardOverlay overlay)
@@ -110,7 +123,7 @@ public partial class BoardView : Control
     public CardNode? NodeOf(Guid key) => _nodes.TryGetValue(key, out var n) && !n.Leaving ? n : null;
 
     /// <summary>Centre of a card's resting place in this control's coordinates.</summary>
-    public Vector2? CentreOf(Guid key) => NodeOf(key) is { } n ? n.Position + n.PivotOffset : null;
+    public Vector2? CentreOf(Guid key) => NodeOf(key) is { } n ? n.RestCentre ?? n.Position + n.PivotOffset : null;
 
     private Box BoxOf(Control region)
     {
@@ -157,11 +170,17 @@ public partial class BoardView : Control
         var fan = HandFanLayout.Arrange(hand.Count, BoxOf(HandBand), Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover);
         for (var i = 0; i < hand.Count; i++)
             wants.Add(new Want(hand[i].InstanceId, hand[i], null, BoardZone.Hand, fan[i], 6000 + fan[i].Z, true, 0));
+        // How much of each covered hand card's left edge stays in view (canonical pixels).
+        var strips = new Dictionary<Guid, float>();
+        for (var i = 0; i + 1 < hand.Count; i++)
+            if (i != hover)
+                strips[hand[i].InstanceId] = (fan[i + 1].Rect.X - fan[i].Rect.X) / (fan[i].Rect.Width / CardNode.Canonical.X);
 
         var stack = StackLayout.Arrange(view.Stack.Count, BoxOf(StackColumn), Tokens.CardStack.X, Tokens.CardStack.Y);
         for (var i = 0; i < view.Stack.Count; i++)
             wants.Add(new Want(view.Stack[i].Id, null, view.Stack[i], BoardZone.Stack, stack[i], 5000 + stack[i].Z, true, 0));
 
+        Continue(wants);
         var keep = new HashSet<Guid>();
         foreach (var w in wants)
         {
@@ -181,6 +200,13 @@ public partial class BoardView : Control
             node.Visible = w.Visible;
             node.ZIndex = 0;
             Style(node, w);
+            if (w.Zone == BoardZone.Stack)
+                // Every entry below the top shows only its bottom edge: name it there (two
+                // firings of one trigger are two entries, each labelled and hoverable).
+                node.SetBottomStrip(w.Item != null && view.Stack.Count > 1 && view.Stack[0].Id != w.Key && _hoverKey != w.Key
+                    ? w.Item.Description : null);
+            else
+                node.SetStrip(w.Zone == BoardZone.Hand && strips.TryGetValue(w.Key, out var strip) ? strip : null);
             if (fresh)
             {
                 var origin = w.Zone == BoardZone.Hand && pass != Pass.Snap ? DrawOrigin() : null;
@@ -216,6 +242,41 @@ public partial class BoardView : Control
         LaidOut?.Invoke();
     }
 
+    /// <summary>
+    /// One continuous object from hand to stack and back: a spell being cast appears on the stack
+    /// under its stack id while its card leaves your hand under the card id (CR 601.2a), so the
+    /// hand node is re-keyed to the stack entry and glides there instead of one fading out and
+    /// another fading in; a cancelled cast (CR 732) does the reverse. Matched by name between
+    /// the card that just left your hand and the entry that just appeared: a purely visual
+    /// pairing (the stack DTO carries no card id), never used for any game decision.
+    /// </summary>
+    private void Continue(List<Want> wants)
+    {
+        var wanted = wants.Select(w => w.Key).ToHashSet();
+        foreach (var w in wants)
+        {
+            if (_nodes.TryGetValue(w.Key, out var existing) && !existing.Leaving) continue;
+            CardNode? from = null;
+            Guid fromKey = default;
+            foreach (var (key, node) in _nodes)
+            {
+                if (wanted.Contains(key) || node.Leaving) continue;
+                var toStack = w.Item is { IsBeingCast: true } item && item.ControllerId == _view!.ViewerId
+                    && node.Zone == BoardZone.Hand && node.Face.Name == item.Description;
+                var backToHand = w.Zone == BoardZone.Hand && w.Card is { } card
+                    && node.Zone == BoardZone.Stack && node.WasBeingCast && node.Face.Name == card.Name;
+                if (!toStack && !backToHand) continue;
+                (from, fromKey) = (node, key);
+                break;
+            }
+            if (from == null) continue;
+            _nodes.Remove(fromKey);
+            if (_hoverKey == fromKey) _hoverKey = null;
+            from.Key = w.Key;
+            _nodes[w.Key] = from;
+        }
+    }
+
     private static IReadOnlyList<LandGroup> LandOrSingle(IReadOnlyList<CardView> cards, bool group) =>
         group ? LandGroups.Group(cards) : cards.Select(c => new LandGroup([c])).ToList();
 
@@ -227,10 +288,14 @@ public partial class BoardView : Control
             var fallback = new CardLook(item.IsSelectable ? CardGlow.Selectable : CardGlow.Attacking, false);
             var look = _overlay.StackLook(item, fallback);
             node.SetLook(look.Glow, look.Dim);
-            node.SetBadges(null, CardGlow.None, 0);
+            node.SetCasting(item.IsBeingCast);
+            node.WasBeingCast = item.IsBeingCast;
+            node.SetBadges(item.IsBeingCast ? "Casting…" : null, CardGlow.Attacking, 0);
             return;
         }
         var card = w.Card!;
+        node.SetCasting(false);
+        node.WasBeingCast = false;
         node.SetFace(CardFace.From(card, Cards));
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
         node.SetLook(l.Glow, l.Dim);

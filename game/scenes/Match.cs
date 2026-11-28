@@ -183,9 +183,34 @@ public partial class Match : Control
         {
             _controller.Refresh();
         }
+        Cue(Vm.LastEvents);
         Redraw();
         if (Vm.Ended != null && _endedFor < 0) _endedFor = 0;
     }
+
+    /// <summary>Brief, non-blocking feedback from event payloads (each under 250 ms, never
+    /// queued, skipped under reduce motion): a countered spell flashes and fades from the stack;
+    /// a triggered ability's source pulses once. Taps already tween with the board.</summary>
+    private void Cue(IReadOnlyList<Majik.Core.Api.Dtos.EventDto> events)
+    {
+        foreach (var e in events)
+        {
+            switch (e.Type)
+            {
+                case "SpellCounteredEvent" when IdOf(e, "stackId") is Guid stack:
+                    Board.MarkCountered(stack);
+                    break;
+                case "TriggeredAbilityTriggeredEvent" when IdOf(e, "sourceId") is Guid source:
+                    Board.Pulse(source);
+                    break;
+            }
+        }
+    }
+
+    private static Guid? IdOf(Majik.Core.Api.Dtos.EventDto e, string name) =>
+        e.Payload.ValueKind == System.Text.Json.JsonValueKind.Object
+        && e.Payload.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
+        && v.TryGetGuid(out var id) && id != Guid.Empty ? id : null;
 
     /// <summary>Re-render everything from the current view and controller.</summary>
     public void Redraw()
@@ -193,9 +218,12 @@ public partial class Match : Control
         var v = Vm.View;
         Board.Render(v, Vm.CurrentPrompt, _controller);
         RenderPlates(v);
-        _stackCaption.Visible = v.Stack.Count > 0;
+        // Hidden by transparency, not Visible, so the column does not shift when a stack appears.
+        _stackCaption.Modulate = v.Stack.Count > 0 ? Colors.White : Colors.Transparent;
         _stackInfo.Text = v.Stack.Count == 0 ? ""
-            : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : "The bot's")}: {v.Stack[0].Description}"
+            : (v.Stack[0].IsBeingCast
+                ? $"{(v.Stack[0].ControllerId == v.ViewerId ? "You are" : $"{v.Opponent.Name} is")} casting {v.Stack[0].Description}"
+                : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : $"{v.Opponent.Name}'s")}: {v.Stack[0].Description}")
               + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more below" : "");
         _log.Render(Vm.Log, v.You.Name, v.Opponent.Name);
         Cluster.SetPhase(v.Phase, v.IsYourTurn);

@@ -63,7 +63,14 @@ Keys: Space = the big button (pass, attack, confirm), Esc = cancel / clear / clo
 arrow key focuses the first card you can act on (else the first card in hand); Tab / Shift+Tab
 and the arrows then move focus (shown by a pale ring, and the card is enlarged), and Enter acts
 on the focused card like a click. Focus covers cards in hand, glowing cards and modal card tiles.
-Settings (menu): reduce motion, pay mana automatically, download card images.
+Settings (menu): reduce motion (every move, pulse, flash and fade becomes instant), pay mana
+automatically, download card images.
+
+The stack column shows a spell you or the bot are still casting as the top entry, marked
+"Casting...", with its target arrows appearing as targets are chosen. While you wait, the
+action panel says what the engine is doing ("Bot is deciding...", "Resolving Lightning Bolt"),
+and the plate of the player whose priority decision the engine awaits says "Has priority". The
+log is written from event payloads ("Bot taps Mountain for {R}", "Goblin Guide attacks you").
 
 Command-line switches (after `--`):
 

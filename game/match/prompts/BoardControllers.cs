@@ -182,11 +182,11 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
     // already on the stack draw their own arrows from StackItemView.Targets (Match.StackArrows).
     public override IEnumerable<Arrow> Arrows()
     {
-        // From your spell or ability on the stack, or (while it is being cast and not shown on
-        // the stack yet) from the middle of your hand.
-        var from = View.Stack.FirstOrDefault(s => s.ControllerId == View.ViewerId) is { } mine && CentreOf(mine.Id) is Vector2 c
-            ? c
-            : Screen.Centre(Screen.HandBand);
+        // From your spell being cast (the top stack entry, CR 601.2a), else your topmost object
+        // on the stack (an ability being activated is not shown on the stack: no arrow then).
+        var mine = View.Stack.FirstOrDefault(s => s.IsBeingCast && s.ControllerId == View.ViewerId)
+            ?? View.Stack.FirstOrDefault(s => s.ControllerId == View.ViewerId);
+        if (mine == null || CentreOf(mine.Id) is not Vector2 from) yield break;
         foreach (var id in _pick.Selected.Concat(_hover is Guid h ? [h] : []).Distinct())
         {
             var to = id == View.You.Id ? PlateCentre(true) : id == View.Opponent.Id ? PlateCentre(false) : CentreOf(id);

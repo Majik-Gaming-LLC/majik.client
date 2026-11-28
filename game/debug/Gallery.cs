@@ -267,9 +267,10 @@ public static class DemoBoards
             ChoiceView = new ChoiceViewDto("YesNo", 0, 0),
         });
 
-        // Targets with a spell on the stack (the arrow runs from it to the hovered target).
-        var onStack = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt");
-        var targeting = State(myHand: hand.Skip(1), stack: [onStack]);
+        // Targets while your spell is being cast (CR 601.2a): it is the top stack entry, marked
+        // "Casting...", and the arrow runs from it to the hovered target.
+        var onStack = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt") { Targets = [], IsBeingCast = true };
+        var targeting = State(myHand: hand.Skip(1), stack: [onStack]) with { PriorityPlayerId = null };
         yield return ("42-choose-target-with-stack", targeting, P(me, "ChooseTargetsCommand") with
         {
             Label = "any target",
@@ -297,6 +298,26 @@ public static class DemoBoards
             new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]),
         ]) with { PriorityPlayerId = bot };
         yield return ("45-stack-targets-bot-deciding", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
+
+        // The bot mid-cast: its spell is the top entry with the target chosen so far; nobody
+        // holds priority (the engine waits on the bot's target choice).
+        var botCasting = State(stack:
+        [
+            new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(drc.InstanceId, "Card")], IsBeingCast: true),
+        ]) with { PriorityPlayerId = null };
+        yield return ("47-bot-casting", botCasting, new PromptDto(Game, bot, ["ChooseManaCommand"]));
+
+        // Two firings of the same trigger: two entries with their own ids (engine e3be9ba0).
+        var twoTriggers = State(stack:
+        [
+            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger", []),
+            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger", []),
+            new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart", [new TargetRefDto(guide.InstanceId, "Card")]),
+        ]) with { PriorityPlayerId = me };
+        yield return ("48-two-firings-same-trigger", twoTriggers, P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
+        });
 
         // A choice among cards (ChoiceCommand over card ids) shows as a card row.
         var pickTwo = new[] { C("Lightning Bolt", "{R}", ["Instant"]), C("Lava Dart", "{R}", ["Instant"]), C("Consider", "{U}", ["Instant"]), Land("Mountain", "R") };

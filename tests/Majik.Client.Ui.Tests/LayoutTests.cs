@@ -92,6 +92,43 @@ public class LayoutTests
         p[0].Rect.Y.Should().BeLessThan(p[1].Rect.Y);
     }
 
+    // The on-screen bounds of a placement: its rect rotated about the centre.
+    private static Box Bounds(Placement p)
+    {
+        var a = p.RotationDegrees * MathF.PI / 180f;
+        var w = p.Rect.Width * MathF.Abs(MathF.Cos(a)) + p.Rect.Height * MathF.Abs(MathF.Sin(a));
+        var h = p.Rect.Width * MathF.Abs(MathF.Sin(a)) + p.Rect.Height * MathF.Abs(MathF.Cos(a));
+        return new Box(p.Rect.CentreX - w / 2, p.Rect.CentreY - h / 2, w, h);
+    }
+
+    [Theory]
+    [InlineData(1)] [InlineData(2)] [InlineData(3)] [InlineData(6)] [InlineData(12)]
+    public void Stack_TiltedCards_StayInsideTheColumn_SoTheCaptionAboveIsClear(int count)
+    {
+        var column = new Box(1000, 60, 214, 520);
+        var p = StackLayout.Arrange(count, column, 120, 167);
+
+        foreach (var b in p.Select(Bounds))
+        {
+            b.Y.Should().BeGreaterThanOrEqualTo(column.Y - 0.01f);
+            b.Bottom.Should().BeLessThanOrEqualTo(column.Bottom + 0.01f);
+        }
+    }
+
+    [Theory]
+    [InlineData(1, 620)] [InlineData(4, 620)] [InlineData(7, 620)] [InlineData(10, 620)]
+    [InlineData(1, 760)] [InlineData(4, 760)] [InlineData(7, 760)] [InlineData(10, 760)]
+    public void Hand_EachCoveredCard_KeepsAVisibleStrip_ForItsCostAndName(int count, float bandWidth)
+    {
+        var band = new Box(0, 700, bandWidth, 195);
+        var p = HandFanLayout.Arrange(count, band, 140, 195);
+
+        for (var i = 0; i + 1 < count; i++)
+            (p[i + 1].Rect.X - p[i].Rect.X).Should().BeGreaterThanOrEqualTo(HandFanLayout.MinVisibleStrip - 0.01f);
+        p.Min(x => x.Rect.X).Should().BeGreaterThanOrEqualTo(band.X - 0.01f);
+        p.Max(x => x.Rect.Right).Should().BeLessThanOrEqualTo(band.Right + 0.01f);
+    }
+
     [Fact]
     public void Stack_ManyObjects_CompressIntoTheColumn()
     {
