@@ -60,6 +60,9 @@ public partial class PlayerPlate : VBoxContainer
     public event Action<PlayerView, string>? ZoneClicked;
 
     public Control LibraryButton => _library;
+
+    /// <summary>The current prompt lets this player be picked (audit).</summary>
+    public bool IsSelectable { get; private set; }
     public Control GraveButton => _grave;
     public Control ExileButton => _exile;
     public Button LifeRing => _life;
@@ -77,6 +80,7 @@ public partial class PlayerPlate : VBoxContainer
     public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null, bool hasPriority = false)
     {
         _player = player;
+        IsSelectable = selectable;
         _life.Text = player.Life.ToString();
         _life.TooltipText = $"{player.Name}: {player.Life} life";
         _name.Text = _isYou ? "You" : player.Name;
@@ -102,10 +106,10 @@ public partial class PlayerPlate : VBoxContainer
             for (var i = 0; i < Math.Min(n, 8); i++)
             {
                 var pip = new Label { Text = colour == 'C' ? "◇" : colour.ToString(), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-                pip.CustomMinimumSize = new Vector2(18, 18);
+                pip.CustomMinimumSize = new Vector2(20, 20);
                 pip.ThemeTypeVariation = V.Tag;
-                pip.AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.Pip(colour), Tokens.Pip(colour), 0, 9));
-                pip.AddThemeFontSizeOverride("font_size", 10);
+                pip.AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.Pip(colour), Tokens.Pip(colour), 0, 10));
+                pip.AddThemeFontSizeOverride("font_size", Tokens.FontBodyMin);
                 pip.TooltipText = $"{colour} mana in your pool";
                 pip.MouseFilter = MouseFilterEnum.Pass;
                 _pips.AddChild(pip);

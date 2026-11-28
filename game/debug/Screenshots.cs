@@ -26,6 +26,9 @@ public partial class Screenshots : Node
 
     public bool Has(string name) => _taken.Contains(name);
 
+    /// <summary>Any capture was saved (name, file); the frame on screen is the one captured.</summary>
+    public static event Action<string, string>? Captured;
+
     /// <summary>Start a capture named <paramref name="name"/> unless one with that name was taken.
     /// Returns true while the capture is pending (callers wait).</summary>
     public bool Take(string name)
@@ -47,6 +50,8 @@ public partial class Screenshots : Node
         var path = System.IO.Path.Combine(_dir, _pending + ".png");
         var err = image.SavePng(path);
         GD.Print($"[shot] {_pending} {image.GetWidth()}x{image.GetHeight()} -> {path} ({err})");
+        var name = _pending;
         _pending = null;
+        Captured?.Invoke(name, path);
     }
 }

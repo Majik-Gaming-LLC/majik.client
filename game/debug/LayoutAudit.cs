@@ -1,0 +1,281 @@
+using Godot;
+using Majik.Client.Game.Table;
+using Majik.Client.Game.Theme;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Audit;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Layout;
+using MatchScreen = Majik.Client.Game.Scenes.Match;
+
+namespace Majik.Client.Game.Debug;
+
+/// <summary>
+/// Layer 1 of the visual check (debug only): measures the settled frame (rects, fonts, colours
+/// from the theme, card glows) into an <see cref="AuditFrame"/> and lets
+/// <see cref="LayoutAuditRules"/> judge it. Nothing here decides a rule.
+/// </summary>
+public static class LayoutAudit
+{
+    /// <summary>The colour under text with no panel of its own: the table's brightest (centre)
+    /// colour, the worst case for light text.</summary>
+    public static readonly Color TableBase = Tokens.TableCentre;
+
+    public static IReadOnlyList<AuditFinding> Run(SceneTree tree, string scene) => LayoutAuditRules.Check(Collect(tree, scene));
+
+    public static AuditFrame Collect(SceneTree tree, string scene)
+    {
+        var root = tree.Root;
+        var visible = root.GetVisibleRect();
+        var viewport = new Box(visible.Position.X, visible.Position.Y, visible.Size.X, visible.Size.Y);
+        var win = root.Size;
+        var cs = root.ContentScaleSize;
+        var stretch = cs.X > 0 ? Mathf.Min(win.X / (float)cs.X, win.Y / (float)cs.Y) : 1f;
+        var match = tree.CurrentScene as MatchScreen;
+        var nodes = new List<AuditNode>();
+        _table = tree.CurrentScene == null ? null : Descendants(tree.CurrentScene).OfType<TableBackground>().FirstOrDefault();
+        foreach (var child in root.GetChildren())
+            Walk(child, new Ctx(match, stretch, false, false, false), nodes);
+
+        AuditPrompt? prompt = null;
+        IReadOnlyDictionary<Guid, IReadOnlySet<CardGlow>>? allowed = null;
+        if (match?.Vm is { } vm && match.Board != null)
+        {
+            var p = vm.Ended == null && !vm.IsSubmitting ? vm.CurrentPrompt : null;
+            var modal = match.ModalLayer.GetChildren().OfType<Control>().Any(c => c.Visible);
+            var focus = root.GuiGetFocusOwner();
+            var primary = match.Cluster.Primary;
+            var answers = (primary.IsVisibleInTree() && !primary.Disabled ? 1 : 0)
+                + Descendants(match.ModalLayer).OfType<BaseButton>().Count(b => b.IsVisibleInTree() && !b.Disabled && b.FocusMode != Control.FocusModeEnum.None)
+                + Descendants(match.ModalLayer).OfType<CardNode>().Count(c => c.IsVisibleInTree() && c.FocusMode == Control.FocusModeEnum.All)
+                + match.Board.LiveNodes.Count(n => n.IsVisibleInTree() && IsActionable(n.GlowKind) && !n.IsDim)
+                + (match.YourPlate.IsSelectable ? 1 : 0) + (match.OppPlate.IsSelectable ? 1 : 0);
+            if (p != null)
+                prompt = new AuditPrompt(true, p.GetType().Name.Replace("Prompt", ""), primary.IsVisibleInTree(), primary.Text, answers,
+                    modal, focus != null && match.ModalLayer.IsAncestorOf(focus));
+            allowed = LayoutAuditRules.AllowedGlows(vm.View, p);
+        }
+        return new AuditFrame(scene, viewport, nodes, prompt, allowed);
+    }
+
+    private static bool IsActionable(CardGlow g) => g is CardGlow.Playable or CardGlow.Selectable or CardGlow.Chosen;
+
+    private static IEnumerable<Node> Descendants(Node n)
+    {
+        foreach (var c in n.GetChildren())
+        {
+            yield return c;
+            foreach (var d in Descendants(c)) yield return d;
+        }
+    }
+
+    private readonly record struct Ctx(MatchScreen? Match, float Stretch, bool InModal, bool OnCard, bool InScroll, bool Disabled = false);
+
+    /// <summary>The table drawn under the current screen (its gradient is the base under text).</summary>
+    [ThreadStatic] private static TableBackground? _table;
+
+    private static void Walk(Node node, Ctx ctx, List<AuditNode> o)
+    {
+        if (node is CanvasItem { Visible: false }) return;
+        if (node is Window { Visible: false }) return;
+        if (node is CanvasLayer { Visible: false }) return;
+        if (ctx.Match != null && node == ctx.Match.ModalLayer) ctx = ctx with { InModal = true };
+        if (node is Popup) ctx = ctx with { InModal = true };
+        if (node is Control c && Alpha(c) >= 0.05f)
+        {
+            if (node is CardNode card)
+            {
+                if (!card.Leaving && !ctx.OnCard) o.Add(CardOf(card, ctx));
+                ctx = ctx with { OnCard = true };
+            }
+            else if (!ctx.OnCard)
+            {
+                if (node is BaseButton b) o.Add(ButtonOf(b, ctx));
+                else if (node is Label or RichTextLabel) o.Add(TextOf(c, ctx));
+            }
+        }
+        if (node is ScrollContainer) ctx = ctx with { InScroll = true };
+        if (node is BaseButton { Disabled: true }) ctx = ctx with { Disabled = true };
+        foreach (var child in node.GetChildren()) Walk(child, ctx, o);
+    }
+
+    private static AuditNode CardOf(CardNode n, Ctx ctx)
+    {
+        var region = ctx.Match?.Board.RegionOf(n.Key) is { } r ? Offset(r, ctx.Match.Board) : (Box?)null;
+        return new AuditNode(PathOf(n), AuditRole.Card, BoxOf(n))
+        {
+            Interactive = n.MouseFilter != Control.MouseFilterEnum.Ignore,
+            InModal = ctx.InModal,
+            Zone = n.Zone,
+            Key = n.Key == Guid.Empty ? null : n.Key,
+            Glow = n.GlowKind,
+            GlowColour = n.GlowColourName,
+            Dim = n.IsDim,
+            Clickable = IsActionable(n.GlowKind),
+            Moving = n.IsMoving,
+            OffTarget = !ctx.InModal && n.OffTarget,
+            Region = ctx.InModal ? null : region,
+            Group = n.Pile,
+        };
+    }
+
+    private static Box Offset(Box r, Control board)
+    {
+        var o = board.GetGlobalRect().Position;
+        return new Box(r.X + o.X, r.Y + o.Y, r.Width, r.Height);
+    }
+
+    private static AuditNode ButtonOf(BaseButton b, Ctx ctx)
+    {
+        var text = b is Button btn ? btn.Text : "";
+        var size = b.GetThemeFontSize("font_size");
+        var colour = b.Disabled ? b.GetThemeColor("font_disabled_color") : b.GetThemeColor("font_color");
+        var overflows = false;
+        if (b is Button bt && text.Length > 0 && (bt.ClipText || bt.TextOverrunBehavior != TextServer.OverrunBehavior.NoTrimming))
+        {
+            var font = bt.GetThemeFont("font");
+            var style = bt.GetThemeStylebox("normal");
+            var width = font.GetMultilineStringSize(text, HorizontalAlignment.Left, -1, size).X;
+            overflows = width > bt.Size.X - (style?.GetMinimumSize().X ?? 0) + 1;
+        }
+        return new AuditNode(PathOf(b), AuditRole.Button, BoxOf(b))
+        {
+            Interactive = b.MouseFilter != Control.MouseFilterEnum.Ignore || b.FocusMode != Control.FocusModeEnum.None,
+            Disabled = b.Disabled,
+            InModal = ctx.InModal,
+            InScroll = ctx.InScroll,
+            Text = text,
+            FontLogicalPx = size * Scale(b),
+            FontPx = text.Length > 0 ? size * Scale(b) * ctx.Stretch : 0,
+            Foreground = Tint(colour, b),
+            Background = Background(b, includeSelf: true),
+            Overflows = overflows,
+        };
+    }
+
+    private static AuditNode TextOf(Control c, Ctx ctx)
+    {
+        string text;
+        int size;
+        Color colour;
+        bool overflows;
+        if (c is Label l)
+        {
+            text = l.Text;
+            size = l.LabelSettings?.FontSize ?? l.GetThemeFontSize("font_size");
+            colour = l.LabelSettings?.FontColor ?? l.GetThemeColor("font_color");
+            if (l.AutowrapMode != TextServer.AutowrapMode.Off || l.MaxLinesVisible >= 0)
+                overflows = l.GetVisibleLineCount() < l.GetLineCount();
+            else
+            {
+                var font = l.LabelSettings?.Font ?? l.GetThemeFont("font");
+                var w = font.GetMultilineStringSize(text, HorizontalAlignment.Left, -1, size).X;
+                overflows = w > l.Size.X + 1;
+            }
+        }
+        else
+        {
+            var r = (RichTextLabel)c;
+            text = r.GetParsedText();
+            size = r.GetThemeFontSize("normal_font_size");
+            colour = r.GetThemeColor("default_color");
+            overflows = !r.ScrollActive && r.GetContentHeight() > r.Size.Y + 1;
+        }
+        return new AuditNode(PathOf(c), AuditRole.Text, BoxOf(c))
+        {
+            Disabled = ctx.Disabled,
+            InModal = ctx.InModal,
+            InScroll = ctx.InScroll,
+            Text = text,
+            FontLogicalPx = size * Scale(c),
+            FontPx = size * Scale(c) * ctx.Stretch,
+            Foreground = Tint(colour, c),
+            Background = Background(c, includeSelf: c is Label),
+            Overflows = overflows && text.Trim().Length > 0,
+        };
+    }
+
+    // ── Measuring helpers ──
+    private static float Scale(CanvasItem c) => c.GetGlobalTransformWithCanvas().Scale.Y;
+
+    /// <summary>The axis-aligned bounds of the control as drawn (rotation and scale included).</summary>
+    private static Box BoxOf(Control c)
+    {
+        var t = c.GetGlobalTransformWithCanvas();
+        var s = c.Size;
+        Vector2[] corners = [t * Vector2.Zero, t * new Vector2(s.X, 0), t * new Vector2(0, s.Y), t * s];
+        var minX = corners.Min(p => p.X);
+        var minY = corners.Min(p => p.Y);
+        return new Box(minX, minY, corners.Max(p => p.X) - minX, corners.Max(p => p.Y) - minY);
+    }
+
+    private static float Alpha(CanvasItem c)
+    {
+        var a = c.SelfModulate.A;
+        for (Node? n = c; n is CanvasItem ci; n = n.GetParent()) a *= ci.Modulate.A;
+        return a;
+    }
+
+    /// <summary>The theme colour as drawn: tinted by every modulate above it.</summary>
+    private static Rgba Tint(Color colour, CanvasItem c)
+    {
+        var m = c.SelfModulate;
+        for (Node? n = c; n is CanvasItem ci; n = n.GetParent()) m *= ci.Modulate;
+        var t = colour * m;
+        return new Rgba(t.R, t.G, t.B, Mathf.Clamp(t.A, 0, 1));
+    }
+
+    /// <summary>The panels under the node (theme style boxes, colour rects), composited over the table.</summary>
+    private static Rgba Background(Control c, bool includeSelf)
+    {
+        var layers = new List<Rgba>();
+        for (Node? n = includeSelf ? c : c.GetParent(); n != null; n = n.GetParent())
+        {
+            if (n is not Control p || !p.Visible) continue;
+            Color? fill = p switch
+            {
+                BaseButton b => (b.GetThemeStylebox(b.Disabled ? "disabled" : "normal") as StyleBoxFlat) is { DrawCenter: true } f ? f.BgColor : null,
+                PanelContainer or Panel => (p.GetThemeStylebox("panel") as StyleBoxFlat) is { DrawCenter: true } f ? f.BgColor : null,
+                Label => (p.GetThemeStylebox("normal") as StyleBoxFlat) is { DrawCenter: true } f ? f.BgColor : null,
+                ColorRect r => r.Color,
+                _ => null,
+            };
+            if (fill is { } colour)
+            {
+                var t = Tint(colour, p);
+                layers.Add(t);
+            }
+        }
+        layers.Reverse();
+        var table = TableUnder(BoxOf(c));
+        return Contrast.Composite(new Rgba(table.R, table.G, table.B), layers);
+    }
+
+    /// <summary>The brightest table colour under the rect (its radial gradient sampled at the
+    /// centre and corners), or <see cref="TableBase"/> on a screen without a table.</summary>
+    private static Color TableUnder(Box r)
+    {
+        if (_table is not { Texture: GradientTexture2D tex } t || !GodotObject.IsInstanceValid(t)) return TableBase;
+        var rect = t.GetGlobalRect();
+        if (rect.Size.X <= 0 || rect.Size.Y <= 0) return TableBase;
+        var best = TableBase;
+        var bestLum = -1f;
+        foreach (var p in new[] { new Vector2(r.CentreX, r.CentreY), new Vector2(r.X, r.Y), new Vector2(r.Right, r.Y), new Vector2(r.X, r.Bottom), new Vector2(r.Right, r.Bottom) })
+        {
+            var uv = (p - rect.Position) / rect.Size;
+            var d = uv.DistanceTo(tex.FillFrom) / tex.FillTo.DistanceTo(tex.FillFrom);
+            var c = tex.Gradient.Sample(Mathf.Clamp(d, 0, 1));
+            var lum = c.Luminance;
+            if (lum > bestLum) { bestLum = lum; best = c; }
+        }
+        return best;
+    }
+
+    private static string PathOf(Node n)
+    {
+        var parts = new List<string>();
+        for (Node? x = n; x != null && x.GetParent() != null; x = x.GetParent())
+            parts.Add(x is CardNode cn && cn.Key != Guid.Empty ? $"{x.Name}[{cn.Face.Name}]" : x.Name.ToString());
+        parts.Reverse();
+        return string.Join("/", parts);
+    }
+}

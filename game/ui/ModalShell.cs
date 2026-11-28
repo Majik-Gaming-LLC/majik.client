@@ -80,6 +80,41 @@ public partial class ModalShell : Control
     }
 
     /// <summary>Focus the first button so Enter answers the modal.</summary>
+    /// <summary>The focusable controls of the modal, in tree order (body rows and tiles, then buttons).</summary>
+    private List<Control> Focusables() => FindChildren("*", nameof(Control), true, false).OfType<Control>()
+        .Where(c => c.FocusMode == FocusModeEnum.All && c.IsVisibleInTree() && c is not BaseButton { Disabled: true } && !Freed(c))
+        .ToList();
+
+    private bool Freed(Node n)
+    {
+        for (var x = n; x != null && x != this; x = x.GetParent())
+            if (x.IsQueuedForDeletion()) return true;
+        return false;
+    }
+
+    /// <summary>Where focus was before a rebuild (index among the focusables), or -1.</summary>
+    public int FocusIndex()
+    {
+        if (GetViewport()?.GuiGetFocusOwner() is not { } owner || !IsAncestorOf(owner)) return -1;
+        return FindChildren("*", nameof(Control), true, false).OfType<Control>()
+            .Where(c => c.FocusMode == FocusModeEnum.All && c.IsVisibleInTree() && c is not BaseButton { Disabled: true })
+            .ToList().IndexOf(owner);
+    }
+
+    /// <summary>Keep keyboard focus inside the modal after it is built or rebuilt: back on the
+    /// control at <paramref name="index"/> when there was one, else the first enabled button,
+    /// else the first focusable row or tile.</summary>
+    public void EnsureFocus(int index = -1) => Callable.From(() =>
+    {
+        if (!IsInsideTree() || IsQueuedForDeletion()) return;
+        if (GetViewport().GuiGetFocusOwner() is { } owner && IsAncestorOf(owner) && !Freed(owner)) return;
+        var all = Focusables();
+        var target = index >= 0 && index < all.Count ? all[index]
+            : _buttons.GetChildren().OfType<Button>().FirstOrDefault(b => !b.Disabled && b.Visible && !b.IsQueuedForDeletion())
+              ?? all.FirstOrDefault();
+        target?.GrabFocus();
+    }).CallDeferred();
+
     public void FocusFirstButton()
     {
         foreach (var child in _buttons.GetChildren())

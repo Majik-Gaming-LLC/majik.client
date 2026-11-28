@@ -88,6 +88,15 @@ public partial class ActionCluster : VBoxContainer
 
     public Button Primary => _primary;
 
+    /// <summary>The status heading as set (audit / review).</summary>
+    public string Heading => _heading.Text;
+
+    /// <summary>The hint under the heading (audit / review).</summary>
+    public string Hint => _hint.Text;
+
+    /// <summary>The secondary buttons (Full control, Cancel, Concede...).</summary>
+    public IEnumerable<Button> Secondary => _secondary.GetChildren().OfType<Button>();
+
     public void Set(string heading, string hint, string? infoBbcode = null)
     {
         _heading.Text = heading;

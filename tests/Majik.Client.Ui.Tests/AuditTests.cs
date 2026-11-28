@@ -1,0 +1,181 @@
+using Majik.Client.Presentation.Match;
+using Majik.Client.Ui.Audit;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Layout;
+
+namespace Majik.Client.Ui.Tests;
+
+public class ContrastTests
+{
+    [Fact]
+    public void BlackOnWhite_Is21To1() =>
+        Contrast.Ratio(new Rgba(0, 0, 0), new Rgba(1, 1, 1)).Should().BeApproximately(21, 0.01);
+
+    [Fact]
+    public void SameColour_Is1To1() =>
+        Contrast.Ratio(Rgba.FromHex(0x336699), Rgba.FromHex(0x336699)).Should().BeApproximately(1, 0.001);
+
+    [Fact]
+    public void KnownPair_MatchesWcag() =>
+        // #777777 on white is the textbook 4.48:1.
+        Contrast.Ratio(Rgba.FromHex(0x777777), new Rgba(1, 1, 1)).Should().BeApproximately(4.48, 0.01);
+
+    [Fact]
+    public void TranslucentText_IsCompositedFirst() =>
+        Contrast.Ratio(new Rgba(1, 1, 1, 0.5f), new Rgba(0, 0, 0)).Should().BeLessThan(Contrast.Ratio(new Rgba(1, 1, 1), new Rgba(0, 0, 0)));
+
+    [Fact]
+    public void Composite_LayersBottomFirst()
+    {
+        var c = Contrast.Composite(new Rgba(1, 1, 1), [new Rgba(0, 0, 0, 0.5f)]);
+        c.R.Should().BeApproximately(0.5f, 0.001f);
+        c.A.Should().Be(1);
+    }
+
+    [Fact]
+    public void LargeText_Needs3To1() => Contrast.Required(26).Should().Be(Contrast.Large);
+}
+
+public class LayoutAuditRulesTests
+{
+    private static readonly Box Screen = new(0, 0, 1440, 900);
+
+    private static IReadOnlyList<AuditFinding> Check(params AuditNode[] nodes) =>
+        LayoutAuditRules.Check(new AuditFrame("t", Screen, nodes, null));
+
+    private static AuditNode Button(string path, Box r) => new(path, AuditRole.Button, r) { Interactive = true, Text = path };
+
+    private static AuditNode Card(string path, Box r, BoardZone zone = BoardZone.Battlefield, Guid? key = null) =>
+        new(path, AuditRole.Card, r) { Interactive = true, Zone = zone, Key = key ?? Guid.NewGuid() };
+
+    private static AuditNode Text(string text, float px = 14, Rgba? fg = null, Rgba? bg = null) =>
+        new("label", AuditRole.Text, new Box(10, 10, 100, 20))
+        {
+            Text = text, FontPx = px, FontLogicalPx = px, Foreground = fg ?? new Rgba(1, 1, 1), Background = bg ?? new Rgba(0, 0, 0),
+        };
+
+    [Fact]
+    public void ControlInside_IsClean() => Check(Button("a", new Box(10, 10, 100, 40))).Should().BeEmpty();
+
+    [Fact]
+    public void ControlPastTheEdge_IsOffScreen() =>
+        Check(Button("a", new Box(1400, 10, 100, 40))).Should().ContainSingle(f => f.Rule == LayoutAuditRules.OnScreen);
+
+    [Fact]
+    public void ControlInAScrollContainer_IsReachedByScrolling() =>
+        Check(Button("a", new Box(10, 1000, 100, 40)) with { InScroll = true }).Should().BeEmpty();
+
+    [Fact]
+    public void HandCard_MayHangBelowTheEdge_ButKeepsItsMinimumVisible()
+    {
+        Check(Card("h", new Box(500, 900 - 195 * 0.7f, 140, 195), BoardZone.Hand)).Should().BeEmpty();
+        Check(Card("h", new Box(500, 900 - 195 * 0.5f, 140, 195), BoardZone.Hand))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.OnScreen);
+    }
+
+    [Fact]
+    public void VisibleFraction_IsTheShareOfHeightInView() =>
+        LayoutAuditRules.VisibleFraction(new Box(0, 850, 10, 100), Screen).Should().BeApproximately(0.5f, 0.001f);
+
+    [Fact]
+    public void OverflowingText_IsClipped_UnlessOnACardOrScrolling()
+    {
+        Check(Text("Long words") with { Overflows = true }).Should().ContainSingle(f => f.Rule == LayoutAuditRules.NotClipped);
+        Check(Text("Long words") with { Overflows = true, OnCard = true }).Should().BeEmpty();
+        Check(Text("Long words") with { Overflows = true, InScroll = true }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void OverlappingButtons_AreAFinding() =>
+        Check(Button("a", new Box(0, 0, 100, 40)), Button("b", new Box(50, 10, 100, 40)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.NoOverlap);
+
+    [Fact]
+    public void TouchingEdges_AreNotAnOverlap() =>
+        Check(Button("a", new Box(0, 0, 100, 40)), Button("b", new Box(100, 0, 100, 40))).Should().BeEmpty();
+
+    [Fact]
+    public void AllowedOverlaps_HandNeighboursStackModalAndPiles()
+    {
+        Check(Card("a", new Box(400, 700, 140, 195), BoardZone.Hand), Card("b", new Box(450, 700, 140, 195), BoardZone.Hand)).Should().BeEmpty();
+        Check(Card("a", new Box(1000, 50, 120, 167), BoardZone.Stack), Card("b", new Box(1000, 90, 120, 167), BoardZone.Stack)).Should().BeEmpty();
+        Check(Button("a", new Box(0, 0, 100, 40)) with { InModal = true }, Button("b", new Box(50, 10, 100, 40))).Should().BeEmpty();
+        Check(Card("a", new Box(5, 5, 72, 100)) with { Group = "g" }, Card("b", new Box(15, 5, 72, 100)) with { Group = "g" }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ADescendant_DoesNotOverlapItsAncestor() =>
+        Check(Button("a", new Box(0, 0, 100, 40)), Button("a/b", new Box(10, 10, 20, 20))).Should().BeEmpty();
+
+    [Fact]
+    public void SmallText_IsBelowTheFloor() =>
+        Check(Text("tiny", px: 10)).Should().ContainSingle(f => f.Rule == LayoutAuditRules.FontFloor);
+
+    [Fact]
+    public void LowContrast_IsAFinding_ButNotWhenDisabledOrBehindAModal()
+    {
+        var grey = Rgba.FromHex(0x555555);
+        var dark = Rgba.FromHex(0x333333);
+        Check(Text("faint", fg: grey, bg: dark)).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
+        Check(Text("faint", fg: grey, bg: dark) with { Disabled = true }).Should().BeEmpty();
+        Check(Text("faint", fg: grey, bg: dark), Button("m", new Box(500, 500, 50, 20)) with { InModal = true }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PendingPrompt_NeedsAnAnswerControlAndALabelledPrimary()
+    {
+        LayoutAuditRules.Check(new AuditFrame("t", Screen, [], new AuditPrompt(true, "Targets", true, "Pass", 1, false, false)))
+            .Should().BeEmpty();
+        LayoutAuditRules.Check(new AuditFrame("t", Screen, [], new AuditPrompt(true, "Targets", false, "", 0, true, false)))
+            .Where(f => f.Rule == LayoutAuditRules.Answerable).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void GlowColour_MustFollowTheFixedMeaning()
+    {
+        Check(Card("c", new Box(10, 10, 116, 162)) with { Glow = CardGlow.Playable, GlowColour = "gold" }).Should().BeEmpty();
+        Check(Card("c", new Box(10, 10, 116, 162)) with { Glow = CardGlow.Blocking, GlowColour = "cyan" })
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.GlowColour);
+    }
+
+    [Fact]
+    public void DimmedClickableCard_IsAFinding() =>
+        Check(Card("c", new Box(10, 10, 116, 162)) with { Dim = true, Clickable = true })
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.DimClickable);
+
+    [Fact]
+    public void Highlights_MustMatchThePromptsIds()
+    {
+        var offered = Make.Card("Goblin Guide", land: false, highlight: CardHighlight.Playable);
+        var other = Make.Card("Mountain");
+        var view = Make.View() with { You = Make.View().You with { Hand = [offered, other] } };
+        var allowed = LayoutAuditRules.AllowedGlows(view, Make.Priority(casts: [offered.InstanceId]));
+        AuditNode Node(CardView c, CardGlow g) => Card(c.Name, new Box(10, 600, 140, 195), BoardZone.Hand, c.InstanceId)
+            with { Glow = g, GlowColour = LayoutAuditRules.ColourOf(g) };
+
+        LayoutAuditRules.Check(new AuditFrame("t", Screen, [Node(offered, CardGlow.Playable), Node(other, CardGlow.None)], null, allowed))
+            .Should().BeEmpty();
+        LayoutAuditRules.Check(new AuditFrame("t", Screen, [Node(offered, CardGlow.None), Node(other, CardGlow.Playable)], null, allowed))
+            .Where(f => f.Rule == LayoutAuditRules.Highlights).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void ManaOnlyLand_MayNotGlow()
+    {
+        var land = Make.Card("Mountain", highlight: CardHighlight.Playable, activatable: [Make.Ability("Mana")]);
+        var view = Make.View() with { You = Make.View().You with { Lands = [land] } };
+        LayoutAuditRules.AllowedGlows(view, null)[land.InstanceId].Should().BeEquivalentTo([CardGlow.None]);
+    }
+
+    [Fact]
+    public void Orphans_AtOrigin_Moving_OutsideRegion_Duplicated()
+    {
+        var id = Guid.NewGuid();
+        Check(Card("c", new Box(0, 0, 120, 167), BoardZone.Stack)).Should().ContainSingle(f => f.Rule == LayoutAuditRules.Orphaned);
+        Check(Card("c", new Box(10, 10, 120, 167)) with { Moving = true }).Should().ContainSingle(f => f.Rule == LayoutAuditRules.Orphaned);
+        Check(Card("c", new Box(10, 10, 120, 167)) with { Region = new Box(900, 40, 180, 500) })
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.Orphaned);
+        Check(Card("a", new Box(10, 10, 120, 167), BoardZone.Stack, id), Card("b", new Box(10, 60, 120, 167), BoardZone.Stack, id))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.Orphaned);
+    }
+}

@@ -88,6 +88,8 @@ public partial class SessionHost : Node
         AddChild(new CardImages());
         if (Args.Has("autoplay")) AddChild(new Autoplay());
         if (Args.Has("gallery")) AddChild(new Gallery());
+        if (Args.Get("audit") is { Length: > 0 } auditDir)
+            AddChild(new VisualRecorder(auditDir, Args.Get("audit-layer") ?? (Args.Has("gallery") ? "gallery" : "live")));
         if (Args.Get("resolution") is { } res && res.Split('x') is [var w, var h]
             && int.TryParse(w, out var wi) && int.TryParse(h, out var hi))
             GetTree().Root.Size = new Vector2I(wi, hi);

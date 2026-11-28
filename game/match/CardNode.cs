@@ -395,6 +395,34 @@ public partial class CardNode : Control
 
     /// <summary>Centre of where the card is going (its last placement), not where a running
     /// tween has it now; null before it was ever placed.</summary>
+    // ── Read-only state for the layout audit (debug/LayoutAudit) ──
+    public CardGlow GlowKind => _glowKind < CardGlow.None ? CardGlow.None : _glowKind;
+    public bool IsDim => _dim;
+
+    /// <summary>The token the glow ring is drawn in ("gold", "cyan", "ember", "green"; "" without a glow).</summary>
+    public string GlowColourName => !_glow.Visible ? "" : _glowRing == Tokens.Gold ? "gold"
+        : _glowRing == Tokens.Cyan || _glowRing == Tokens.CyanBright ? "cyan"
+        : _glowRing == Tokens.Ember ? "ember" : _glowRing == Tokens.Green ? "green" : "other";
+
+    private Color _glowRing;
+
+    public bool IsMoving => _move != null && _move.IsValid() && _move.IsRunning();
+
+    /// <summary>Where the layout put this card is not where it is (after any move finished).</summary>
+    public bool OffTarget
+    {
+        get
+        {
+            if (_target is not { } p) return false;
+            var s = p.Rect.Width / Canonical.X;
+            var want = new Vector2(p.Rect.X, p.Rect.Y) - PivotOffset * (1 - s);
+            return Position.DistanceTo(want) > 1 || Mathf.Abs(Scale.X - s) > 0.01f;
+        }
+    }
+
+    /// <summary>A land pile this card belongs to (cards of one pile overlap by design).</summary>
+    public string? Pile { get; set; }
+
     public Vector2? RestCentre => _target is { } t ? new Vector2(t.Rect.CentreX, t.Rect.CentreY) : null;
 
     /// <summary>Last shown as a spell being cast (a cancelled cast may return it to the hand).</summary>
@@ -634,6 +662,7 @@ public partial class CardNode : Control
             CardGlow.Attacking => (Tokens.Ember, Tokens.EmberGlow),
             _ => (Tokens.Green, Tokens.GreenGlow),
         };
+        _glowRing = ring;
         var ringWidth = Mathf.Clamp(Mathf.RoundToInt(Tokens.RingWidth / _scale), 3, 6);
         _glow.AddThemeStyleboxOverride("panel", NightglassTheme.Glow(ring, halo, Canonical.X, ringWidth,
             glow == CardGlow.Chosen ? Tokens.GlowSize + 10 : Tokens.GlowSize));

@@ -88,11 +88,13 @@ public partial class Match : Control
         _oppFront = Region(166);
         _yourFront = Region(166);
         var yourLands = Region(100);
-        var handRoom = Region(150);
+        // The band starts LiftPlayable below the room's top, so a raised (playable) card reaches
+        // the room's top and no higher: it never covers your lands (layout audit, no-overlap).
+        var handRoom = Region(160);
         var handBand = HandBand = new Control { MouseFilter = MouseFilterEnum.Ignore };
         handRoom.AddChild(handBand);
         handBand.SetAnchorsPreset(LayoutPreset.FullRect);
-        handBand.OffsetTop = -16;
+        handBand.OffsetTop = Majik.Client.Ui.Layout.HandFanLayout.LiftPlayable;
         handBand.OffsetLeft = 40;
         handBand.OffsetRight = -40;
         _centre = VBox(0, oppLands, Spacer(), _oppFront, Region(40), _yourFront, Spacer(), yourLands, handRoom).Expand(true, true);

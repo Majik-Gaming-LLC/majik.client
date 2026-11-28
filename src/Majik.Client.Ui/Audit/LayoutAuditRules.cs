@@ -1,0 +1,349 @@
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Board;
+using Majik.Client.Ui.Layout;
+
+namespace Majik.Client.Ui.Audit;
+
+public enum Severity { Hard, Warning }
+
+/// <summary>One thing the layout audit found on one frame.</summary>
+public sealed record AuditFinding(string Scene, string Rule, Severity Severity, string NodePath, Box Rect, string Detail);
+
+/// <summary>What a node on screen is, for the audit.</summary>
+public enum AuditRole { Button, Card, Text, Other }
+
+/// <summary>
+/// One visible node of a settled frame, as the Godot side measured it (rects in logical pixels
+/// of the viewport; <see cref="FontPx"/> in physical pixels). The Godot collector only measures;
+/// every judgement is in <see cref="LayoutAuditRules"/>.
+/// </summary>
+public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
+{
+    /// <summary>A control the player can click or focus (button, card).</summary>
+    public bool Interactive { get; init; }
+
+    public bool Disabled { get; init; }
+
+    /// <summary>Under the modal layer (a prompt dialog, zone viewer).</summary>
+    public bool InModal { get; init; }
+
+    /// <summary>Inside a card (printed text on a card miniature).</summary>
+    public bool OnCard { get; init; }
+
+    /// <summary>Inside a scroll container (overflow scrolls by design).</summary>
+    public bool InScroll { get; init; }
+
+    // ── Text ──
+    public string? Text { get; init; }
+    public float FontPx { get; init; }
+    public float FontLogicalPx { get; init; }
+    public Rgba? Foreground { get; init; }
+    public Rgba? Background { get; init; }
+
+    /// <summary>The text does not fit its rect (trimmed, ellipsised or lines hidden).</summary>
+    public bool Overflows { get; init; }
+
+    // ── Cards ──
+    public BoardZone? Zone { get; init; }
+    public Guid? Key { get; init; }
+    public CardGlow Glow { get; init; }
+
+    /// <summary>The colour actually applied to the glow, by token name ("gold", "cyan", "ember", "green", "").</summary>
+    public string GlowColour { get; init; } = "";
+    public bool Dim { get; init; }
+    public bool Clickable { get; init; }
+    public bool Moving { get; init; }
+
+    /// <summary>The node is not where its layout put it (position differs from its target).</summary>
+    public bool OffTarget { get; init; }
+
+    /// <summary>The board region the node belongs in, when it has one.</summary>
+    public Box? Region { get; init; }
+
+    /// <summary>A land pile or attached group (cards in it may overlap).</summary>
+    public string? Group { get; init; }
+}
+
+/// <summary>The prompt side of a frame: what the screen must let the player answer.</summary>
+public sealed record AuditPrompt(
+    bool Pending,
+    string Kind,
+    bool PrimaryVisible,
+    string PrimaryLabel,
+    int AnswerControls,
+    bool ModalOpen,
+    bool ModalHasFocus);
+
+public sealed record AuditFrame(string Scene, Box Viewport, IReadOnlyList<AuditNode> Nodes, AuditPrompt? Prompt,
+    IReadOnlyDictionary<Guid, IReadOnlySet<CardGlow>>? AllowedGlows = null);
+
+/// <summary>
+/// The layout audit (layer 1 of the visual check): deterministic rules over a settled frame. Every
+/// rule is a hard failure; the exceptions are listed next to the rule with their reason.
+/// </summary>
+public static class LayoutAuditRules
+{
+    public const string OnScreen = "on-screen";
+    public const string NotClipped = "not-clipped";
+    public const string NoOverlap = "no-overlap";
+    public const string FontFloor = "legible-size";
+    public const string TextContrast = "legible-contrast";
+    public const string Answerable = "answerable";
+    public const string Highlights = "highlights-match";
+    public const string GlowColour = "glow-colour";
+    public const string DimClickable = "dim-not-clickable";
+    public const string Orphaned = "nothing-orphaned";
+
+    public static readonly string[] All =
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned];
+
+    /// <summary>Smallest text, in physical pixels: <c>Tokens.FontBodyMin</c> (13) at the smallest UI
+    /// scale (<c>Tokens.MinUiScale</c> 0.9) is 11.7; half a pixel of rounding is allowed.</summary>
+    public const float FontFloorPx = 11.2f;
+
+    /// <summary>Overlaps and edges closer than this (rounding, glow-less borders) are not findings.</summary>
+    public const float Tolerance = 1.5f;
+
+    public static IReadOnlyList<AuditFinding> Check(AuditFrame frame)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        var findings = new List<AuditFinding>();
+        CheckOnScreen(frame, findings);
+        CheckClipped(frame, findings);
+        CheckOverlap(frame, findings);
+        CheckLegible(frame, findings);
+        CheckAnswerable(frame, findings);
+        CheckHighlights(frame, findings);
+        CheckOrphans(frame, findings);
+        return findings;
+    }
+
+    private static AuditFinding Hard(AuditFrame f, string rule, AuditNode n, string detail) =>
+        new(f.Scene, rule, Severity.Hard, n.Path, n.Rect, detail);
+
+    // ── On screen ─────────────────────────────────────────────────────────
+    // Exception: a hand card sits partly below the window edge by design; it must keep
+    // HandFanLayout.MinRestVisible of its height in view (and all of its width). A control inside
+    // a scroll container is reached by scrolling (the deck list), so only the container counts.
+    private static void CheckOnScreen(AuditFrame f, List<AuditFinding> o)
+    {
+        var v = f.Viewport;
+        foreach (var n in f.Nodes.Where(n => n.Interactive && !n.InScroll))
+        {
+            var r = n.Rect;
+            var inX = r.X >= v.X - Tolerance && r.Right <= v.Right + Tolerance;
+            if (n.Role == AuditRole.Card && n.Zone == BoardZone.Hand)
+            {
+                var visible = VisibleFraction(r, v);
+                if (!inX || r.Y < v.Y - Tolerance || visible < HandFanLayout.MinRestVisible - 0.01f)
+                    o.Add(Hard(f, OnScreen, n, $"hand card shows {visible:P0} of its height (at least {HandFanLayout.MinRestVisible:P0}) or leaves the sides"));
+                continue;
+            }
+            if (!inX || r.Y < v.Y - Tolerance || r.Bottom > v.Bottom + Tolerance)
+                o.Add(Hard(f, OnScreen, n, $"{Describe(n)} is not fully inside the {v.Width}x{v.Height} viewport"));
+        }
+    }
+
+    /// <summary>Fraction of the rect's height inside the viewport.</summary>
+    public static float VisibleFraction(Box r, Box viewport)
+    {
+        if (r.Height <= 0) return 0;
+        var top = Math.Max(r.Y, viewport.Y);
+        var bottom = Math.Min(r.Bottom, viewport.Bottom);
+        return Math.Clamp((bottom - top) / r.Height, 0, 1);
+    }
+
+    // ── Not clipped ──────────────────────────────────────────────────────
+    // Exceptions: printed text on a card miniature (it is cut by design; the preview shows the
+    // card in full), and text inside a scroll container (it scrolls).
+    private static void CheckClipped(AuditFrame f, List<AuditFinding> o)
+    {
+        foreach (var n in f.Nodes.Where(n => n.Role == AuditRole.Text && n.Overflows && !n.OnCard && !n.InScroll))
+            o.Add(Hard(f, NotClipped, n, $"text does not fit: \"{Short(n.Text)}\""));
+    }
+
+    // ── No unintended overlap ────────────────────────────────────────────
+    /// <summary>Overlaps the design allows, each with its reason. Anything else is a finding.</summary>
+    public static readonly IReadOnlyList<(string Reason, Func<AuditNode, AuditNode, bool> Allows)> AllowedOverlaps =
+    [
+        ("hand fan neighbours overlap by design (HandFanLayout)", (a, b) => a.Zone == BoardZone.Hand && b.Zone == BoardZone.Hand),
+        ("stack column entries cascade by design (StackLayout)", (a, b) => a.Zone == BoardZone.Stack && b.Zone == BoardZone.Stack),
+        ("a modal sits over the dimmed board", (a, b) => a.InModal != b.InModal),
+        ("cards of one land pile overlap by design (LandGroups), and so do the cards of a row too long even at the minimum scale (RowLayout.Overlapping)",
+            (a, b) => a.Group != null && a.Group == b.Group),
+    ];
+
+    private static void CheckOverlap(AuditFrame f, List<AuditFinding> o)
+    {
+        var nodes = f.Nodes.Where(n => n.Interactive).ToList();
+        for (var i = 0; i < nodes.Count; i++)
+        for (var j = i + 1; j < nodes.Count; j++)
+        {
+            var (a, b) = (nodes[i], nodes[j]);
+            if (IsAncestor(a.Path, b.Path) || IsAncestor(b.Path, a.Path)) continue;
+            if (OverlapArea(a.Rect, b.Rect, Tolerance) <= 0) continue;
+            if (AllowedOverlaps.Any(x => x.Allows(a, b))) continue;
+            o.Add(Hard(f, NoOverlap, a, $"{Describe(a)} overlaps {Describe(b)} ({b.Path})"));
+        }
+    }
+
+    private static bool IsAncestor(string a, string b) => b.StartsWith(a + "/", StringComparison.Ordinal);
+
+    /// <summary>Area of the intersection after shrinking both rects by <paramref name="inset"/>.</summary>
+    public static float OverlapArea(Box a, Box b, float inset = 0)
+    {
+        var w = Math.Min(a.Right - inset, b.Right - inset) - Math.Max(a.X + inset, b.X + inset);
+        var h = Math.Min(a.Bottom - inset, b.Bottom - inset) - Math.Max(a.Y + inset, b.Y + inset);
+        return w > 0 && h > 0 ? w * h : 0;
+    }
+
+    // ── Legible ──────────────────────────────────────────────────────────
+    // Exceptions: printed text on a card miniature (the preview shows it full size); disabled
+    // controls (WCAG 1.4.3 exempts inactive components); text behind an open modal (under the
+    // scrim by design); text made invisible (alpha under 5%).
+    private static void CheckLegible(AuditFrame f, List<AuditFinding> o)
+    {
+        var modal = f.Prompt?.ModalOpen == true || f.Nodes.Any(n => n.InModal);
+        foreach (var n in f.Nodes.Where(n => n.Role == AuditRole.Text && !n.OnCard && !string.IsNullOrWhiteSpace(n.Text)))
+        {
+            if (n.Foreground is { A: < 0.05f }) continue;
+            if (modal && !n.InModal) continue;
+            if (n.FontPx > 0 && n.FontPx < FontFloorPx)
+                o.Add(Hard(f, FontFloor, n, $"{n.FontPx:0.#} px text (floor {FontFloorPx}): \"{Short(n.Text)}\""));
+            if (n.Disabled || n.Foreground is not { } fg || n.Background is not { } bg) continue;
+            var ratio = Contrast.Ratio(fg, bg);
+            var need = Contrast.Required(n.FontLogicalPx);
+            if (ratio < need - 0.005)
+                o.Add(Hard(f, TextContrast, n, $"contrast {ratio:0.00}:1 (needs {need}:1), {fg} on {bg}: \"{Short(n.Text)}\""));
+        }
+    }
+
+    // ── Answerable ───────────────────────────────────────────────────────
+    private static void CheckAnswerable(AuditFrame f, List<AuditFinding> o)
+    {
+        if (f.Prompt is not { Pending: true } p) return;
+        var at = new AuditNode("prompt", AuditRole.Other, f.Viewport);
+        if (p.AnswerControls == 0)
+            o.Add(Hard(f, Answerable, at, $"{p.Kind}: no enabled, visible, focusable control answers it"));
+        if (!p.PrimaryVisible || string.IsNullOrWhiteSpace(p.PrimaryLabel))
+            o.Add(Hard(f, Answerable, at, $"{p.Kind}: the primary action is hidden or unlabelled"));
+        if (p.ModalOpen && !p.ModalHasFocus)
+            o.Add(Hard(f, Answerable, at, $"{p.Kind}: the modal has no focused control"));
+    }
+
+    // ── Highlights match the prompt ─────────────────────────────────────
+    /// <summary>The token each glow must be drawn in (fixed colour meaning).</summary>
+    public static string ColourOf(CardGlow glow) => glow switch
+    {
+        CardGlow.Playable => "gold",
+        CardGlow.Selectable or CardGlow.Chosen => "cyan",
+        CardGlow.Attacking => "ember",
+        CardGlow.Blocking => "green",
+        _ => "",
+    };
+
+    private static bool Actionable(CardGlow g) => g is CardGlow.Playable or CardGlow.Selectable or CardGlow.Chosen;
+
+    private static void CheckHighlights(AuditFrame f, List<AuditFinding> o)
+    {
+        foreach (var n in f.Nodes.Where(n => n.Role == AuditRole.Card))
+        {
+            if (n.Glow != CardGlow.None && n.GlowColour != ColourOf(n.Glow))
+                o.Add(Hard(f, GlowColour, n, $"{n.Glow} glow drawn {Or(n.GlowColour)}, must be {ColourOf(n.Glow)}"));
+            if (n.Dim && n.Clickable)
+                o.Add(Hard(f, DimClickable, n, "a dimmed card is clickable"));
+            if (f.AllowedGlows == null || n.Key is not Guid key || n.InModal) continue;
+            if (n.Zone is not (BoardZone.Hand or BoardZone.Battlefield)) continue;
+            var allowed = f.AllowedGlows.TryGetValue(key, out var set) ? set : NoneOnly;
+            if (!allowed.Contains(n.Glow))
+                o.Add(Hard(f, Highlights, n, $"glows {n.Glow}; the prompt allows {string.Join("/", allowed)}"));
+            else if (n.Dim && allowed.Any(Actionable) && Actionable(n.Glow))
+                o.Add(Hard(f, Highlights, n, "offered by the prompt but dimmed"));
+        }
+    }
+
+    private static readonly IReadOnlySet<CardGlow> NoneOnly = new HashSet<CardGlow> { CardGlow.None };
+
+    /// <summary>
+    /// The glows each card may show for this view and prompt, from the view's highlights (which
+    /// come only from ids the prompt carries) and the fixed colour meaning. Cards not listed may
+    /// only show none.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, IReadOnlySet<CardGlow>> AllowedGlows(MatchView view, PromptModel? prompt)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        var map = new Dictionary<Guid, IReadOnlySet<CardGlow>>();
+        foreach (var card in view.You.Battlefield.Concat(view.Opponent.Battlefield).Concat(view.You.Hand))
+        {
+            var set = new HashSet<CardGlow>();
+            switch (card.Highlight)
+            {
+                // A permanent whose only offered abilities are mana abilities does not glow (CardVisuals).
+                case CardHighlight.Playable when IsBattlefield(view, card) && CardVisuals.IsManaOnly(card):
+                    set.Add(CardGlow.None);
+                    break;
+                case CardHighlight.Playable:
+                    set.Add(CardGlow.Playable);
+                    // A declared attacker / assigned blocker stays clickable (to undo) in its state colour.
+                    if (prompt is AttackersPrompt) set.Add(CardGlow.Attacking);
+                    if (prompt is BlockersPrompt) set.Add(CardGlow.Blocking);
+                    break;
+                case CardHighlight.Selectable:
+                    set.Add(CardGlow.Selectable);
+                    set.Add(CardGlow.Chosen);
+                    // Mana sources being chosen for a payment.
+                    if (prompt is PayManaPrompt) set.Add(CardGlow.None);
+                    break;
+                case CardHighlight.Attacking:
+                    set.Add(CardGlow.Attacking);
+                    // An armed blocker's possible attackers are its targets (CombatGlow.AttackerToBlock).
+                    if (prompt is BlockersPrompt) { set.Add(CardGlow.Selectable); set.Add(CardGlow.Chosen); }
+                    break;
+                default:
+                    set.Add(CardGlow.None);
+                    break;
+            }
+            // The card a payment is for glows ember while its spell is not on the stack yet.
+            if (prompt is PayManaPrompt { PaysFor: { } pays } && pays.SourceCardId == card.InstanceId) set.Add(CardGlow.Attacking);
+            map[card.InstanceId] = set;
+        }
+        return map;
+    }
+
+    private static bool IsBattlefield(MatchView view, CardView card) =>
+        view.You.Battlefield.Contains(card) || view.Opponent.Battlefield.Contains(card);
+
+    // ── Nothing orphaned ─────────────────────────────────────────────────
+    private static void CheckOrphans(AuditFrame f, List<AuditFinding> o)
+    {
+        var cards = f.Nodes.Where(n => n.Role == AuditRole.Card && !n.InModal).ToList();
+        foreach (var n in cards)
+        {
+            if (Math.Abs(n.Rect.X) < 0.5f && Math.Abs(n.Rect.Y) < 0.5f)
+                o.Add(Hard(f, Orphaned, n, "card node at (0,0)"));
+            if (n.Moving) o.Add(Hard(f, Orphaned, n, "card still moving after the frame settled"));
+            else if (n.OffTarget) o.Add(Hard(f, Orphaned, n, "card is not at the place its layout gave it"));
+            if (n.Region is { } region && !Inside(Centre(n.Rect), region, 24))
+                o.Add(Hard(f, Orphaned, n, $"card centre outside its {n.Zone} region {region}"));
+        }
+        foreach (var dup in cards.Where(n => n.Key != null).GroupBy(n => n.Key).Where(g => g.Count() > 1))
+            o.Add(Hard(f, Orphaned, dup.First(), $"{dup.Count()} card nodes for one id {dup.Key}"));
+    }
+
+    private static (float X, float Y) Centre(Box b) => (b.CentreX, b.CentreY);
+
+    private static bool Inside((float X, float Y) p, Box r, float slack) =>
+        p.X >= r.X - slack && p.X <= r.Right + slack && p.Y >= r.Y - slack && p.Y <= r.Bottom + slack;
+
+    private static string Describe(AuditNode n) => n.Role switch
+    {
+        AuditRole.Card => $"{n.Zone} card",
+        AuditRole.Button => $"button \"{Short(n.Text)}\"",
+        _ => n.Role.ToString().ToLowerInvariant(),
+    };
+
+    private static string Or(string s) => s.Length == 0 ? "without colour" : s;
+
+    private static string Short(string? s) => s is null ? "" : s.Length <= 60 ? s.Replace('\n', ' ') : s[..57].Replace('\n', ' ') + "...";
+}

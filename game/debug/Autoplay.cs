@@ -60,6 +60,12 @@ public partial class Autoplay : Node
             AddChild(_live);
             _turns = a.GetInt("turns", 6);
         }
+        if (a.Has("audit-every") && a.Get("audit") is { Length: > 0 } auditDir)
+        {
+            _every = new Screenshots(System.IO.Path.Combine(auditDir, "img")) { Settle = 0.5 };
+            AddChild(_every);
+            _turns = a.GetInt("turns", 0);
+        }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(1, $"unhandled exception: {e.ExceptionObject}");
         Log($"autoplay: policy={_answerer.Policy} games={_gamesWanted} seed={a.GetInt("seed", 1)}");
     }
@@ -84,7 +90,7 @@ public partial class Autoplay : Node
 
     public override void _Process(double delta)
     {
-        if (_done || _shots is { Busy: true } || _live is { Busy: true }) return;
+        if (_done || _shots is { Busy: true } || _live is { Busy: true } || _every is { Busy: true }) return;
         var host = SessionHost.Instance;
         var scene = GetTree().CurrentScene;
         if (scene != _scene)
@@ -156,7 +162,7 @@ public partial class Autoplay : Node
             vm.Changed += Progress;
         }
         if (vm.Ended != null || vm.IsSubmitting) return;
-        if (_live != null && vm.View.TurnNumber > _turns)
+        if ((_live != null || (_every != null && _turns > 0)) && vm.View.TurnNumber > _turns)
         {
             Log($"live: {_turns} turns played");
             Succeed();
@@ -179,10 +185,25 @@ public partial class Autoplay : Node
         if (_sinceAnswer < _delay) return;
         if (GetTree().CurrentScene is Match match && match.TryDebugShot(prompt, _shots, _prompted)) return;
         if (_live != null && LiveShot(host, vm, prompt)) return;
+        if (_every != null && EveryShot(host, vm, prompt)) return;
 
         var state = host.Session?.GetState();
         if (state == null) return;
         GameCommandAnswer(vm, prompt, state);
+    }
+
+    private Screenshots? _every;
+    private PromptModel? _everyShot;
+    private int _everyCount;
+
+    // --audit-every: capture (and so audit) the settled screen at every prompt for the viewer.
+    private bool EveryShot(SessionHost host, MatchViewModel vm, PromptModel prompt)
+    {
+        if (ReferenceEquals(prompt, _everyShot)) return _every!.Busy;
+        _everyShot = prompt;
+        var o = host.Options!;
+        var name = $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-{++_everyCount:000}-{LiveKind(prompt, vm.View)}".ToLowerInvariant();
+        return _every!.Take(name);
     }
 
     // The first time each prompt kind comes up, capture the screen as the player sees it.

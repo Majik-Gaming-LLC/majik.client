@@ -120,6 +120,15 @@ public partial class BoardView : Control
         Layout(pass);
     }
 
+    private readonly Dictionary<Guid, string?> _pileOf = new();
+    private readonly Dictionary<Guid, Box> _regionOf = new();
+
+    /// <summary>Audit: the region (board coordinates) the last layout put this card in.</summary>
+    public Box? RegionOf(Guid key) => _regionOf.TryGetValue(key, out var b) ? b : null;
+
+    /// <summary>Audit: every live card node (not leaving).</summary>
+    public IEnumerable<CardNode> LiveNodes => GetChildren().OfType<CardNode>().Where(n => !n.Leaving);
+
     public CardNode? NodeOf(Guid key) => _nodes.TryGetValue(key, out var n) && !n.Leaving ? n : null;
 
     /// <summary>Centre of a card's resting place in this control's coordinates.</summary>
@@ -139,6 +148,8 @@ public partial class BoardView : Control
     {
         var view = _view!;
         var wants = new List<Want>();
+        _pileOf.Clear();
+        _regionOf.Clear();
 
         void Row(IReadOnlyList<CardView> cards, Control region, Vector2 size, float gap, RowAlign align, int zBase)
         {
@@ -152,6 +163,9 @@ public partial class BoardView : Control
                 for (var m = 0; m < pile.Count; m++)
                 {
                     var rect = m == 0 ? slot.Top : slot.Behind ?? slot.Top;
+                    // A row too long even at the minimum scale overlaps evenly (RowLayout): one group.
+                    _pileOf[pile.Members[m].InstanceId] = row.Overlapping ? $"row:{zBase}" : pile.Count > 1 ? $"pile:{pile.Top.InstanceId}" : null;
+                    _regionOf[pile.Members[m].InstanceId] = BoxOf(region);
                     wants.Add(new Want(pile.Members[m].InstanceId, pile.Members[m], null, BoardZone.Battlefield,
                         new Placement(rect, slot.RotationDegrees, 0), zBase + i * 4 + (m == 0 ? 2 : 1), m <= 1, m == 0 ? pile.Count : 0));
                 }
@@ -170,6 +184,9 @@ public partial class BoardView : Control
         // The window's bottom edge, in board coordinates: the fan keeps the top of each card above it.
         var fan = HandFanLayout.Arrange(hand.Count, BoxOf(HandBand), Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover,
             visibleBottom: GetViewportRect().Size.Y - GetGlobalRect().Position.Y);
+        var band = BoxOf(HandBand);
+        for (var i = 0; i < hand.Count; i++)
+            _regionOf[hand[i].InstanceId] = new Box(band.X, band.Y - Tokens.CardHand.Y, band.Width, band.Height + 2 * Tokens.CardHand.Y);
         for (var i = 0; i < hand.Count; i++)
             wants.Add(new Want(hand[i].InstanceId, hand[i], null, BoardZone.Hand, fan[i], 6000 + fan[i].Z, true, 0));
         // How much of each covered hand card's left edge stays in view (canonical pixels).
@@ -179,6 +196,8 @@ public partial class BoardView : Control
                 strips[hand[i].InstanceId] = (fan[i + 1].Rect.X - fan[i].Rect.X) / (fan[i].Rect.Width / CardNode.Canonical.X);
 
         var stack = StackLayout.Arrange(view.Stack.Count, BoxOf(StackColumn), Tokens.CardStack.X, Tokens.CardStack.Y);
+        for (var i = 0; i < view.Stack.Count; i++)
+            _regionOf[view.Stack[i].Id] = BoxOf(StackColumn);
         for (var i = 0; i < view.Stack.Count; i++)
             wants.Add(new Want(view.Stack[i].Id, null, view.Stack[i], BoardZone.Stack, stack[i], 5000 + stack[i].Z, true, 0));
 
@@ -198,6 +217,7 @@ public partial class BoardView : Control
             }
             var zoneChanged = node!.Zone != w.Zone;
             node.Card = w.Card;
+            node.Pile = _pileOf.GetValueOrDefault(w.Key);
             node.Zone = w.Zone;
             node.Visible = w.Visible;
             node.ZIndex = 0;

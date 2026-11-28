@@ -73,11 +73,13 @@ public abstract class ModalController : PromptController
     protected void Rebuild()
     {
         if (Shell == null) return;
+        var focus = Shell.FocusIndex();
         Shell.ClearBody();
         Shell.ClearButtons();
         Build(Shell);
         // Next to the buttons the player just pressed; the selection is kept for a retry.
         if (Screen.Rejection is { } r) Shell.Body.AddChild(Label(r, V.Warning, HorizontalAlignment.Center, wrap: true));
+        Shell.EnsureFocus(focus);
     }
 
     protected abstract void Build(ModalShell shell);
