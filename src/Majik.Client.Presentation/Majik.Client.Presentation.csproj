@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Presentation layer: view state, prompt models, intents. No Godot reference.
+       Public API may expose only Majik.Core.Api DTOs/commands and Session types. -->
+  <PropertyGroup>
+    <RootNamespace>Majik.Client.Presentation</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Majik.Client.Session\Majik.Client.Session.csproj" />
+  </ItemGroup>
+
+</Project>

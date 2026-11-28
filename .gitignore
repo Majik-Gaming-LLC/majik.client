@@ -1,0 +1,49 @@
+# .NET build output
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# IDEs
+.vs/
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.user
+*.userprefs
+*.suo
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Test results
+[Tt]est[Rr]esult*/
+*.trx
+[Cc]overage*/
+coverage.cobertura.xml
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+packages/
+
+# Godot (game/ project, added by a later task)
+.godot/
+.mono/
+*.import
+export_presets.cfg.bak
+
+# Local tool downloads (Godot binaries/export templates fetched by tools/get-godot.ps1)
+tools/godot/
+
+# Export output
+dist/
+
+# Local env
+.env
+.env.local

@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Session layer: wraps the engine's GameFacade behind IGameSession.
+       May use engine types internally; never references Godot. -->
+  <PropertyGroup>
+    <RootNamespace>Majik.Client.Session</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MajikCoreDir)Majik.Core\Majik.Core.csproj" />
+    <ProjectReference Include="$(MajikCoreDir)Majik.Core.Api\Majik.Core.Api.csproj" />
+    <ProjectReference Include="$(MajikCoreDir)Majik.Bot\Majik.Bot.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majik.Client.Session.Tests" />
+  </ItemGroup>
+
+</Project>
