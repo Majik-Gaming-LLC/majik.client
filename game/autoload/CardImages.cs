@@ -37,6 +37,7 @@ public partial class CardImages : Node
 
     public override void _ExitTree()
     {
+        if (!_cache.Offline) GD.Print($"[images] {_cache.RequestCount} requests to Scryfall this run");
         _cache.Dispose();
         if (Instance == this) Instance = null;
     }
@@ -57,16 +58,27 @@ public partial class CardImages : Node
         }
     }
 
-    /// <summary>Resolve a deck's images ahead of the match (one request per 75 names).</summary>
-    public void Prefetch(IEnumerable<string> names)
+    /// <summary>Fetch a deck's images ahead of the match (one lookup per 75 names, then one
+    /// request per image, rate-limited by the cache). Completes when every image is on disk or
+    /// known missing; offline it completes at once.</summary>
+    public Task Prefetch(IEnumerable<string> names)
     {
-        var list = names.ToList();
-        _ = Task.Run(async () =>
+        var list = names.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (_cache.Offline) return Task.CompletedTask;
+        return Task.Run(async () =>
         {
             await _cache.PrefetchAsync(list).ConfigureAwait(false);
-            foreach (var n in list.Distinct()) _ = _cache.GetAsync(n);
+            await Task.WhenAll(list.Select(n => _cache.GetAsync(n))).ConfigureAwait(false);
         });
     }
+
+    public bool Online => !_cache.Offline;
+
+    /// <summary>Images of <paramref name="names"/> already on disk, of how many.</summary>
+    public (int Cached, int Total) Cached(IEnumerable<string> names) => _cache.Cached(names);
+
+    /// <summary>HTTP requests sent this run.</summary>
+    public int RequestCount => _cache.RequestCount;
 
     /// <summary>The cached texture for <paramref name="cardName"/>, or null (then
     /// <paramref name="onReady"/> runs on the main thread once it arrives, if it ever does).</summary>

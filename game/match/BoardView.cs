@@ -276,7 +276,7 @@ public partial class BoardView : Control
     {
         if (w.Item is { } item)
         {
-            node.SetFace(CardFace.ForStackItem(item, Cards));
+            node.SetFace(CardFace.ForStackItem(item, Cards, item.SourceCardId is Guid source ? _view?.FindCard(source) : null));
             var fallback = new CardLook(item.IsSelectable ? CardGlow.Selectable : CardGlow.Attacking, false);
             var look = _overlay.StackLook(item, fallback);
             node.SetLook(look.Glow, look.Dim);

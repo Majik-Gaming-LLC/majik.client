@@ -73,8 +73,11 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `PlayerView.ShortName`; the full "Bot — Burn" only on the plate); a tap folded into its
   mana ability / attack / activation and targets folded into the cast line become minor;
   consecutive mana abilities of one payment are one line ("You tap Steam Vents and Mountain
-  for {U}{R}"); a counter names its source or says the targets are gone; masked or unknown
-  names read "a card" / "a permanent", never an id.
+  for {U}{R}"); the payment right before a cast goes on the cast line ("Bot casts Goblin Guide
+  ({R})"); a permanent spell's resolve and enter are one line; a counter names its source or
+  says the targets are gone; masked or unknown names read "a card" / "a permanent", never an
+  id. `Match/LogSections` gives the reader's log: chronological, minor lines out, each turn's
+  header ("Turn 3 · Your turn") above its lines.
 - Several modes (CR 700.2) arrive as a `ChoicePrompt` with `Modes` (`IsModes`); its text is
   the printed pick words (`ChoicePrompt.ModeWords`: "Choose two", "Choose one or both").
 - Face-down permanents (CR 708): `CardView.IsFaceDown`, and `FaceDownCard` for the controller
@@ -86,13 +89,16 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `Cards/ScryfallImageCache` (`ICardImageCache`) fetches card images. Scryfall's rules, which
   it enforces: a generic `User-Agent` (`MajikClient/0.1`) and an `Accept` header on every
   request; at most 10 requests a second (at least 100 ms apart); honour 429 / Retry-After;
-  cache forever and never re-download. Only the card name is sent. Tests use a fake
+  cache forever and never re-download. Only the card name is sent. `RequestCount` and
+  `Cached(names)` report what a run fetched and what is on disk. Tests use a fake
   `HttpMessageHandler`; automated tests never touch the network.
 
 ## Godot project (game/)
 
 - `autoload/SessionHost` owns the session and the `MatchViewModel` (created on the main
-  thread) and calls `Pump()` every frame. Screens: `scenes/` MainMenu, DeckSelect, Loading,
+  thread) and calls `Pump()` every frame. Starting a game prefetches both decks' images
+  (online only); Loading shows "Fetching card images: n of N" and the match starts when they
+  are in or after `SessionHost.ImageWait` (12 s), late images popping in. Screens: `scenes/` MainMenu, DeckSelect, Loading,
   Match, GameOver.
 - Theme: every colour and size is in `theme/Tokens.cs`; `theme/NightglassTheme.cs` builds the
   one `Theme` (type variations in `NightglassTheme.V`). No per-node colour overrides outside
@@ -102,15 +108,24 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `match/BoardView` keeps one `CardNode` per instance id; positions come from region
   controls plus `Majik.Client.Ui.Layout`. `match/prompts/` has one controller per prompt
   family (`PromptController.For`), each turning clicks into an `Intents` call.
+- Priority words (`Ui.Interaction.PriorityCopy`) are literal: "Bot's X will resolve if you
+  pass" with "Pass"; "Resolve" only when the top object is yours; "Pass" on an empty stack
+  (the prompt does not say what passing leads to). A modal prompt leaves the status area at
+  "Answer the question"; the question is only in the modal.
 - Client pass preference: `AutoPass` passes a priority window whose only actions are mana
   abilities unless Full control or a phase stop (bot's turn) says otherwise. It decides no
   legality.
 - Stack nodes are keyed by stack id (each trigger firing has its own). A spell being cast is
   one continuous node: `BoardView.Continue` re-keys the hand card's node to the new stack entry
   (and back on a cancelled cast), paired by `StackObjectDto.SourceCardId` (`Ui.Board.CastContinuity`),
-  never by name. Hovering an ability on the stack rings its source permanent.
+  never by name. Hovering an ability on the stack rings its source permanent. An ability is
+  drawn over its source card, dimmed (`CardFace.Source`), with its description in a panel; the
+  preview shows the source card in full (the stack DTO carries no ability text).
 - The opponent's hand is a row of card backs over the top edge (`HiddenHandLayout`, at most
-  seven then "+N"), drawn under the board. Mana costs are pips from `Tokens.Mana*`
+  seven; land-card size, 42% showing, the count beside them), drawn under the board. The log
+  panel is oldest-first and follows new lines unless scrolled up ("New entries" jumps back).
+  A tapped text frame draws its name upright. `HandFanLayout.MinRestVisible`: every hand card
+  at rest keeps its top 62% above the window edge. Mana costs are pips from `Tokens.Mana*`
   (`theme/ManaPips`; chips in the log). A covered hand card shows a cost chip, and its name
   only when the printed name is cut (`Ui.Board.HandTab`, `TextFit`).
 - `Majik.Client.Ui.Layout`: `StackLayout` keeps tilted cards inside the column (the caption

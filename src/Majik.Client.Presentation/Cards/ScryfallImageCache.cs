@@ -117,6 +117,18 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         }
     }
 
+    private int _requests;
+
+    /// <summary>HTTP requests this cache has sent (lookups, images and retries).</summary>
+    public int RequestCount => Volatile.Read(ref _requests);
+
+    /// <summary>How many of the distinct <paramref name="cardNames"/> have an image on disk.</summary>
+    public (int Cached, int Total) Cached(IEnumerable<string> cardNames)
+    {
+        var names = cardNames.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return (names.Count(n => TryGetCached(n) != null), names.Count);
+    }
+
     public async Task PrefetchAsync(IEnumerable<string> cardNames, CancellationToken ct = default)
     {
         var names = cardNames.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase)
@@ -244,6 +256,7 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
                 if (since < MinInterval) await _delay(MinInterval - since, ct).ConfigureAwait(false);
                 _lastRequest = DateTime.UtcNow;
                 using var request = make();
+                Interlocked.Increment(ref _requests);
                 response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
                 _lastRequest = DateTime.UtcNow;
             }

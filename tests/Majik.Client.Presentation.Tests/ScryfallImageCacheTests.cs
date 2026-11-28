@@ -161,6 +161,26 @@ public sealed class ScryfallImageCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task RequestCount_CountsEveryRequest_AndAWarmCacheMakesNone()
+    {
+        var deck = new[] { "Goblin Guide", "Lightning Bolt", "Goblin Guide" };
+        foreach (var n in deck) _fake.Card(n);
+        using (var cold = Cache())
+        {
+            cold.Cached(deck).Should().Be((0, 2));
+            await cold.PrefetchAsync(deck);
+            foreach (var n in deck) await cold.GetAsync(n);
+            cold.RequestCount.Should().Be(_fake.Requests.Count).And.Be(3, "one lookup for both names, one image each");
+            cold.Cached(deck).Should().Be((2, 2));
+        }
+
+        using var warm = Cache();
+        await warm.PrefetchAsync(deck);
+        foreach (var n in deck) await warm.GetAsync(n);
+        warm.RequestCount.Should().Be(0);
+    }
+
+    [Fact]
     public void Key_IsStableAndFileSafe()
     {
         var key = ScryfallImageCache.KeyFor("Ragavan, Nimble Pilferer");

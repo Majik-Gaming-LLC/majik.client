@@ -197,7 +197,6 @@ public partial class DeckSelect : Control
     public void StartGame()
     {
         var seed = int.TryParse(_seed.Text.Trim(), out var n) ? n : System.Random.Shared.Next(1, 1_000_000);
-        CardImages.Instance?.Prefetch(BuiltInDecks.GetCardNames(Host.ChosenDeck!).Concat(BuiltInDecks.GetCardNames(Host.ChosenBotDeck!)));
         Host.StartLocalGame(new LocalGameOptions("You", Host.ChosenDeck!, Host.ChosenBotDeck!, seed));
     }
 

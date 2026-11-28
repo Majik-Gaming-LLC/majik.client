@@ -23,6 +23,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// enlarged preview. Null for everyone else.</summary>
     public CardFace? Peek { get; init; }
 
+    /// <summary>An ability on the stack: the card it comes from (drawn dimmed under the
+    /// ability's own panel; its printed text in the enlarged preview). Null when unknown or hidden.</summary>
+    public CardFace? Source { get; init; }
+
     public static CardFace From(CardView card, ICardInfoService cards)
     {
         ArgumentNullException.ThrowIfNull(card);
@@ -60,7 +64,8 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     }
 
     /// <summary>A stack object: a spell shows its card; an ability shows its description on a plain frame.</summary>
-    public static CardFace ForStackItem(StackItemView item, ICardInfoService cards)
+    /// <param name="source">The ability's source card (<see cref="StackItemView.SourceCardId"/>), if the view has it.</param>
+    public static CardFace ForStackItem(StackItemView item, ICardInfoService cards, CardView? source = null)
     {
         ArgumentNullException.ThrowIfNull(item);
         var info = cards.Get(item.Description);
@@ -68,7 +73,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             return FromName(item.Description, cards);
         // The description is the title (it stays when the small frame drops its rules text);
         // the kind is the type line.
-        return new CardFace(item.Description, "", Humanize(item.Kind), "", null, null, null, false);
+        return new CardFace(item.Description, "", Humanize(item.Kind), "", null, null, null, false)
+        {
+            Source = source is { IsHidden: false, IsFaceDown: false } ? From(source, cards) with { Counters = null, PowerToughness = null } : null,
+        };
     }
 
     public static string? CountersText(IReadOnlyDictionary<string, int> counters) =>

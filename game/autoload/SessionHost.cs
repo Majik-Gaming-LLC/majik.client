@@ -122,6 +122,12 @@ public partial class SessionHost : Node
         StartError = null;
         _abandonStart = false;
         _starting = Task.Run(() => LocalGameSession.Start(options));
+        // Both decks' images, fetched while the engine starts; the match waits for them up to
+        // ImageWait, then starts anyway and late images pop in as they arrive.
+        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.BotDeck))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
+        _imageDeadline = Time.GetTicksMsec() + (ulong)ImageWait.TotalMilliseconds;
         GoTo(Screens.Loading);
     }
 
@@ -134,6 +140,18 @@ public partial class SessionHost : Node
         ViewModel = new MatchViewModel(session, CardInfoService.Shared);
         GoTo(Screens.Match);
     }
+
+    public static readonly TimeSpan ImageWait = TimeSpan.FromSeconds(12);
+
+    /// <summary>The card names of the match being started (for the loading screen's progress).</summary>
+    public IReadOnlyList<string> ImageNames { get; private set; } = [];
+
+    private Task _images = Task.CompletedTask;
+    private ulong _imageDeadline;
+    private LocalGameSession? _ready;
+
+    /// <summary>The engine is ready and the match waits for card images.</summary>
+    public bool WaitingForImages => _ready != null;
 
     /// <summary>Leave the loading screen before the game is ready.</summary>
     public void AbandonStart() => _abandonStart = true;
@@ -162,9 +180,17 @@ public partial class SessionHost : Node
             {
                 Track(starting.Result.DisposeAsync().AsTask());
             }
+            else _ready = starting.Result;
+        }
+        if (_ready != null && (_abandonStart || _images.IsCompleted || Time.GetTicksMsec() >= _imageDeadline))
+        {
+            var ready = _ready;
+            _ready = null;
+            if (_abandonStart) Track(ready.DisposeAsync().AsTask());
             else
             {
-                Session = starting.Result;
+                if (!_images.IsCompleted) GD.Print($"[images] starting the match before every image arrived ({CardImages.Instance?.Cached(ImageNames)})");
+                Session = ready;
                 // Constructed here, on the main thread, which from now on owns it.
                 ViewModel = new MatchViewModel(Session, CardInfoService.Shared);
                 GoTo(Screens.Match);

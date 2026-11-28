@@ -151,6 +151,32 @@ public partial class CardNode : Control
         _stripTab.Visible = false;
         AddChild(_stripTab);
 
+        // A tapped text frame: the frame turns, the name stays upright (centred, up to two lines).
+        _uprightName = Label("", V.CardName, HorizontalAlignment.Center, wrap: true);
+        _uprightName.AutowrapMode = TextServer.AutowrapMode.Word;
+        _uprightName.VerticalAlignment = VerticalAlignment.Center;
+        _uprightName.MaxLinesVisible = 2;
+        _uprightName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _uprightName.MouseFilter = MouseFilterEnum.Ignore;
+        _uprightName.Visible = false;
+        AddChild(_uprightName);
+
+        // An ability on the stack over its source card: a scrim dims the card, a panel names the ability.
+        var scrim = new StyleBoxFlat { BgColor = new Color(Tokens.TableEdge, 0.55f) };
+        scrim.SetCornerRadiusAll(Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction));
+        _abilityScrim = new Panel { MouseFilter = MouseFilterEnum.Ignore, Visible = false, Size = Canonical };
+        _abilityScrim.AddThemeStyleboxOverride("panel", scrim);
+        AddChild(_abilityScrim);
+        _abilityTitle = Label("", V.CardName, HorizontalAlignment.Center, wrap: true);
+        _abilityTitle.AutowrapMode = TextServer.AutowrapMode.Word;
+        _abilityTitle.MaxLinesVisible = 3;
+        _abilityTitle.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _abilityKind = Label("", V.Small, HorizontalAlignment.Center);
+        _abilityPanel = Panel(V.BadgePanel, VBox(2, _abilityTitle, _abilityKind));
+        _abilityPanel.MouseFilter = MouseFilterEnum.Ignore;
+        _abilityPanel.Visible = false;
+        AddChild(_abilityPanel);
+
         (_ptBadge, _pt) = Badge(V.BadgePanel, V.Badge);
         (_counterBadge, _counters) = Badge(V.BadgePanel, V.Small);
         (_tagPill, _tag) = Badge(V.Pill, V.Tag);
@@ -303,6 +329,8 @@ public partial class CardNode : Control
     {
         _stripTab.Visible = text != null;
         _handStrip = null;
+        _bottomStrip = text != null;
+        UpdateAbilityPanel(Mathf.Clamp(1f / _scale, 1f, 1.6f));
         if (text == null) return;
         _stripPips.Visible = false;
         _stripText.Visible = true;
@@ -393,6 +421,52 @@ public partial class CardNode : Control
     }
 
     private float _badgeRotation = float.NaN;
+    private readonly Label _uprightName;
+    private readonly Panel _abilityScrim;
+    private readonly PanelContainer _abilityPanel;
+    private readonly Label _abilityTitle, _abilityKind;
+    private bool _bottomStrip;
+
+    private void UpdateAbilityPanel(float k)
+    {
+        var show = Face.Source != null;
+        _abilityScrim.Visible = show;
+        // A covered stack entry names itself in its bottom strip; the panel would only peek out.
+        _abilityPanel.Visible = show && !_bottomStrip;
+        if (!show) return;
+        _abilityTitle.Text = Face.Name;
+        _abilityKind.Text = Face.TypeLine;
+        // Readable at any card scale: laid out at on-screen size, across the card's lower half.
+        var width = (Canonical.X - 12) / k;
+        _abilityPanel.Scale = new Vector2(k, k);
+        _abilityPanel.CustomMinimumSize = new Vector2(width, 0);
+        _abilityPanel.ResetSize();
+        var size = _abilityPanel.GetCombinedMinimumSize();
+        _abilityPanel.Size = size;
+        _abilityPanel.Position = new Vector2(6, Canonical.Y * 0.58f - size.Y * k / 2);
+    }
+
+    // A turned text frame (tapped, about 90 degrees) shows its name upright instead of sideways.
+    private void UpdateUprightName(float k, Vector2 half)
+    {
+        var turned = Mathf.Abs(Mathf.Sin(Rotation)) > 0.7f;
+        var show = turned && _frame.Visible && !Face.IsHidden && Face.Name.Length > 0;
+        _uprightName.Visible = show;
+        _full.Modulate = _compact.Modulate = show ? Colors.Transparent : Colors.White;
+        if (!show) return;
+        _uprightName.Text = Face.Name;
+        // Lay it out in screen space: the turned card's on-screen width, less a margin.
+        var width = (half.X * 2 - 16) / k;
+        _uprightName.Scale = new Vector2(k, k);
+        _uprightName.CustomMinimumSize = new Vector2(width, 0);
+        _uprightName.Size = new Vector2(width, 0);
+        _uprightName.ResetSize();
+        var size = new Vector2(width, _uprightName.GetCombinedMinimumSize().Y);
+        _uprightName.Size = size;
+        _uprightName.PivotOffset = size / 2;
+        _uprightName.Rotation = -Rotation;
+        _uprightName.Position = Canonical / 2 - size / 2;
+    }
 
     public override void _Process(double delta)
     {
@@ -425,25 +499,27 @@ public partial class CardNode : Control
     /// <summary>Show <paramref name="face"/>: the cached image if there is one, else the text frame.</summary>
     public void SetFace(CardFace face)
     {
-        if (face == Face && _imageName == face.ImageName) return;
+        if (face == Face && _imageName == (face.Source ?? face).ImageName) return;
         Face = face;
-        _name.Text = face.IsHidden ? "" : face.Name;
-        _cost.Text = face.ManaCost;
-        _costPips.SetCost(face.ManaCost);
-        _type.Text = face.TypeLine;
-        _text.Text = face.RulesText;
-        _framePt.Text = face.PowerToughness ?? "";
-        _bigName.Text = face.IsHidden ? "Majik" : face.Name;
+        // An ability with a known source draws that card (dimmed, under the ability's panel).
+        var printed = face.Source ?? face;
+        _name.Text = face.IsHidden ? "" : printed.Name;
+        _cost.Text = printed.ManaCost;
+        _costPips.SetCost(printed.ManaCost);
+        _type.Text = printed.TypeLine;
+        _text.Text = printed.RulesText;
+        _framePt.Text = printed.PowerToughness ?? "";
+        _bigName.Text = face.IsHidden ? "Majik" : printed.Name;
         FitBigName();
         _full.Visible = !face.IsHidden && _scale * Canonical.X >= 95;
         _compact.Visible = !_full.Visible;
-        if (_imageName != face.ImageName)
+        if (_imageName != printed.ImageName)
         {
-            _imageName = face.ImageName;
+            _imageName = printed.ImageName;
             _art.Texture = null;
             _art.Visible = false;
             _frame.Visible = true;
-            if (face.ImageName is { } name && CardImages.Instance?.Get(name, OnImage) is { } tex) ShowArt(tex);
+            if (printed.ImageName is { } name && CardImages.Instance?.Get(name, OnImage) is { } tex) ShowArt(tex);
         }
         UpdateBadges();
     }
@@ -499,6 +575,8 @@ public partial class CardNode : Control
         Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
         Place(_countPill, new Vector2(half.X + 4, -half.Y - 10), new Vector2(1, 0), k);
+        UpdateUprightName(k, half);
+        UpdateAbilityPanel(Mathf.Clamp(1f / _scale, 1f, 1.6f));
     }
 
     // Anchor a badge's pivot (a fraction of its size) at an on-screen offset from the card's

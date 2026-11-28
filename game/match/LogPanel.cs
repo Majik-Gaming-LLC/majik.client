@@ -15,6 +15,8 @@ public partial class LogPanel : PanelContainer
     private readonly RichTextLabel _text;
     private readonly Button _newEntries;
     private int _count = -1;
+    // False only after the player scrolls away from the newest line (wheel, drag, keys).
+    private bool _following = true;
 
     public LogPanel()
     {
@@ -25,7 +27,19 @@ public partial class LogPanel : PanelContainer
         _newEntries = Button("New entries ↓", V.Chip, JumpToEnd, 30);
         _newEntries.Visible = false;
         _newEntries.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        _text.GetVScrollBar().ValueChanged += _ => { if (AtEnd) _newEntries.Visible = false; };
+        var bar = _text.GetVScrollBar();
+        bar.ValueChanged += _ =>
+        {
+            if (!AtEnd) return;
+            _following = true;
+            _newEntries.Visible = false;
+        };
+        bar.Scrolling += () => _following = AtEnd;
+        _text.GuiInput += e =>
+        {
+            if (e is InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } or InputEventKey or InputEventPanGesture)
+                Callable.From(() => _following = AtEnd).CallDeferred();
+        };
         AddChild(VBox(8, Label("Log", V.Eyebrow), _text, _newEntries));
     }
 
@@ -42,6 +56,7 @@ public partial class LogPanel : PanelContainer
     {
         _text.ScrollToLine(Math.Max(0, _text.GetLineCount() - 1));
         _text.ScrollFollowing = true;
+        _following = true;
         _newEntries.Visible = false;
     }
 
@@ -49,7 +64,6 @@ public partial class LogPanel : PanelContainer
     {
         if (log.Count == _count) return;
         _count = log.Count;
-        var following = AtEnd;
         var keep = _text.GetVScrollBar().Value;
         var lines = new List<string>();
         foreach (var section in LogSections.Of(log, ShownTurns))
@@ -69,7 +83,7 @@ public partial class LogPanel : PanelContainer
             }
         }
         _text.Text = string.Join('\n', lines);
-        if (following) _text.ScrollFollowing = true;
+        if (_following) _text.ScrollFollowing = true;
         else
         {
             // The player scrolled up to read: stay there, and offer the way back down.
@@ -109,6 +123,14 @@ public partial class PreviewPanel : Control
         _note.Visible = face is { IsFaceDown: true };
         _note.Text = face?.Peek != null ? "Face-down: only you can see this" : "Face-down permanent: a creature with no name";
         if (face?.Peek is { } peek) face = peek;
+        // An ability on the stack: its source card in full (the stack entry carries no ability
+        // text of its own), and what is on the stack under it.
+        if (face?.Source is { } source)
+        {
+            _note.Visible = true;
+            _note.Text = $"On the stack: {face.Name} ({face.TypeLine.ToLowerInvariant()})";
+            face = source;
+        }
         if (face == null || (face.IsHidden && !face.IsFaceDown))
         {
             _card.Visible = false;

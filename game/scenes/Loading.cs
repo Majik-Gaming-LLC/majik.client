@@ -40,6 +40,15 @@ public partial class Loading : Control
         }
         _t += delta;
         _title.Text = "Shuffling up" + new string('.', 1 + (int)(_t * 2) % 3);
+        if (CardImages.Instance is { Online: true } images && host.ImageNames.Count > 0)
+        {
+            var (cached, total) = images.Cached(host.ImageNames);
+            var o = host.Options;
+            _sub.Text = cached >= total
+                ? $"{o?.PlayerDeck} against {o?.BotDeck}. Dealing opening hands."
+                : $"{o?.PlayerDeck} against {o?.BotDeck}. Fetching card images: {cached} of {total}"
+                  + (host.WaitingForImages ? " (the game starts shortly either way)." : ".");
+        }
     }
 
     private void Back()

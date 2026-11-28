@@ -103,6 +103,31 @@ public class BoardTests
     }
 
     [Fact]
+    public void CardFace_Ability_WithItsSourceCard_ShowsTheSourceUnderTheAbility()
+    {
+        var falls = Make.Card("Thundering Falls");
+        var item = new StackItemView(Guid.NewGuid(), "TriggeredAbility", Make.Bot, "Thundering Falls trigger", false, [], SourceCardId: falls.InstanceId);
+        var cards = new Make.Cards(new CardInfo("Thundering Falls", "", "Land — Island Mountain", "When this land enters, surveil 1.", null, null));
+
+        var face = CardFace.ForStackItem(item, cards, falls);
+
+        face.Name.Should().Be("Thundering Falls trigger");
+        face.TypeLine.Should().Be("Triggered ability");
+        face.ImageName.Should().BeNull("the node is the ability, not the card");
+        face.Source.Should().NotBeNull();
+        face.Source!.ImageName.Should().Be("Thundering Falls");
+        face.Source.RulesText.Should().Be("When this land enters, surveil 1.", "the enlarged preview shows the source's printed text");
+    }
+
+    [Fact]
+    public void CardFace_Ability_WithAHiddenSource_HasNoSource()
+    {
+        var hidden = Make.Card("Thundering Falls", id: Guid.Empty);
+        var item = new StackItemView(Guid.NewGuid(), "TriggeredAbility", Make.Bot, "Triggered ability", false, [], SourceCardId: hidden.InstanceId);
+        CardFace.ForStackItem(item, new Make.Cards(), hidden).Source.Should().BeNull();
+    }
+
+    [Fact]
     public void DeckSummary_CountsAndColours_ComeFromTheList()
     {
         var cards = new Make.Cards(
