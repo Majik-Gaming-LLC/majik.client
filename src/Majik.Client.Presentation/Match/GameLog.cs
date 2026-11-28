@@ -67,7 +67,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 
         var text = type switch
         {
-            "TurnStartedEvent" => $"Turn {Int(p, "turn")}: {Possessive(Id(p, "playerId"))} turn",
+            "TurnStartedEvent" => $"Turn {Int(p, "turn")} · {Possessive(Id(p, "playerId"))} turn",
             "TurnEndedEvent" => $"{Possessive(Id(p, "playerId"))} turn ends",
             "StepStartedEvent" => Humanize(Str(p, "step") ?? "step"),
             "PhaseStateChangedEvent" => Humanize(Str(p, "to") ?? "phase"),
@@ -141,6 +141,39 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             _entered = null;
             return;
         }
+        // A permanent spell resolving then entering: one line, "Goblin Guide enters the battlefield".
+        if (type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") == "Battlefield"
+            && _resolved is { } rs && Str(p, "cardName") is { Length: > 0 } entering && rs.Name == entering
+            && Enumerable.Range(rs.Index + 1, _entries.Count - rs.Index - 1).All(i => _entries[i].IsMinor))
+        {
+            _entries[rs.Index] = _entries[rs.Index] with { Text = text };
+            _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
+            _resolved = null;
+            _entered = Id(p, "cardId") is Guid id ? (rs.Index, id) : null;
+            return;
+        }
+        // The engine may move the card before reporting the resolution: the enters line already says it.
+        if (type == "StackObjectResolvedEvent" && Str(p, "kind") == "Spell" && _fromStack is { } fs
+            && Str(p, "description") == fs.Name
+            && Enumerable.Range(fs.Index + 1, _entries.Count - fs.Index - 1).All(i => _entries[i].IsMinor))
+        {
+            _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
+            _fromStack = null;
+            return;
+        }
+        if (!minor) _fromStack = type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") == "Battlefield"
+            && Str(p, "cardName") is { Length: > 0 } moved ? (index, moved) : null;
+        // A spell cast right after its payment: the mana goes on the cast line,
+        // "Bot casts Goblin Guide ({R})" (CR 601.2g-h: mana is paid while casting).
+        if (type == "SpellCastEvent" && _mana is { } paid && paid.Player == Id(p, "controllerId")
+            && Enumerable.Range(paid.Index + 1, _entries.Count - paid.Index - 1)
+                .All(i => _entries[i].IsMinor && !_entries[i].EventType.StartsWith("Priority", StringComparison.Ordinal)))
+        {
+            _entries[paid.Index] = _entries[paid.Index] with { IsMinor = true };
+            text = $"{text} ({string.Concat(paid.Mana)})";
+        }
+        _resolved = !minor ? (type == "StackObjectResolvedEvent" && Str(p, "kind") == "Spell" && Str(p, "description") is { Length: > 0 } d
+            ? (index, d) : null) : _resolved;
         if (!minor && type != "TriggeredAbilityTriggeredEvent") _entered = type == "CardMovedEvent" && Str(p, "to") == "Battlefield" && Id(p, "cardId") is Guid entered
             ? (index, entered) : null;
         if (!minor && type != "PermanentTappedEvent") _mana = null;
@@ -178,6 +211,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     private string ManaSource(JsonElement p) => Card(p, "sourceId", "sourceName", "a permanent");
 
     private (int Index, Guid Id)? _entered;
+    private (int Index, string Name)? _resolved;
+    private (int Index, string Name)? _fromStack;
 
     // Mana in cost notation; a bare "GC" (some payloads) becomes "{G}{C}".
     private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m

@@ -6,41 +6,77 @@ using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Table;
 
-/// <summary>The persistent game log at the far right, newest first. Bookkeeping lines (steps,
-/// phases) are left out; player names are coloured.</summary>
+/// <summary>The persistent game log at the far right, oldest at the top and newest at the
+/// bottom (<see cref="LogSections"/>): each turn's header is a separator above its lines. It
+/// follows new lines unless the player has scrolled up; then "New entries" jumps back down.</summary>
 public partial class LogPanel : PanelContainer
 {
-    private const int Shown = 80;
+    private const int ShownTurns = 12;
     private readonly RichTextLabel _text;
+    private readonly Button _newEntries;
     private int _count = -1;
 
     public LogPanel()
     {
         ThemeTypeVariation = V.Log;
-        _text = new RichTextLabel { BbcodeEnabled = true, SelectionEnabled = false, ScrollActive = true };
+        _text = new RichTextLabel { BbcodeEnabled = true, SelectionEnabled = false, ScrollActive = true, ScrollFollowing = true };
         _text.SizeFlagsVertical = SizeFlags.ExpandFill;
         _text.AddThemeConstantOverride("line_separation", 6);
-        AddChild(VBox(8, Label("Log", V.Eyebrow), _text));
+        _newEntries = Button("New entries ↓", V.Chip, JumpToEnd, 30);
+        _newEntries.Visible = false;
+        _newEntries.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        _text.GetVScrollBar().ValueChanged += _ => { if (AtEnd) _newEntries.Visible = false; };
+        AddChild(VBox(8, Label("Log", V.Eyebrow), _text, _newEntries));
+    }
+
+    private bool AtEnd
+    {
+        get
+        {
+            var bar = _text.GetVScrollBar();
+            return bar.Value + bar.Page >= bar.MaxValue - 4;
+        }
+    }
+
+    private void JumpToEnd()
+    {
+        _text.ScrollToLine(Math.Max(0, _text.GetLineCount() - 1));
+        _text.ScrollFollowing = true;
+        _newEntries.Visible = false;
     }
 
     public void Render(IReadOnlyList<LogEntry> log, string you, string bot)
     {
         if (log.Count == _count) return;
         _count = log.Count;
-        var lines = new List<string>(Shown);
-        for (var i = log.Count - 1; i >= 0 && lines.Count < Shown; i--)
+        var following = AtEnd;
+        var keep = _text.GetVScrollBar().Value;
+        var lines = new List<string>();
+        foreach (var section in LogSections.Of(log, ShownTurns))
         {
-            var e = log[i];
-            if (e.IsMinor) continue;
-            var text = Escape(e.Text).Replace("You's turn", "Your turn");
-            if (e.EventType == "TurnStartedEvent") text = $"[color=#{Tokens.TextFaint.ToHtml(false)}]{text}[/color]";
-            else if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
-            text = Colour(text, bot, Tokens.BotName);
-            text = Colour(text, you, Tokens.YouName);
-            text = ManaBbcode.Pips(text);
-            lines.Add(text);
+            if (section.Header != null)
+            {
+                var header = Colour(Colour(Escape(section.Header).Replace("You's turn", "Your turn"), bot, Tokens.BotName), you, Tokens.YouName);
+                lines.Add($"[font_size={Tokens.FontSmall}][color=#{Tokens.TextFaint.ToHtml(false)}]── {header} ──[/color][/font_size]");
+            }
+            foreach (var e in section.Lines)
+            {
+                var text = Escape(e.Text);
+                if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
+                text = Colour(text, bot, Tokens.BotName);
+                text = Colour(text, you, Tokens.YouName);
+                lines.Add(ManaBbcode.Pips(text));
+            }
         }
-        _text.Text = string.Join("\n", lines);
+        _text.Text = string.Join('\n', lines);
+        if (following) _text.ScrollFollowing = true;
+        else
+        {
+            // The player scrolled up to read: stay there, and offer the way back down.
+            _text.ScrollFollowing = false;
+            Callable.From(() => _text.GetVScrollBar().Value = keep).CallDeferred();
+            _newEntries.Visible = true;
+        }
     }
 
     private static string Escape(string s) => s.Replace("[", "[lb]");

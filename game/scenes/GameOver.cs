@@ -124,7 +124,8 @@ public partial class LogModal : ModalShell
         PanelWidth = 720;
         Set("Game log", "What happened", $"{log.Count} entries, oldest first.");
         var text = new RichTextLabel { SelectionEnabled = true, ScrollFollowing = false }.MinSize(0, 480);
-        text.Text = string.Join("\n", log.Where(e => !e.IsMinor).Select(e => e.Text));
+        text.Text = string.Join('\n', Presentation.Match.LogSections.Of(log)
+            .SelectMany(sec => (sec.Header != null ? new[] { $"── {sec.Header} ──" } : []).Concat(sec.Lines.Select(e => e.Text))));
         Body.AddChild(text);
         AddButton("Close", V.Secondary, QueueFree);
         FocusFirstButton();

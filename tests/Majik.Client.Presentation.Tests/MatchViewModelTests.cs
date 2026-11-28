@@ -223,7 +223,7 @@ public class MatchViewModelTests
         _vm.Pump();
 
         _vm.Log.Select(l => l.Text).Should().Equal(
-            "Turn 4: Your turn",
+            "Turn 4 · Your turn",
             "Bot casts Lightning Bolt",
             "Lightning Bolt deals 3 damage to Grizzly Bears",
             "Your life: 20 → 17",

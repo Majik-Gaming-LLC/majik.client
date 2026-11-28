@@ -64,7 +64,82 @@ public class GameLogTests
             ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = Guid.NewGuid(), sourceName = "Mountain", mana = "{R}" }),
             ("SpellCastEvent", new { stackId = stack, controllerId = Me, kind = "Spell", description = "Lava Dart", cardId = Guid.NewGuid(), cardName = "Lava Dart" }),
             ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = Guid.NewGuid(), sourceName = "Steam Vents", mana = "{U}" }))
-            .Should().Equal("You activate Mountain for {R}", "You cast Lava Dart", "You activate Steam Vents for {U}");
+            .Should().Equal("You cast Lava Dart ({R})", "You activate Steam Vents for {U}");
+    }
+
+    [Fact]
+    public void ACastAndItsPayment_AreOneLine()
+    {
+        var mountain = Guid.NewGuid();
+        Visible(
+            ("PermanentTappedEvent", new { permanentId = mountain, permanentName = "Mountain", controllerId = Bot, causedById = Bot }),
+            ("ManaAbilityActivatedEvent", new { playerId = Bot, sourceId = mountain, sourceName = "Mountain", mana = "{R}" }),
+            ("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Goblin Guide", ownerId = Bot, from = "Hand", to = "Stack" }),
+            ("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Goblin Guide", cardName = "Goblin Guide" }))
+            .Should().Equal("Bot casts Goblin Guide ({R})");
+    }
+
+    [Fact]
+    public void ACastWithPaymentAndTargets_ReadsInOrder()
+    {
+        var stack = Guid.NewGuid();
+        Visible(
+            ("ManaAbilityActivatedEvent", new { playerId = Bot, sourceId = Guid.NewGuid(), sourceName = "Mountain", mana = "{R}" }),
+            ("SpellCastEvent", new { stackId = stack, controllerId = Bot, kind = "Spell", description = "Lightning Bolt", cardName = "Lightning Bolt" }),
+            ("TargetsChosenEvent", new { stackId = stack, targets = new[] { new { id = Me, kind = "Player" } } }))
+            .Should().Equal("Bot casts Lightning Bolt ({R}) targeting you");
+    }
+
+    [Fact]
+    public void Mana_FromAnEarlierPriorityWindow_IsNotFoldedIntoACast() =>
+        Visible(
+            ("ManaAbilityActivatedEvent", new { playerId = Bot, sourceId = Guid.NewGuid(), sourceName = "Mountain", mana = "{R}" }),
+            ("PriorityPassedEvent", new { playerId = Bot }),
+            ("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Shock", cardName = "Shock" }))
+            .Should().Equal("Bot activates Mountain for {R}", "Bot casts Shock");
+
+    [Fact]
+    public void APermanentSpellResolvingAndEntering_IsOneLine()
+    {
+        var guide = Guid.NewGuid();
+        Visible(
+            ("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Goblin Guide" }),
+            ("CardMovedEvent", new { cardId = guide, cardName = "Goblin Guide", ownerId = Bot, from = "Stack", to = "Battlefield" }))
+            .Should().Equal("Goblin Guide enters the battlefield");
+    }
+
+    [Fact]
+    public void APermanentSpellEnteringThenResolving_IsOneLine() =>
+        Visible(
+            ("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Goblin Guide", ownerId = Bot, from = "Stack", to = "Battlefield" }),
+            ("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Goblin Guide" }))
+            .Should().Equal("Goblin Guide enters the battlefield");
+
+    [Fact]
+    public void AnInstantResolving_StillSaysSo() =>
+        Visible(("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Lightning Bolt" }))
+            .Should().Equal("Lightning Bolt resolves");
+
+    [Fact]
+    public void Sections_AreChronological_WithTurnHeaders_AndNoMinorLines()
+    {
+        var log = new List<LogEntry>
+        {
+            new(1, "LibraryShuffledEvent", "You shuffle your library", false),
+            new(2, "TurnStartedEvent", "Turn 1 · Your turn", false),
+            new(3, "StepStartedEvent", "Upkeep", true),
+            new(4, "CardMovedEvent", "Mountain enters the battlefield", false),
+            new(5, "TurnStartedEvent", "Turn 2 · Bot's turn", false),
+            new(6, "SpellCastEvent", "Bot casts Goblin Guide ({R})", false),
+            new(7, "CardMovedEvent", "Goblin Guide enters the battlefield", false),
+        };
+
+        var sections = LogSections.Of(log);
+
+        sections.Select(s => s.Header).Should().Equal(null, "Turn 1 · Your turn", "Turn 2 · Bot's turn");
+        sections[2].Lines.Select(l => l.Text).Should().Equal("Bot casts Goblin Guide ({R})", "Goblin Guide enters the battlefield");
+        sections[1].Lines.Should().ContainSingle();
+        LogSections.Of(log, lastSections: 1).Single().Header.Should().Be("Turn 2 · Bot's turn");
     }
 
     [Fact]
