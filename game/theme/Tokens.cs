@@ -243,6 +243,21 @@ public static class Tokens
     /// <summary>One gentle glow pulse (seconds, there and back).</summary>
     public const double PulseSeconds = 1.6;
 
+    // ── Transitions (#22): each tween 150-250 ms, never blocking input; reduce motion makes them instant.
+    public const double ModalInSeconds = 0.18, ModalOutSeconds = 0.15;
+    public const float ModalStartScale = 0.96f, ModalEndScale = 0.97f;
+    /// <summary>The damage cue: the flash over the hit card or life sphere fades in this long; the
+    /// number rises <see cref="HitRise"/> px, then fades.</summary>
+    public const double HitFlashSeconds = 0.22, HitRiseSeconds = 0.25, HitFadeSeconds = 0.2;
+    public const float HitRise = 36;
+    public static readonly Color HitFlash = new(1f, 0.42f, 0.28f, 0.6f);
+    public const int DamageNumberSize = 30, DamageNumberOutline = 6;
+    public static readonly Color DamageNumberInk = Rgb(0xffd2b8);
+    public static readonly Color DamageNumberOutlineInk = new(0.24f, 0.04f, 0.01f, 0.9f);
+    /// <summary>Game over: the board dims, the final blow shows, the result screen follows the hold.</summary>
+    public const double EndDimSeconds = 0.25, EndBannerSeconds = 0.2, EndHoldSeconds = 1.6, ResultFadeSeconds = 0.25;
+    public static readonly Color EndDim = new(0.01f, 0.02f, 0.04f, 0.6f);
+
     // ── Deck select (#19, mockup Decks) ──────────────────────────────────
     public const int DeckTileHeight = 168;
     public const int DeckGridGap = 16;

@@ -29,7 +29,7 @@ public partial class SettingsModal : ModalShell
         }, 48);
         Body.AddChild(HBox(14, clear, status));
         status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
-        AddButton("Done", V.Primary, Close);
+        AddButton("Done", V.Primary, Done);
         FocusFirstButton();
     }
 
@@ -40,17 +40,17 @@ public partial class SettingsModal : ModalShell
         return t;
     }
 
-    private void Close()
+    private void Done()
     {
         SessionHost.Instance.Settings.Save();
-        QueueFree();
+        Close();
     }
 
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is InputEventKey { Pressed: true, Keycode: Key.Escape })
         {
-            Close();
+            Done();
             GetViewport().SetInputAsHandled();
         }
     }

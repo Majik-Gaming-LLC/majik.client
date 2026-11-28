@@ -111,7 +111,9 @@ public partial class GameOver : Control
         column.AddChild(Spacer());
         column.AddChild(buttons);
         column.AddChild(status);
-        AddChild(Margin(column, 64, 56, 64, 40).Full());
+        var page = Margin(column, 64, 56, 64, 40).Full();
+        AddChild(page);
+        Motion.FadeIn(page, Tokens.ResultFadeSeconds); // after the board dimmed and the final blow showed (#22)
         play.CallDeferred(Control.MethodName.GrabFocus);
     }
 
@@ -205,7 +207,7 @@ public partial class LogModal : ModalShell
         text.Text = string.Join('\n', Presentation.Match.LogSections.Of(log)
             .SelectMany(sec => (sec.Header != null ? new[] { $"── {sec.Header} ──" } : []).Concat(sec.Lines.Select(e => e.Text))));
         Body.AddChild(text);
-        AddButton("Close", V.Secondary, QueueFree);
+        AddButton("Close", V.Secondary, Close);
         FocusFirstButton();
     }
 
@@ -213,8 +215,8 @@ public partial class LogModal : ModalShell
     {
         if (e is InputEventKey { Pressed: true, Keycode: Key.Escape })
         {
-            QueueFree();
             GetViewport().SetInputAsHandled();
+            Close();
         }
     }
 }

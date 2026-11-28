@@ -24,6 +24,7 @@ public static class NightglassTheme
         public const string ResultDefeat = "ResultDefeatLabel";
         public const string ResultDraw = "ResultDrawLabel";
         public const string Line = "LineLabel";
+        public const string DamageNumber = "DamageNumberLabel";
         public const string Heading = "HeadingLabel";
         public const string ModalTitle = "ModalTitleLabel";
         public const string Sub = "SubLabel";
@@ -109,6 +110,9 @@ public static class NightglassTheme
         Label(t, V.CardBig, Text, 22, serif);
         Label(t, V.Tag, Rgb(0x2a0f06), 13, caps);
         Label(t, V.DeckName, Text, DeckNameSize, serif);
+        Label(t, V.DamageNumber, DamageNumberInk, DamageNumberSize, serif);
+        t.SetColor("font_outline_color", V.DamageNumber, DamageNumberOutlineInk);
+        t.SetConstant("outline_size", V.DamageNumber, DamageNumberOutline);
 
         t.SetColor("default_color", "RichTextLabel", TextSoft);
         t.SetFontSize("normal_font_size", "RichTextLabel", FontBodyMin);

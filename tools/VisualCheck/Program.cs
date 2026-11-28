@@ -133,9 +133,11 @@ public static class Program
         ["death"] = ("death: battlefield to graveyard", true),
         ["arrow"] = ("target arrow appears", false),
         ["modal-open"] = ("modal opens", false),
+        ["modal-close"] = ("modal closes", false),
         ["draw"] = ("draw: hand re-fans", true),
         ["hover"] = ("hover raise", true),
-        ["game-over"] = ("game over", false),
+        ["game-end"] = ("game ends: board dims, final blow", false),
+        ["game-over"] = ("game over: result fades in", false),
     };
 
     private static int Strips(Args a)

@@ -385,6 +385,13 @@ public partial class ScenarioHost : Node
         var oppCards = vm == null ? new HashSet<Guid>()
             : vm.View.Opponent.Lands.Concat(vm.View.Opponent.NonLands).Select(c => c.InstanceId).ToHashSet();
         var exclude = new HashSet<Control>();
+        // A modal fading out (ModalShell.Close) is already gone for the player.
+        static bool Closing(Node n)
+        {
+            for (var x = n; x != null; x = x.GetParent())
+                if (x.HasMeta(Ui.ModalShell.ClosingMeta)) return true;
+            return false;
+        }
         void Add(Control c, ScreenNodeKind kind, string name, Func<ScreenNode, ScreenNode> fill)
         {
             var node = fill(new ScreenNode(controls.Count, kind, name)
@@ -431,7 +438,7 @@ public partial class ScenarioHost : Node
         }
         foreach (var b in All(GetTree().Root).OfType<BaseButton>())
         {
-            if (exclude.Contains(b) || !b.IsVisibleInTree()) continue;
+            if (exclude.Contains(b) || !b.IsVisibleInTree() || Closing(b)) continue;
             var text = b is Button bt ? bt.Text : "";
             if (b.HasMeta(ModalController.AnswerMeta))
             {

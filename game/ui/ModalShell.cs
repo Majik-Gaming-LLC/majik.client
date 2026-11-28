@@ -9,6 +9,7 @@ namespace Majik.Client.Game.Ui;
 /// The modal shell: a scrim over the screen and one glass panel holding an eyebrow, a title,
 /// a sub line, a body and a row of buttons (Modal.dc.html). Used for choices over hidden or
 /// off-board cards and for settings, the deck list and the log. Clicks never fall through.
+/// Opens with a short scale-and-fade; <see cref="Close"/> fades it out without holding input (#22).
 /// </summary>
 public partial class ModalShell : Control
 {
@@ -18,7 +19,52 @@ public partial class ModalShell : Control
     private readonly HBoxContainer _buttons;
     private readonly PanelContainer _panel;
 
-    public override void _Ready() => Majik.Client.Game.Debug.MotionTrace.Mark("modal-open", _panel, _title.Text);
+    /// <summary>Meta on a modal that is fading out: it takes no input and is no longer the screen's
+    /// modal (automation skips it).</summary>
+    public const string ClosingMeta = "modal_closing";
+
+    public override void _Ready()
+    {
+        if (HasMeta(ClosingMeta)) return; // re-parented while closing
+        Majik.Client.Game.Debug.MotionTrace.Mark("modal-open", _panel, _title.Text);
+        Motion.PopIn(_panel, _scrim);
+    }
+
+    /// <summary>Close the modal: at once it leaves its screen (lookups, focus and clicks no longer
+    /// see it) and fades out over the window, then frees itself. Instant under reduce motion.</summary>
+    public void Close()
+    {
+        if (HasMeta(ClosingMeta) || IsQueuedForDeletion()) return;
+        if (Motion.Reduced || !IsInsideTree())
+        {
+            QueueFree();
+            return;
+        }
+        SetMeta(ClosingMeta, true);
+        foreach (var n in FindChildren("*", "", true, false).Append(this))
+        {
+            n.SetProcessInput(false);
+            n.SetProcessUnhandledInput(false);
+            n.SetProcessUnhandledKeyInput(false);
+            n.SetProcessShortcutInput(false);
+        }
+        if (GetViewport().GuiGetFocusOwner() is { } owner && IsAncestorOf(owner)) owner.ReleaseFocus();
+        MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var c in FindChildren("*", nameof(Control), true, false).OfType<Control>())
+        {
+            c.MouseFilter = MouseFilterEnum.Ignore;
+            c.FocusMode = FocusModeEnum.None;
+        }
+        var top = GetTree().Root;
+        Reparent(top, false);
+        this.Full();
+        Majik.Client.Game.Debug.MotionTrace.Mark("modal-close", _panel, _title.Text);
+        var t = CreateTween().SetParallel().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.In);
+        t.TweenProperty(this, "modulate:a", 0f, Tokens.ModalOutSeconds);
+        _panel.PivotOffset = _panel.Size / 2;
+        t.TweenProperty(_panel, "scale", new Vector2(Tokens.ModalEndScale, Tokens.ModalEndScale), Tokens.ModalOutSeconds);
+        t.Chain().TweenCallback(Callable.From(QueueFree));
+    }
 
     public ModalShell()
     {

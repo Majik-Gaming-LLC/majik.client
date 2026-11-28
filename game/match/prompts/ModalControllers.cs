@@ -64,7 +64,7 @@ public abstract class ModalController : PromptController
 
     public override void Exit()
     {
-        Shell?.QueueFree();
+        Shell?.Close();
         Shell = null;
     }
 
@@ -585,6 +585,6 @@ public partial class ZoneViewer : ModalShell
         flow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         scroll.AddChild(flow);
         Body.AddChild(scroll);
-        AddButton("Close", V.Primary, QueueFree);
+        AddButton("Close", V.Primary, Close);
     }
 }

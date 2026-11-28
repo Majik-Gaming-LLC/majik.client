@@ -246,11 +246,11 @@ public partial class DeckSelect : Control
         var grid = new GridContainer { Columns = 2 }.Expand();
         grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
-        var random = new DeckTile(null, () => { SetRandomBot(); modal.QueueFree(); }) { ButtonPressed = Host.RandomBot };
+        var random = new DeckTile(null, () => { SetRandomBot(); modal.Close(); }) { ButtonPressed = Host.RandomBot };
         grid.AddChild(random);
         foreach (var name in Names)
         {
-            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.QueueFree(); });
+            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.Close(); });
             tile.ButtonPressed = !Host.RandomBot && name == Host.ChosenBotDeck;
             if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s);
             grid.AddChild(tile);
@@ -259,7 +259,7 @@ public partial class DeckSelect : Control
             .MinSize(0, Mathf.Min(560, GetViewportRect().Size.Y - 300));
         scroll.AddChild(Margin(grid, 16, 12, 16, 12).Expand());
         modal.Body.AddChild(scroll);
-        modal.AddButton("Cancel", V.Secondary, modal.QueueFree);
+        modal.AddButton("Cancel", V.Secondary, modal.Close);
         AddChild(modal);
         // Focus the current choice, so Enter keeps it and arrows move from it.
         var current = grid.GetChildren().OfType<DeckTile>().FirstOrDefault(t => t.ButtonPressed) ?? random;
@@ -279,7 +279,7 @@ public partial class DeckSelect : Control
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         scroll.AddChild(text);
         modal.Body.AddChild(scroll);
-        modal.AddButton("Close", V.Secondary, modal.QueueFree);
+        modal.AddButton("Close", V.Secondary, modal.Close);
         AddChild(modal);
         modal.FocusFirstButton();
     }
@@ -326,7 +326,7 @@ public partial class DeckSelect : Control
         var modal = GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion());
         if (key.Keycode == Key.Escape)
         {
-            if (modal != null) modal.QueueFree();
+            if (modal != null) modal.Close();
             else Host.GoTo(Screens.MainMenu);
             GetViewport().SetInputAsHandled();
         }

@@ -241,6 +241,13 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.
+  Transitions (#22, `Ui/Motion`, tokens in the Transitions section): modals scale-and-fade in and
+  `ModalShell.Close()` fades them out (always close a modal with `Close()`, never `QueueFree`: it
+  re-parents the modal to the window root with `ClosingMeta`, so lookups, focus, input and
+  automation skip it at once); damage flashes the hit card or life sphere and floats the amount
+  up (`Presentation.Match.DamageCues`, simultaneous hits summed); at game end the board dims and
+  the final blow shows for `EndHoldSeconds`, then the result fades in. Motion kinds for the strips:
+  damage, modal-open, modal-close, game-end, game-over.
 - Casting prompts (CR 601.2): when the engine lists `CancelCastCommand` (`PromptModel.CanCancelCast`:
   targets, modes, X, a cost choice, payment) the board shows "Cancel" in the cluster and a
   modal adds a "Cancel cast" button; Esc cancels (at targets Esc first clears a pick). A cast the

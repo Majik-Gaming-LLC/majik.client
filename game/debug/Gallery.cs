@@ -156,7 +156,8 @@ public partial class Gallery : Node
             host.FinishMatch(new MatchResult(ended, final, log, options, safety, vm.Recap(ended, final, options.MaxTurns)));
         }
         _ends.Add(("70-gameover-safety-net", Screens.GameOver,
-            () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step"), null));
+            () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step",
+                v => v with { TurnNumber = 6 }), null)); // fixed: the board before it differs with --only
         _ends.Add(("71-gameover-victory", Screens.GameOver,
             () => Finish(new EndedMessage(GameOutcome.Won, me, null), null,
                 v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } },

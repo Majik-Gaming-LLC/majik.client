@@ -211,6 +211,9 @@ public partial class Match : Control
 
         Arrows = new ArrowLayer().Full();
         AddChild(Arrows);
+        // Damage numbers and the game-over dim sit over the board, under modals (#22).
+        _cueLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
+        AddChild(_cueLayer);
         ModalLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(ModalLayer);
 
@@ -276,8 +279,13 @@ public partial class Match : Control
             _controller.Refresh();
         }
         Cue(Vm.LastEvents);
+        ShowDamage(Vm.LastEvents);
         Redraw();
-        if (Vm.Ended != null && _endedFor < 0) _endedFor = 0;
+        if (Vm.Ended != null && _endedFor < 0)
+        {
+            _endedFor = 0;
+            BeginEnding();
+        }
     }
 
     /// <summary>Brief, non-blocking feedback from event payloads (each under 250 ms, never
@@ -294,9 +302,6 @@ public partial class Match : Control
                 && e.Payload.TryGetProperty("damageType", out var kind) && kind.GetString() is { } k && k.Contains("Combat", StringComparison.OrdinalIgnoreCase)
                 && IdOf(e, "targetInstanceId") is Guid player)
                 _arena.Hit(player == Vm.View.You.Id);
-            if (e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal))
-                Debug.MotionTrace.Mark("damage", IdOf(e, "targetInstanceId") is Guid hit ? Board.NodeOf(hit) : null,
-                    e.Payload.TryGetProperty("amount", out var amount) ? $"{amount} damage" : "");
             switch (e.Type)
             {
                 case "SpellCounteredEvent" when IdOf(e, "stackId") is Guid stack:
@@ -317,6 +322,78 @@ public partial class Match : Control
     }
 
     private Control? _flash;
+    private Control _cueLayer = null!;
+
+    /// <summary>The damage cue (#22): the hit card or life sphere flashes and the amount floats up
+    /// from it (one per target per batch, simultaneous hits summed). Never takes input; under
+    /// reduce motion nothing is drawn (life and the P/T plaque already show the change).</summary>
+    private void ShowDamage(IReadOnlyList<Majik.Core.Api.Dtos.EventDto> events)
+    {
+        foreach (var cue in DamageCues.From(events))
+        {
+            Control? target = !cue.IsPlayer ? Board.NodeOf(cue.Target)
+                : cue.Target == Vm.View.You.Id ? YourPlate.LifeRing
+                : cue.Target == Vm.View.Opponent.Id ? OppPlate.LifeRing : null;
+            if (target == null || !target.IsVisibleInTree() || Settings.ReduceMotion)
+            {
+                Debug.MotionTrace.Mark("damage", null, $"{cue.Amount} damage");
+                continue;
+            }
+            var rect = target.GetGlobalRect();
+            var origin = _cueLayer.GetGlobalRect().Position;
+            var number = Label(cue.Text, V.DamageNumber, HorizontalAlignment.Center);
+            number.MouseFilter = MouseFilterEnum.Ignore;
+            Debug.MotionTrace.Mark("damage", number, $"{cue.Amount} damage");
+            var box = new StyleBoxFlat { BgColor = Tokens.HitFlash };
+            box.SetCornerRadiusAll(cue.IsPlayer ? (int)(rect.Size.X / 2) : (int)(rect.Size.X * Tokens.CardCornerFraction));
+            var flash = new Panel { MouseFilter = MouseFilterEnum.Ignore, Position = rect.Position - origin, Size = rect.Size };
+            flash.AddThemeStyleboxOverride("panel", box);
+            _cueLayer.AddChild(flash);
+            _cueLayer.AddChild(number);
+            var size = number.GetCombinedMinimumSize();
+            var start = rect.GetCenter() - origin - size / 2;
+            number.Position = start;
+            var f = CreateTween();
+            f.TweenProperty(flash, "modulate:a", 0f, Tokens.HitFlashSeconds).From(1f);
+            f.TweenCallback(Callable.From(flash.QueueFree));
+            var n = CreateTween().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
+            n.TweenProperty(number, "position:y", start.Y - Tokens.HitRise, Tokens.HitRiseSeconds);
+            n.TweenProperty(number, "modulate:a", 0f, Tokens.HitFadeSeconds);
+            n.TweenCallback(Callable.From(number.QueueFree));
+            if (CardNode.FreezeCues)
+            {
+                f.CustomStep(0.02);
+                f.Pause();
+                n.CustomStep(Tokens.HitRiseSeconds * 0.6);
+                n.Pause();
+            }
+        }
+    }
+
+    /// <summary>The game has ended (#22): the board dims and the final blow (or how the game ended)
+    /// shows over it; the result screen follows after <see cref="Tokens.EndHoldSeconds"/>.
+    /// Instant under reduce motion; nothing here takes input.</summary>
+    private void BeginEnding()
+    {
+        var dim = new ColorRect { Color = Tokens.EndDim, MouseFilter = MouseFilterEnum.Ignore }.Full();
+        _cueLayer.AddChild(dim);
+        var recap = Vm.Recap(SessionHost.Instance.Options?.MaxTurns ?? 200);
+        var eyebrow = recap?.FinalBlow != null ? "Final blow" : "Game over";
+        var line = recap?.Line ?? "";
+        var banner = Panel(V.Glass, VBox(6, Label(eyebrow, V.Eyebrow, HorizontalAlignment.Center),
+            Label(line, V.ModalTitle, HorizontalAlignment.Center, wrap: true).MinSize(420, 0)));
+        banner.MouseFilter = MouseFilterEnum.Ignore;
+        var centre = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
+        centre.AddChild(banner);
+        _cueLayer.AddChild(centre);
+        Debug.MotionTrace.Mark("game-end", null, line); // no subject: the strip runs until the screen is still
+        if (Settings.ReduceMotion) return;
+        dim.Modulate = new Color(1, 1, 1, 0);
+        banner.Modulate = new Color(1, 1, 1, 0);
+        var t = CreateTween();
+        t.TweenProperty(dim, "modulate:a", 1f, Tokens.EndDimSeconds);
+        t.TweenCallback(Callable.From(() => Motion.PopIn(banner)));
+    }
 
     /// <summary>A short caption over the stack column that fades out (instant under reduce motion).</summary>
     private void FlashStackCaption(string text)
@@ -565,7 +642,7 @@ public partial class Match : Control
         }
         else if (key.Keycode == Key.Escape)
         {
-            if (ModalLayer.GetChildren().OfType<ZoneViewer>().LastOrDefault() is { } viewer) viewer.QueueFree();
+            if (ModalLayer.GetChildren().OfType<ZoneViewer>().LastOrDefault() is { } viewer) viewer.Close();
             else _controller.Cancel();
             GetViewport().SetInputAsHandled();
         }
@@ -605,7 +682,7 @@ public partial class Match : Control
         LinkTabRing();
         if (_endedFor < 0) return;
         _endedFor += delta;
-        if (_endedFor > 1.2)
+        if (_endedFor > Tokens.EndHoldSeconds)
         {
             _endedFor = double.MinValue;
             var host = SessionHost.Instance;
