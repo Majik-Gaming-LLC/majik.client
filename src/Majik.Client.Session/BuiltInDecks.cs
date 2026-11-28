@@ -1,0 +1,48 @@
+using Majik.Bot.Decks;
+using Majik.Core.CardData;
+using Majik.Core.Cards;
+using Majik.Core.Rules;
+
+namespace Majik.Client.Session;
+
+/// <summary>
+/// The built-in decks: the bot archetypes in <see cref="BotDeckCatalog"/>. A deck name doubles
+/// as the bot archetype when the bot plays it.
+/// </summary>
+public static class BuiltInDecks
+{
+    /// <summary>Deck names, in catalog order.</summary>
+    public static IReadOnlyList<string> Names { get; } = BotDeckCatalog.Archetypes.ToList();
+
+    /// <summary>Card names of the main deck (one entry per copy).</summary>
+    /// <exception cref="ArgumentException">Unknown deck name.</exception>
+    public static IReadOnlyList<string> GetCardNames(string deckName) => BotDeckCatalog.Get(deckName);
+
+    /// <summary>Card names of the deck's sideboard (wishboard); empty when it defines none.</summary>
+    public static IReadOnlyList<string> GetSideboardNames(string deckName) => BotDeckCatalog.GetSideboard(deckName);
+
+    /// <summary>
+    /// Build the main deck's card shells (name → <see cref="ICardRepository.GetByName"/> →
+    /// <see cref="DeckCardShellBuilder.Build"/>) and check it is a legal Constructed size
+    /// (CR 100.2a: at least 60 cards).
+    /// </summary>
+    internal static IReadOnlyList<ICard> BuildMain(ICardRepository repo, string deckName)
+    {
+        var cards = BuildCards(repo, deckName, GetCardNames(deckName));
+        if (cards.Count < DeckValidator.ConstructedMinimum)
+        {
+            throw new InvalidOperationException(
+                $"Deck '{deckName}' has {cards.Count} cards; at least {DeckValidator.ConstructedMinimum} are required (CR 100.2a).");
+        }
+        return cards;
+    }
+
+    internal static IReadOnlyList<ICard> BuildSideboard(ICardRepository repo, string deckName)
+        => BuildCards(repo, deckName, GetSideboardNames(deckName));
+
+    private static List<ICard> BuildCards(ICardRepository repo, string deckName, IReadOnlyList<string> names)
+        => names.Select(n => DeckCardShellBuilder.Build(
+                repo.GetByName(n)
+                ?? throw new InvalidOperationException($"Deck '{deckName}': card '{n}' is not in the card pool.")))
+            .ToList();
+}

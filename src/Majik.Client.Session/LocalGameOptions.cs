@@ -1,0 +1,15 @@
+namespace Majik.Client.Session;
+
+/// <summary>
+/// Options for a local game against the bot. The human is always the Alice seat and the bot the
+/// Bob seat. <paramref name="Seed"/> drives the engine shuffle, the bot's randomness and who
+/// plays first, so a (decks, seed) pair replays the same opening.
+/// </summary>
+/// <param name="PlayerName">Display name of the human seat.</param>
+/// <param name="PlayerDeck">A name from <see cref="BuiltInDecks.Names"/>.</param>
+/// <param name="BotDeck">A name from <see cref="BuiltInDecks.Names"/>; also the bot archetype.</param>
+/// <param name="Seed">Game seed.</param>
+/// <param name="AutoPass">Skip priority windows where passing is the only action.</param>
+/// <param name="MaxTurns">Turn cap; reaching it ends the game as a draw.</param>
+public sealed record LocalGameOptions(string PlayerName, string PlayerDeck, string BotDeck,
+                                      int Seed, bool AutoPass = true, int MaxTurns = 200);
