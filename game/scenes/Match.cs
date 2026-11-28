@@ -73,6 +73,8 @@ public partial class Match : Control
         AddChild(new TableBackground().Full());
         _inlay = new TableInlay().Full();
         AddChild(_inlay);
+        _oppHand = new OppHandRow();
+        AddChild(_oppHand);
 
         // ── Left: opponent plate, enlarged card, your plate ─────────────
         OppPlate = new PlayerPlate(false);
@@ -276,7 +278,13 @@ public partial class Match : Control
         var o = _inlay.GetGlobalRect().Position;
         var combat = Vm.CurrentPrompt is AttackersPrompt or BlockersPrompt;
         _inlay.SetLine((a.End.Y + b.Position.Y) / 2 - o.Y, c.Position.X - o.X, c.End.X - o.X, combat);
+        // The opponent's hand over the top edge, across the battlefield column.
+        _oppHand.Position = new Vector2(c.Position.X - o.X, 0);
+        _oppHand.Size = new Vector2(c.Size.X, 40);
+        _oppHand.SetCount(Vm.View.Opponent.HandCount);
     }
+
+    private OppHandRow _oppHand = null!;
 
     private Guid? _hoverStack;
     private Guid? _sourceMarked;

@@ -59,6 +59,16 @@ public static class Tokens
     public static readonly Color GreenDeep = Rgb(0x5fbf85);
     public static readonly Color Focus = Rgb(0xc9f4ff);
 
+    // ── Mana pips (CR 105.1, CR 107.4): the five colours, generic / colourless, the ink on a pip ─
+    public static readonly Color ManaW = Rgb(0xf7f0cf);
+    public static readonly Color ManaU = Rgb(0x8cc4ec);
+    public static readonly Color ManaB = Rgb(0xb3a7a3);
+    public static readonly Color ManaR = Rgb(0xf19676);
+    public static readonly Color ManaG = Rgb(0x8fcf9c);
+    public static readonly Color ManaGeneric = Rgb(0xcdc8c2);
+    public static readonly Color ManaInk = Rgb(0x17130f);
+    public static readonly Color ManaRim = new(0f, 0f, 0f, 0.55f);
+
     /// <summary>Brightness of a card that is not actionable right now.</summary>
     public const float DimBrightness = 0.6f;
 

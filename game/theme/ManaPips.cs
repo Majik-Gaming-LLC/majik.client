@@ -1,0 +1,108 @@
+using Godot;
+using Majik.Client.Ui.Board;
+
+namespace Majik.Client.Game.Theme;
+
+/// <summary>Mana symbols drawn as coloured pips from theme tokens (no image assets): a circle in
+/// the symbol's colour (split for a hybrid) with its number or letter. Display only.</summary>
+public partial class ManaPips : Control
+{
+    private IReadOnlyList<ManaSymbol> _symbols = [];
+    private float _size = 14;
+
+    public ManaPips()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+    }
+
+    /// <summary>Pip diameter in pixels.</summary>
+    public float PipSize
+    {
+        get => _size;
+        set { _size = value; Refresh(); }
+    }
+
+    /// <summary>The cost in mana notation ("{1}{U}{R}"); empty shows nothing.</summary>
+    public void SetCost(string? cost)
+    {
+        _symbols = ManaSymbols.Parse(cost);
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        CustomMinimumSize = _symbols.Count == 0 ? Vector2.Zero : new Vector2(_symbols.Count * (_size + 2) - 2, _size);
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        var font = GetThemeDefaultFont();
+        var y = (Size.Y - _size) / 2;
+        for (var i = 0; i < _symbols.Count; i++)
+            DrawPip(this, font, _symbols[i], new Vector2(i * (_size + 2) + _size / 2, y + _size / 2), _size);
+    }
+
+    public static Color ColourOf(char c) => c switch
+    {
+        'W' => Tokens.ManaW,
+        'U' => Tokens.ManaU,
+        'B' => Tokens.ManaB,
+        'R' => Tokens.ManaR,
+        'G' => Tokens.ManaG,
+        _ => Tokens.ManaGeneric,
+    };
+
+    /// <summary>One pip centred at <paramref name="c"/>.</summary>
+    public static void DrawPip(CanvasItem on, Font font, ManaSymbol s, Vector2 c, float size)
+    {
+        var r = size / 2;
+        on.DrawCircle(c, r + 0.8f, Tokens.ManaRim, true, -1, true);
+        if (s.Colours.Length >= 2)
+        {
+            // Hybrid: the two colours split along the diagonal.
+            on.DrawColoredPolygon(HalfDisc(c, r, Mathf.Pi * 0.75f), ColourOf(s.Colours[0]));
+            on.DrawColoredPolygon(HalfDisc(c, r, -Mathf.Pi * 0.25f), ColourOf(s.Colours[1]));
+        }
+        else on.DrawCircle(c, r, s.Colours.Length == 1 ? ColourOf(s.Colours[0]) : Tokens.ManaGeneric, true, -1, true);
+        if (s.Label.Length == 0) return;
+        var fontSize = Mathf.RoundToInt(size * (s.Label.Length > 1 ? 0.62f : 0.78f));
+        var w = font.GetStringSize(s.Label, HorizontalAlignment.Left, -1, fontSize);
+        var baseline = c.Y + (font.GetAscent(fontSize) - font.GetDescent(fontSize)) / 2;
+        on.DrawString(font, new Vector2(c.X - w.X / 2, baseline), s.Label, HorizontalAlignment.Left, -1, fontSize, Tokens.ManaInk);
+    }
+
+    private static Vector2[] HalfDisc(Vector2 c, float r, float from)
+    {
+        const int n = 16;
+        var points = new Vector2[n + 1];
+        for (var i = 0; i <= n; i++)
+        {
+            var a = from + Mathf.Pi * i / n;
+            points[i] = c + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * r;
+        }
+        return points;
+    }
+}
+
+/// <summary>Mana symbols inside BBCode text (the log): each symbol becomes a small coloured chip
+/// with its letter or number, from the same tokens as <see cref="ManaPips"/>.</summary>
+public static class ManaBbcode
+{
+    /// <summary>Replace every "{X}" in already-escaped BBCode text with a chip.</summary>
+    public static string Pips(string bbcode)
+    {
+        var segments = ManaSymbols.Segments(bbcode);
+        if (segments.All(s => s.Symbol == null)) return bbcode;
+        var sb = new System.Text.StringBuilder();
+        foreach (var seg in segments)
+        {
+            if (seg.Text != null) { sb.Append(seg.Text); continue; }
+            var s = seg.Symbol!;
+            var fill = s.Colours.Length >= 1 ? ManaPips.ColourOf(s.Colours[0]) : Tokens.ManaGeneric;
+            var label = s.Label.Length > 0 ? s.Label : s.Text.ToUpperInvariant().Replace("/", "");
+            sb.Append($"[bgcolor=#{fill.ToHtml(false)}][color=#{Tokens.ManaInk.ToHtml(false)}] {label} [/color][/bgcolor]");
+        }
+        return sb.ToString();
+    }
+}

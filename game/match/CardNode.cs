@@ -62,6 +62,8 @@ public partial class CardNode : Control
     private bool _casting;
     private readonly PanelContainer _stripTab;
     private readonly Label _stripText;
+    private readonly ManaPips _stripPips = new();
+    private readonly ManaPips _costPips = new();
     private CardGlow _glowKind = (CardGlow)(-1);
     private float _scale = 1;
     private bool _dim;
@@ -100,7 +102,11 @@ public partial class CardNode : Control
         _text.Resized += FitRulesText;
         _framePt = Label("", V.CardName, HorizontalAlignment.Right);
         var rule = new ColorRect { Color = Tokens.BrassLine, CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
-        _full = VBox(4, HBox(4, _name, _cost), _type, rule, _text, _framePt);
+        // The cost as pips; the label keeps the text for the font-scale pass and stays hidden.
+        _cost.Visible = false;
+        _costPips.PipSize = 13;
+        _costPips.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        _full = VBox(4, HBox(4, _name, _cost, _costPips), _type, rule, _text, _framePt);
         _full.MouseFilter = MouseFilterEnum.Ignore;
         _bigName = Label("", V.CardBig, HorizontalAlignment.Center, wrap: true);
         _bigName.CustomMinimumSize = new Vector2(Canonical.X - 20, 0);
@@ -133,11 +139,13 @@ public partial class CardNode : Control
         };
         FocusMode = FocusModeEnum.None;
 
-        // Strip tab: on a covered hand card, the cost then the name, inside the part in view.
+        // Strip tab: on a covered hand card, a cost chip, and the name when the printed one is cut.
         _stripText = Label("", V.Small);
         _stripText.ClipText = true;
         _stripText.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
-        _stripTab = Panel(V.BadgePanel, _stripText);
+        _stripPips.PipSize = 14;
+        _stripPips.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _stripTab = Panel(V.BadgePanel, HBox(4, _stripPips, _stripText));
         _stripTab.MouseFilter = MouseFilterEnum.Ignore;
         _stripTab.ClipContents = true;
         _stripTab.Visible = false;
@@ -233,37 +241,74 @@ public partial class CardNode : Control
         if (fit != size) _bigName.AddThemeFontSizeOverride("font_size", fit);
     }
 
-    /// <summary>Show the strip tab when only <paramref name="visibleWidth"/> canonical pixels of
-    /// the card's left edge are in view (null = the whole card is in view): the cost, then the
-    /// name, so a covered hand card still says what it is.</summary>
+    /// <summary>A covered hand card (only <paramref name="visibleWidth"/> canonical pixels of its
+    /// left edge in view; null = the whole card): a cost chip at the strip's top left, plus the
+    /// name when the printed name is cut (<see cref="HandTab"/>). The name shrinks to a floor
+    /// size before it is cut at a word boundary.</summary>
     public void SetStrip(float? visibleWidth)
     {
-        var show = visibleWidth is float v && v < Canonical.X - 12 && !Face.IsHidden && Face.Name.Length > 0;
-        _stripTab.Visible = show;
-        if (!show) return;
-        _stripText.Text = Face.ManaCost.Length > 0 ? $"{Face.ManaCost} {Face.Name}" : Face.Name;
-        PlaceStrip(new Vector2(3, 3), Mathf.Max(24f, visibleWidth!.Value - 8), 1f);
+        _handStrip = visibleWidth;
+        var tab = HandTab.For(visibleWidth, Canonical.X, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden);
+        _stripTab.Visible = tab.Any;
+        if (!tab.Any) return;
+        _stripPips.SetCost(tab.Cost ? Face.ManaCost : null);
+        _stripPips.Visible = tab.Cost;
+        var width = Mathf.Max(24f, visibleWidth!.Value - 8);
+        var name = "";
+        var room = width - 12 - (tab.Cost ? _stripPips.CustomMinimumSize.X + 4 : 0);
+        if (tab.Name)
+        {
+            var font = _stripText.GetThemeFont("font");
+            var (text, size) = TextFit.Fit(Face.Name, room, Tokens.FontSmall, StripFontFloor,
+                (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
+            // A stub ("L…") says nothing: leave the name to the printed card.
+            name = text.Length > 4 || text == Face.Name ? text : "";
+            _stripText.AddThemeFontSizeOverride("font_size", size);
+        }
+        _stripText.Text = name;
+        _stripText.Visible = name.Length > 0;
+        if (!_stripPips.Visible && !_stripText.Visible)
+        {
+            _stripTab.Visible = false;
+            return;
+        }
+        // A cost-only chip is just wide enough for its pips.
+        PlaceStrip(Vector2.Zero, _stripText.Visible ? width : Mathf.Min(width, _stripPips.CustomMinimumSize.X + 12), 1f,
+            _stripText.Visible ? room : 0);
+        // It hangs over the card's top edge, so the printed name under it stays readable.
+        _stripTab.Position = new Vector2(3, -_stripTab.Size.Y + 6);
     }
+
+    /// <summary>Smallest size a strip name shrinks to before it is cut.</summary>
+    private const int StripFontFloor = 11;
+
+    // The last hand strip width, so the tab is redone when the image arrives (the printed name
+    // then shows and the name tab may go).
+    private float? _handStrip;
 
     /// <summary>A stack object covered by the one above it shows only its bottom edge: label it
     /// there with <paramref name="text"/> (null hides the tab).</summary>
     public void SetBottomStrip(string? text)
     {
         _stripTab.Visible = text != null;
+        _handStrip = null;
         if (text == null) return;
+        _stripPips.Visible = false;
+        _stripText.Visible = true;
+        _stripText.RemoveThemeFontSizeOverride("font_size");
         _stripText.Text = text;
         var k = Mathf.Clamp(1f / _scale, 1f, 1.4f);
         var width = (Canonical.X - 10) / k;
-        PlaceStrip(new Vector2(5, 0), width, k);
+        PlaceStrip(new Vector2(5, 0), width, k, width - 12);
         _stripTab.Position = new Vector2(5, Canonical.Y - _stripTab.Size.Y * k - 5);
     }
 
-    private void PlaceStrip(Vector2 at, float width, float scale)
+    private void PlaceStrip(Vector2 at, float width, float scale, float textWidth)
     {
         _stripTab.Scale = new Vector2(scale, scale);
         _stripTab.Position = at;
         _stripTab.Size = new Vector2(width, 0);
-        _stripText.CustomMinimumSize = new Vector2(width - 12, 0);
+        _stripText.CustomMinimumSize = new Vector2(Mathf.Max(0, textWidth), 0);
         _stripTab.Size = new Vector2(width, _stripTab.GetCombinedMinimumSize().Y);
     }
 
@@ -319,6 +364,7 @@ public partial class CardNode : Control
     {
         var k = Mathf.Clamp(1f / _scale, 1f, 1.45f);
         _text.Visible = _scale >= 0.95f;
+        _costPips.PipSize = Mathf.Round(13 * k);
         foreach (var (label, size) in new[] { (_name, 13), (_cost, 12), (_type, 11), (_framePt, 13) })
         {
             var want = Mathf.RoundToInt(size * k);
@@ -370,6 +416,7 @@ public partial class CardNode : Control
         Face = face;
         _name.Text = face.IsHidden ? "" : face.Name;
         _cost.Text = face.ManaCost;
+        _costPips.SetCost(face.ManaCost);
         _type.Text = face.TypeLine;
         _text.Text = face.RulesText;
         _framePt.Text = face.PowerToughness ?? "";
@@ -399,6 +446,7 @@ public partial class CardNode : Control
         _art.Visible = true;
         _frame.Visible = false;
         UpdateBadges(); // the P/T badge shows over art only
+        if (_handStrip != null) SetStrip(_handStrip);
     }
 
     /// <summary>The badges round the card: current P/T, counters, a tag and a pile count.</summary>

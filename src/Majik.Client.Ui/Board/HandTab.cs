@@ -1,0 +1,72 @@
+namespace Majik.Client.Ui.Board;
+
+/// <summary>
+/// What a covered hand card shows on its visible left strip. A printed card has its cost at
+/// the top right (covered whenever the card is covered) and its name from the top left, so the
+/// strip shows a cost chip, and a name tab only when the printed name is actually cut.
+/// </summary>
+public static class HandTab
+{
+    /// <summary>Where the printed name starts, as a fraction of the card width.</summary>
+    public const float NameStart = 0.08f;
+
+    /// <summary>Average width of one character of the printed name, as a fraction of the card width.</summary>
+    public const float NameCharWidth = 0.03f;
+
+    /// <param name="Cost">Show the mana cost chip at the strip's top left.</param>
+    /// <param name="Name">Show the name too (the printed name is not fully in view).</param>
+    public readonly record struct Tab(bool Cost, bool Name)
+    {
+        public bool Any => Cost || Name;
+    }
+
+    /// <summary>Width (card pixels) the printed name needs to be read in full.</summary>
+    public static float PrintedNameEnd(string name, float cardWidth) =>
+        cardWidth * (NameStart + NameCharWidth * (name ?? "").Length) + 4;
+
+    /// <param name="visibleWidth">Card pixels of the left edge in view; null = the whole card.</param>
+    /// <param name="showsImage">The card image is shown (its printed name is readable where in view);
+    /// false for the text frame, whose large name wraps and is not reliably in the strip.</param>
+    public static Tab For(float? visibleWidth, float cardWidth, string name, string manaCost, bool showsImage, bool hidden)
+    {
+        if (hidden || visibleWidth is not float v || v >= cardWidth - 12 || string.IsNullOrEmpty(name)) return default;
+        var hasCost = !string.IsNullOrEmpty(manaCost);
+        var nameCut = !showsImage || v < PrintedNameEnd(name, cardWidth);
+        return new Tab(hasCost, nameCut);
+    }
+}
+
+/// <summary>Fit a label into a width: shrink the font to a floor first, then cut at a word boundary.</summary>
+public static class TextFit
+{
+    /// <param name="measure">Width of a string at a font size.</param>
+    public static (string Text, int Size) Fit(string text, float width, int size, int floor, Func<string, int, float> measure)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(measure);
+        for (var s = size; s >= floor; s--)
+            if (measure(text, s) <= width) return (text, s);
+        return (Truncate(text, width, floor, measure), floor);
+    }
+
+    /// <summary>The longest prefix ending at a word boundary that fits with an ellipsis; the first
+    /// word cut by characters when even it does not fit.</summary>
+    public static string Truncate(string text, float width, int size, Func<string, int, float> measure)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(measure);
+        if (measure(text, size) <= width) return text;
+        var words = text.Split(' ');
+        for (var n = words.Length - 1; n >= 1; n--)
+        {
+            var candidate = string.Join(' ', words.Take(n)).TrimEnd(',', ';', ':', '-', '—') + "…";
+            if (measure(candidate, size) <= width) return candidate;
+        }
+        for (var n = words[0].Length - 1; n >= 1; n--)
+        {
+            var candidate = words[0][..n] + "…";
+            if (measure(candidate, size) <= width) return candidate;
+        }
+        return "…";
+    }
+}

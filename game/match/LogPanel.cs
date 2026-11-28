@@ -37,6 +37,7 @@ public partial class LogPanel : PanelContainer
             else if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
             text = Colour(text, bot, Tokens.BotName);
             text = Colour(text, you, Tokens.YouName);
+            text = ManaBbcode.Pips(text);
             lines.Add(text);
         }
         _text.Text = string.Join("\n", lines);
