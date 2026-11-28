@@ -98,6 +98,7 @@ public partial class SessionHost : Node
         // Debug: --msaa=0|2|4|8 overrides the project's 2D MSAA (before/after anti-aliasing checks).
         if (Args.Get("msaa") is { } msaa && int.TryParse(msaa, out var samples))
             GetTree().Root.Msaa2D = samples switch { 2 => Viewport.Msaa.Msaa2X, 4 => Viewport.Msaa.Msaa4X, 8 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
+        Majik.Client.Game.Table.CardNode.BakeOff = Args.Has("no-bake");
         if (Args.Get("motion") is { Length: > 0 } motionDir) AddChild(new MotionRecorder(motionDir));
         if (Args.Get("audit") is { Length: > 0 } auditDir)
             AddChild(new VisualRecorder(auditDir, Args.Get("audit-layer") ?? (Args.Has("gallery") ? "gallery" : "live")));
@@ -300,6 +301,9 @@ public partial class SessionHost : Node
             GD.PushWarning("A game session did not stop within 5 s; exiting anyway.");
         else if (_disposals.Count > 0)
             GD.Print("[host] game session disposed; engine task ended.");
+        if (Majik.Client.Game.Table.CardNode.Bakes > 0)
+            GD.Print($"[faces] {Majik.Client.Game.Table.CardNode.Bakes} bakes, {Majik.Client.Game.Table.CardNode.BakeMs / Majik.Client.Game.Table.CardNode.Bakes:0.00} ms each; "
+                + $"peak {Majik.Client.Game.Table.CardNode.PeakAlive} baked faces, {Majik.Client.Game.Table.CardNode.PeakBytes / 1048576.0:0.0} MB");
         GetTree().Quit(exitCode);
     }
 }

@@ -105,7 +105,7 @@ public partial class Gallery : Node
                 _timing.Frames++;
                 var elapsed = (Time.GetTicksUsec() - _timing.Start) / 1e6;
                 if (elapsed < _timing.Seconds) break;
-                GD.Print($"[frame-time] {_scenes[_index].Name}: {elapsed * 1000 / _timing.Frames:0.00} ms/frame over {_timing.Frames} frames (msaa_2d={GetViewport().Msaa2D}, {DisplayServer.WindowGetSize()})");
+                GD.Print($"[frame-time] {_scenes[_index].Name}: {elapsed * 1000 / _timing.Frames:0.00} ms/frame over {_timing.Frames} frames (msaa_2d={GetViewport().Msaa2D}, {DisplayServer.WindowGetSize()}); faces: {Table.CardNode.Bakes} bakes, {Table.CardNode.BakeMs / Math.Max(1, Table.CardNode.Bakes):0.00} ms each, {Table.CardNode.BakedAlive} alive, {Table.CardNode.BakedBytes / 1048576.0:0.0} MB");
                 Next();
                 break;
             case 5 when _wait > 0.6 && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:

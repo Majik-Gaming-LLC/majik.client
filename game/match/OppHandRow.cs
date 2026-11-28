@@ -60,7 +60,9 @@ public partial class OppHandRow : Control
             DrawTextureRect(tex, rect, false);
             // A brass lozenge in the part that shows.
             var c = new Vector2(rect.GetCenter().X, rect.End.Y - Peek / 2);
-            DrawColoredPolygon([c + new Vector2(0, -9), c + new Vector2(7, 0), c + new Vector2(0, 9), c + new Vector2(-7, 0)], Tokens.BrassLineStrong);
+            Vector2[] lozenge = [c + new Vector2(0, -9), c + new Vector2(7, 0), c + new Vector2(0, 9), c + new Vector2(-7, 0)];
+            DrawColoredPolygon(lozenge, Tokens.BrassLineStrong);
+            DrawPolyline([.. lozenge, lozenge[0]], Tokens.BrassLineStrong, 1, true); // smooths the slanted edges
         }
         Occupied = r.Backs.Count == 0 ? null
             : new Rect2(r.Backs[0].X, 0, r.Backs[^1].X + r.Backs[^1].Width - r.Backs[0].X, Peek);

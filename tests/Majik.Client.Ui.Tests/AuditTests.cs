@@ -120,6 +120,19 @@ public class LayoutAuditRulesTests
     }
 
     [Fact]
+    public void TextOrAHairline_DrawnAtAnAngle_IsAHardFinding()
+    {
+        // A rotated Control rasterises its text and 1 px lines at an angle (wobbling glyphs,
+        // stair-stepped lines): card faces are baked upright instead.
+        var tilted = Text("Lightning Bolt") with { Angle = 4.5f };
+        Check(tilted).Should().ContainSingle(f => f.Rule == LayoutAuditRules.NoRotatedText && f.Severity == Severity.Hard);
+        Check(Text("Lightning Bolt") with { Angle = 90f }).Should().NotContain(f => f.Rule == LayoutAuditRules.NoRotatedText);
+        Check(Text("Lightning Bolt") with { Angle = 0.2f }).Should().NotContain(f => f.Rule == LayoutAuditRules.NoRotatedText);
+        var line = new AuditNode("Hairline", AuditRole.Other, new Box(0, 0, 100, 100)) { Angle = 3f, ThinLine = true };
+        Check(line).Should().ContainSingle(f => f.Rule == LayoutAuditRules.NoRotatedText);
+    }
+
+    [Fact]
     public void CardNameBar_CutWithAnEllipsis_IsAHardFinding()
     {
         var name = Text("Eidolon of the…") with { Area = "name-bar" };

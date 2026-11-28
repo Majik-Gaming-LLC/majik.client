@@ -86,6 +86,8 @@ public partial class ArrowLayer : Control
         var side = new Vector2(-dir.Y, dir.X);
         var head = new[] { end, end - dir * 22 + side * 11, end - dir * 22 - side * 11 };
         DrawColoredPolygon(head, a.Colour);
+        // A polygon's slanted edges are not anti-aliased: a soft 1 px outline smooths them.
+        DrawPolyline([.. head, head[0]], a.Colour, 1, true);
     }
 }
 

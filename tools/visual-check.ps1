@@ -41,10 +41,15 @@ $art = Join-Path $repo 'artifacts\visual-check'
 $golden = Join-Path $repo 'tests\golden'
 $game = Join-Path $repo 'game'
 $tool = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
-# Clear the previous run's output, keeping what other commands produce here (fidelity
-# side-by-sides, design-review captures, motion). Contents only: the folder may be open elsewhere.
-if (Test-Path $art) {
-    Get-ChildItem $art -Force | Where-Object { $_.Name -notin @('fidelity', 'design-review', 'motion') } | Remove-Item -Recurse -Force
+# Clear only what this tier writes (a keep-by-default list): anything else here (aa/ crops,
+# fidelity side-by-sides, design-review captures, motion, another tier's runs) stays.
+# Contents only: the folder may be open elsewhere. -DesignReview and -Motion clear their own folders.
+if ((Test-Path $art) -and -not $DesignReview) {
+    $ours = @('golden', 'golden.log', 'gallery-*.log', 'audit\gallery-*', 'review', 'report.json', 'report.html', 'timings.json')
+    if ($tier -eq 'Full') { $ours += @('via-ui-*.log', 'audit\via-ui-*', 'ui-scenarios', 'ui-scenarios.log', 'ui-scenarios.trx') }
+    foreach ($pattern in $ours) {
+        Get-ChildItem (Join-Path $art $pattern) -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+    }
 }
 New-Item -ItemType Directory -Force $art | Out-Null
 $timings = [ordered]@{}

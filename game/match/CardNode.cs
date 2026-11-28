@@ -29,7 +29,9 @@ public partial class CardNode : Control
             uniform float brightness = 1.0;
             uniform float saturation = 1.0;
             void fragment() {
-                vec4 c = texture(TEXTURE, UV);
+                // COLOR arrives as texture x modulate (measured: sampling TEXTURE again and
+                // multiplying squared the image, about 100 -> 55 on a mid-dark art).
+                vec4 c = COLOR;
                 vec2 size = vec2(1.0, aspect);
                 vec2 p = UV * size;
                 vec2 q = abs(p - size * 0.5) - (size * 0.5 - vec2(radius));
@@ -40,7 +42,29 @@ public partial class CardNode : Control
                 float a = 1.0 - smoothstep(-w, w, d);
                 float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));
                 c.rgb = mix(vec3(g), c.rgb, saturation) * brightness;
-                COLOR = vec4(c.rgb, c.a * a) * COLOR;
+                COLOR = vec4(c.rgb, c.a * a);
+            }
+            """,
+    };
+
+    // The quad that shows the baked face (see "Baked face" below): brightness and saturation for
+    // the dim, premultiplied alpha because a transparent viewport renders premultiplied colour.
+    private static readonly Shader QuadShader = new()
+    {
+        Code = """
+            shader_type canvas_item;
+            render_mode blend_premul_alpha;
+            uniform float brightness = 1.0;
+            uniform float saturation = 1.0;
+            void fragment() {
+                // COLOR is texture x modulate; the texture is premultiplied, so the modulate's
+                // alpha (COLOR.a / texture alpha) must scale the colour too.
+                vec4 t = texture(TEXTURE, UV);
+                vec4 c = COLOR;
+                float ma = t.a > 0.0001 ? c.a / t.a : 1.0;
+                float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+                c.rgb = mix(vec3(g), c.rgb, saturation) * brightness;
+                COLOR = vec4(c.rgb * ma, c.a);
             }
             """,
     };
@@ -94,11 +118,14 @@ public partial class CardNode : Control
         AddChild(_shadow);
         AddChild(_glow);
         _glow.Size = Canonical;
+        _quad.Material = _quadMaterial;
+        AddChild(_quad);
+        AddChild(_face);
 
         _art.Size = Canonical;
         _art.Material = _material;
         _art.Visible = false;
-        AddChild(_art);
+        _face.AddChild(_art);
         // A brass inner hairline over the image.
         var hairline = NightglassTheme.Box(new Color(0, 0, 0, 0), Tokens.FrameHairline, 1, Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction));
         hairline.DrawCenter = false;
@@ -152,8 +179,8 @@ public partial class CardNode : Control
         _frame.AddChild(_body);
         _frame.AddChild(_full);
         _frame.AddChild(_compact.Full());
-        AddChild(_frame);
-        AddChild(_artRing);
+        _face.AddChild(_frame);
+        _face.AddChild(_artRing);
 
         _focusRing.Size = Canonical;
         AddChild(_focusRing);
@@ -183,7 +210,7 @@ public partial class CardNode : Control
         _stripTab.MouseFilter = MouseFilterEnum.Ignore;
         _stripTab.ClipContents = true;
         _stripTab.Visible = false;
-        AddChild(_stripTab);
+        _face.AddChild(_stripTab);
 
         // A tapped text frame: the frame turns, the name stays upright (centred, up to two lines).
         _uprightName = Label("", V.CardName, HorizontalAlignment.Center, wrap: true);
@@ -202,7 +229,7 @@ public partial class CardNode : Control
         scrim.SetCornerRadiusAll(Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction));
         _abilityScrim = new Panel { MouseFilter = MouseFilterEnum.Ignore, Visible = false, Size = Canonical };
         _abilityScrim.AddThemeStyleboxOverride("panel", scrim);
-        AddChild(_abilityScrim);
+        _face.AddChild(_abilityScrim);
         _abilityTitle = Label("", V.CardName, HorizontalAlignment.Center, wrap: true);
         _abilityTitle.AutowrapMode = TextServer.AutowrapMode.Word;
         _abilityTitle.MaxLinesVisible = 3;
@@ -216,13 +243,14 @@ public partial class CardNode : Control
         _abilityPanel = Panel(V.BadgePanel, VBox(2, _abilityTitle, _abilityKind, _abilityText));
         _abilityPanel.MouseFilter = MouseFilterEnum.Ignore;
         _abilityPanel.Visible = false;
-        AddChild(_abilityPanel);
+        _face.AddChild(_abilityPanel);
 
         (_ptBadge, _pt) = Badge(V.BadgePanel, V.Badge);
         (_counterBadge, _counters) = Badge(V.BadgePanel, V.Small);
         (_tagPill, _tag) = Badge(V.Pill, V.Tag);
         (_countPill, _count) = Badge(V.Pill, V.Tag);
         foreach (var b in new Control[] { _ptBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
+        HookFace(_face);
     }
 
     /// <summary>Instance id (or stack object id) this node shows.</summary>
@@ -249,7 +277,14 @@ public partial class CardNode : Control
     public bool Preview
     {
         get => _preview;
-        set { _preview = value; UpdateFrameParts(); }
+        set
+        {
+            _preview = value;
+            // The preview is upright and large: it draws its face live (a growing frame, no bake).
+            if (value) LeaveBaked();
+            else if (IsInsideTree()) EnterBaked();
+            UpdateFrameParts();
+        }
     }
 
     private bool _preview;
@@ -452,9 +487,7 @@ public partial class CardNode : Control
         _casting = casting;
         _castPulse?.Kill();
         _castPulse = null;
-        _art.SelfModulate = casting ? new Color(1, 1, 1, 0.82f) : Colors.White;
-        _artRing.SelfModulate = _art.SelfModulate;
-        _frame.SelfModulate = _art.SelfModulate;
+        ApplyCasting();
         if (casting && !ReduceMotion)
         {
             _castPulse = CreateTween().SetLoops();
@@ -711,7 +744,9 @@ public partial class CardNode : Control
         var show = turned && _frame.Visible && !Face.IsHidden && Face.Name.Length > 0;
         _uprightName.Visible = show;
         // The turned frame keeps its body and art; its sideways name gives way to an upright one.
-        _nameBar.Modulate = _typeBar.Modulate = _textBox.Modulate = show ? Colors.Transparent : Colors.White;
+        var barColour = show ? Colors.Transparent : Colors.White;
+        if (_nameBar.Modulate != barColour) MarkFaceDirty();
+        _nameBar.Modulate = _typeBar.Modulate = _textBox.Modulate = barColour;
         if (!show) return;
         _uprightName.Text = Face.Name;
         // Lay it out in screen space: the turned card's on-screen width, less a margin.
@@ -735,6 +770,200 @@ public partial class CardNode : Control
     {
         // Badges stay upright while the card face rotates (tapped, CR 701.26a).
         if (!Mathf.IsEqualApprox(Rotation, _badgeRotation)) UpdateBadges();
+    }
+
+    public override void _EnterTree()
+    {
+        // Deferred: a node cannot move its children while it is entering the tree.
+        if (!_preview) CallDeferred(MethodName.EnterBaked);
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what == NotificationPredelete && _baked != null)
+        {
+            BakedAlive--;
+            BakedBytes -= TextureBytes(_baked);
+            _baked = null;
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        if (_bakeQueued) RenderingServer.FramePostDraw -= OnBaked;
+        _bakeQueued = false;
+    }
+
+    // ── Baked face ───────────────────────────────────────────────────────
+    // Text and 1 px lines drawn by a rotated Control are rasterised at an angle: glyphs snap and
+    // wobble along the baseline and hairlines stair-step. So the face (image or painted frame with
+    // its text, the hairline, the hand tab, an ability's panel) is rendered upright into a
+    // SubViewport at BakeScale x its size with a transparent margin, copied to an ImageTexture with
+    // mipmaps, and the card on the board is that one quad: rotating and scaling it never re-draws
+    // the text. Any draw, visibility or rect change inside the face re-bakes (next frame). The dim
+    // and the casting tint go on the quad, so they never need a bake. Overlays that must stay live
+    // (glow, rings, shadow, the badges and the upright name, which counter-rotate to stay upright)
+    // are not part of it. The preview draws live (upright, large, a growing frame).
+    public const float BakeScale = 2f;
+    public const int BakeMargin = 4;
+
+    private readonly Control _face = new() { MouseFilter = MouseFilterEnum.Ignore, Size = Canonical };
+    private readonly TextureRect _quad = new()
+    {
+        MouseFilter = MouseFilterEnum.Ignore,
+        ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+        StretchMode = TextureRect.StretchModeEnum.Scale,
+        Visible = false,
+    };
+    private readonly ShaderMaterial _quadMaterial = new() { Shader = QuadShader };
+    private readonly HashSet<ulong> _hooked = new();
+    private SubViewport? _bakeVp;
+    private ImageTexture? _baked;
+    private bool _bakeQueued, _bakeAgain, _slight;
+    private Vector2 _bakeOrigin;
+
+    /// <summary>Debug: bakes so far, their total time (capture + mipmaps), and the baked faces alive.</summary>
+    public static int Bakes { get; private set; }
+    public static double BakeMs { get; private set; }
+    public static int BakedAlive { get; private set; }
+    public static long BakedBytes { get; private set; }
+    public static int PeakAlive { get; private set; }
+    public static long PeakBytes { get; private set; }
+
+    private bool Baked => _bakeVp != null;
+
+    /// <summary>Debug (<c>--no-bake</c>): draw every face live (the before picture for anti-aliasing checks).</summary>
+    public static bool BakeOff { get; set; }
+
+    private void HookFace(Node n)
+    {
+        if (!_hooked.Add(n.GetInstanceId())) return;
+        if (n is CanvasItem ci)
+        {
+            ci.Draw += MarkFaceDirty;
+            ci.VisibilityChanged += MarkFaceDirty;
+        }
+        if (n is Control c) c.ItemRectChanged += MarkFaceDirty;
+        n.ChildEnteredTree += HookFace;
+        foreach (var child in n.GetChildren()) HookFace(child);
+    }
+
+    private void EnterBaked()
+    {
+        if (Baked || _preview || BakeOff) return;
+        _bakeVp = new SubViewport
+        {
+            TransparentBg = true,
+            Disable3D = true,
+            GuiDisableInput = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled,
+            Size2DOverrideStretch = true,
+            CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.LinearWithMipmaps,
+        };
+        AddChild(_bakeVp);
+        RemoveChild(_face);
+        _face.Theme = GetTree().Root.Theme; // a viewport does not pass its window's theme on
+        _face.Position = new Vector2(BakeMargin, BakeMargin);
+        _bakeVp.AddChild(_face);
+        ApplyDim();
+        ApplyCasting();
+        MarkFaceDirty();
+    }
+
+    private void LeaveBaked()
+    {
+        if (_bakeVp is not { } vp) return;
+        if (_bakeQueued) RenderingServer.FramePostDraw -= OnBaked;
+        _bakeQueued = false;
+        vp.RemoveChild(_face);
+        _face.Theme = null;
+        _face.Position = Vector2.Zero;
+        AddChild(_face);
+        MoveChild(_face, _quad.GetIndex() + 1);
+        vp.QueueFree();
+        _bakeVp = null;
+        _quad.Visible = false;
+        if (_baked != null) { BakedAlive--; BakedBytes -= TextureBytes(_baked); }
+        _baked = null;
+        _quad.Texture = null;
+        ApplyDim();
+        ApplyCasting();
+    }
+
+    private void MarkFaceDirty()
+    {
+        if (_bakeVp is not { } vp) return;
+        if (_bakeQueued) { _bakeAgain = true; return; }
+        _bakeQueued = true;
+        // The face plus whatever hangs off it (a hand card's name tab sits over its top edge).
+        var bounds = new Rect2(Vector2.Zero, _face.Size);
+        foreach (var child in _face.GetChildren())
+            if (child is Control { Visible: true } part)
+                bounds = bounds.Merge(new Rect2(part.Position, part.Size * part.Scale));
+        _bakeOrigin = bounds.Position.Floor() - new Vector2(BakeMargin, BakeMargin);
+        _face.Position = -_bakeOrigin;
+        var logical = bounds.End.Ceil() - _bakeOrigin + new Vector2(BakeMargin, BakeMargin);
+        var size2d = new Vector2I(Mathf.CeilToInt(logical.X), Mathf.CeilToInt(logical.Y));
+        if (vp.Size2DOverride != size2d) vp.Size2DOverride = size2d;
+        var px = new Vector2I(Mathf.CeilToInt(logical.X * BakeScale), Mathf.CeilToInt(logical.Y * BakeScale));
+        if (vp.Size != px) vp.Size = px;
+        vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        RenderingServer.FramePostDraw += OnBaked;
+    }
+
+    // The baked texture with its mipmaps, plus the viewport's own render target (kept: resizing
+    // a viewport to free it redraws its contents, which would re-bake every frame).
+    private static long TextureBytes(ImageTexture t) => (long)(t.GetWidth() * t.GetHeight() * 4 * (4 / 3.0 + 1));
+
+    private void OnBaked()
+    {
+        RenderingServer.FramePostDraw -= OnBaked;
+        _bakeQueued = false;
+        if (!IsInstanceValid(this) || _bakeVp is not { } vp) return;
+        var start = Time.GetTicksUsec();
+        var image = vp.GetTexture().GetImage();
+        if (image == null || image.IsEmpty()) { MarkFaceDirty(); return; }
+        image.GenerateMipmaps();
+        if (_baked != null && _baked.GetSize() == (Vector2)image.GetSize()) _baked.Update(image);
+        else
+        {
+            if (_baked != null) { BakedAlive--; BakedBytes -= TextureBytes(_baked); }
+            _baked = ImageTexture.CreateFromImage(image);
+            BakedAlive++;
+            BakedBytes += TextureBytes(_baked);
+            PeakAlive = Math.Max(PeakAlive, BakedAlive);
+            PeakBytes = Math.Max(PeakBytes, BakedBytes);
+        }
+        Bakes++;
+        BakeMs += (Time.GetTicksUsec() - start) / 1000.0;
+        var logical = (Vector2)vp.Size2DOverride;
+        _quad.Texture = _baked;
+        _quad.Position = _bakeOrigin;
+        _quad.Size = logical;
+        _quad.Visible = true;
+        if (_bakeAgain) { _bakeAgain = false; MarkFaceDirty(); }
+    }
+
+    // The dim (and tapped's slight dim): on the quad when baked, on the face when drawn live.
+    private void ApplyDim()
+    {
+        var b = !_dim ? 1f : _slight ? Tokens.TappedBrightness : Tokens.DimBrightness;
+        var s = !_dim ? 1f : _slight ? Tokens.TappedSaturation : Tokens.DimSaturation;
+        _quadMaterial.SetShaderParameter("brightness", Baked ? b : 1f);
+        _quadMaterial.SetShaderParameter("saturation", Baked ? s : 1f);
+        _material.SetShaderParameter("brightness", Baked ? 1f : b);
+        _material.SetShaderParameter("saturation", Baked ? 1f : s);
+        _frame.Modulate = Baked || !_dim ? Colors.White
+            : _slight ? new Color(Tokens.TappedBrightness, Tokens.TappedBrightness, Tokens.TappedBrightness) : new Color(0.62f, 0.62f, 0.66f);
+        _artRing.Modulate = _frame.Modulate;
+    }
+
+    // A spell being cast is held back a little (CR 601.2): on the quad when baked.
+    private void ApplyCasting()
+    {
+        var c = _casting ? new Color(1, 1, 1, 0.82f) : Colors.White;
+        _quad.SelfModulate = Baked ? c : Colors.White;
+        _art.SelfModulate = _artRing.SelfModulate = _frame.SelfModulate = Baked ? Colors.White : c;
     }
 
     public override void _Ready()
@@ -811,7 +1040,7 @@ public partial class CardNode : Control
         UpdateShadow();
         var glow = GlowKind;
         _glowKind = (CardGlow)(-2); // redo the glow for the image's corners
-        SetLook(glow, _dim);
+        SetLook(glow, _dim, _slight);
         UpdateBadges();
         if (_handStrip != null) SetStrip(_handStrip, _handCostCovered);
     }
@@ -881,10 +1110,8 @@ public partial class CardNode : Control
     public void SetLook(CardGlow glow, bool dim, bool slight = false)
     {
         _dim = dim;
-        _material.SetShaderParameter("brightness", !dim ? 1f : slight ? Tokens.TappedBrightness : Tokens.DimBrightness);
-        _material.SetShaderParameter("saturation", !dim ? 1f : slight ? Tokens.TappedSaturation : Tokens.DimSaturation);
-        _frame.Modulate = !dim ? Colors.White : slight ? new Color(Tokens.TappedBrightness, Tokens.TappedBrightness, Tokens.TappedBrightness) : new Color(0.62f, 0.62f, 0.66f);
-        _artRing.Modulate = _frame.Modulate;
+        _slight = slight;
+        ApplyDim();
         if (glow == _glowKind) { UpdateFocusable(); return; }
         _glowKind = glow;
         UpdateFocusable();

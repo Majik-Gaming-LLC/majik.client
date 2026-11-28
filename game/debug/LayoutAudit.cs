@@ -86,6 +86,7 @@ public static class LayoutAudit
     private static void Walk(Node node, Ctx ctx, List<AuditNode> o)
     {
         if (node is CanvasItem { Visible: false }) return;
+        if (node is Control angled && Alpha(angled) >= 0.05f && Tilted(angled) is { } tilted) o.Add(tilted);
         if (node is Window { Visible: false }) return;
         if (node is CanvasLayer { Visible: false }) return;
         if (ctx.Match != null && node == ctx.Match.ModalLayer) ctx = ctx with { InModal = true };
@@ -125,6 +126,26 @@ public static class LayoutAudit
         if (node is ScrollContainer sc) ctx = ctx with { InScroll = true, Clip = Intersect(ctx.Clip, BoxOf(sc)) };
         if (node is BaseButton { Disabled: true }) ctx = ctx with { Disabled = true };
         foreach (var child in node.GetChildren()) Walk(child, ctx, o);
+    }
+
+    // Text or a 1 px line drawn by a Control under a non-axis-aligned transform (no-rotated-text).
+    // A card face is baked upright inside a SubViewport, so its nodes report an upright transform;
+    // a card mid-move (a tween) is exempt.
+    private static AuditNode? Tilted(Control c)
+    {
+        var text = c switch { Label l => l.Text, RichTextLabel r => r.GetParsedText(), _ => null };
+        var thin = c is Panel or PanelContainer && c.GetThemeStylebox("panel") is StyleBoxFlat f
+            && Math.Max(Math.Max(f.BorderWidthLeft, f.BorderWidthRight), Math.Max(f.BorderWidthTop, f.BorderWidthBottom)) == 1;
+        if (string.IsNullOrWhiteSpace(text) && !thin) return null;
+        var degrees = Mathf.RadToDeg(c.GetGlobalTransformWithCanvas().Rotation);
+        var m = Math.Abs(degrees % 90f);
+        if (Math.Min(m, 90f - m) <= LayoutAuditRules.AxisToleranceDegrees) return null;
+        for (Node? p = c; p != null; p = p.GetParent())
+            if (p is CardNode { IsMoving: true }) return null;
+        return new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c))
+        {
+            Text = string.IsNullOrWhiteSpace(text) ? null : text, ThinLine = string.IsNullOrWhiteSpace(text) && thin, Angle = degrees,
+        };
     }
 
     // A banner names its column in the "banner_in" meta (on it or its panel).

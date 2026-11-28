@@ -44,6 +44,12 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
     /// <summary>The text does not fit its rect (trimmed, ellipsised or lines hidden).</summary>
     public bool Overflows { get; init; }
 
+    /// <summary>On-screen rotation in degrees of the transform this is drawn under (0 = upright).</summary>
+    public float Angle { get; init; }
+
+    /// <summary>A 1 px line or border (a hairline, a divider): it stair-steps when drawn at an angle.</summary>
+    public bool ThinLine { get; init; }
+
     // ── Cards ──
     public BoardZone? Zone { get; init; }
     public Guid? Key { get; init; }
@@ -116,11 +122,15 @@ public static class LayoutAuditRules
     public const string HiddenHandClear = "hidden-hand-clear";
     public const string NoTruncatedTab = "no-truncated-hand-tab";
     public const string NoCutCardName = "no-cut-card-name";
+    public const string NoRotatedText = "no-rotated-text";
+
+    /// <summary>An angle within this of a multiple of 90 degrees draws pixel-aligned.</summary>
+    public const float AxisToleranceDegrees = 0.5f;
     public const string Ellipsis = "ellipsis";
     public const string TextApart = "text-apart";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, Ellipsis, TextApart];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -167,6 +177,10 @@ public static class LayoutAuditRules
         foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.Zone == BoardZone.Battlefield))
             if (OverlapArea(card.Rect, backs.Rect, Tolerance) > 0)
                 o.Add(Hard(f, HiddenHandClear, card, "a battlefield card runs under the opponent's hidden hand"));
+        // Text and hairlines are drawn upright (a card face is baked into a texture, then the
+        // texture turns): a live Control at an angle rasterises glyphs and 1 px lines unevenly.
+        foreach (var n in f.Nodes.Where(n => (!string.IsNullOrWhiteSpace(n.Text) || n.ThinLine) && OffAxis(n.Angle)))
+            o.Add(Hard(f, NoRotatedText, n, $"{(n.ThinLine ? "a 1 px line" : $"text \"{Short(n.Text)}\"")} is drawn at {n.Angle:0.#} degrees"));
         foreach (var n in f.Nodes.Where(n => n.Text is { } t && t.TrimEnd().EndsWith('…')
             && !EllipsisCopy.Any(c => t.TrimEnd().EndsWith(c, StringComparison.Ordinal))))
         {
@@ -174,6 +188,12 @@ public static class LayoutAuditRules
             else if (n.Area == "name-bar") o.Add(Hard(f, NoCutCardName, n, $"a card's name bar shows a cut name: \"{Short(n.Text)}\""));
             else if (n.Area != "log") o.Add(new(f.Scene, Ellipsis, Severity.Warning, n.Path, n.Rect, $"text cut with an ellipsis: \"{Short(n.Text)}\""));
         }
+    }
+
+    private static bool OffAxis(float degrees)
+    {
+        var m = Math.Abs(degrees % 90f);
+        return Math.Min(m, 90f - m) > AxisToleranceDegrees;
     }
 
     // ── Text apart ───────────────────────────────────────────────────────

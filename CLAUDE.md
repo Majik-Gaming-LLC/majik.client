@@ -182,14 +182,29 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`ModalShell.Sheet`, `Tokens.CardMulligan`). The preview's painted frame grows downward
   (`CardNode.FrameHeight`) to show the whole rules text before its type shrinks; never cut. `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
   in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.
-- Anti-aliasing (measured, 2026-11-28): the renderer is Compatibility (`gl_compatibility`), where
-  `rendering/anti_aliasing/quality/msaa_2d` has no effect (frames pixel-identical with 4x); under
-  Mobile / Forward+ it changes pixels but not edge quality, at no frame-time cost. Edges are
-  smoothed in the content instead: the card face shader feathers its rounded silhouette in screen
-  pixels (`fwidth`), antialiased `draw_*` lines, StyleBoxFlat `anti_aliasing`, and the arrow glow
-  is a soft falloff of several passes. Debug: `--msaa=0|2|4|8` overrides the 2D MSAA, and
-  `--gallery --frame-time=S` prints the uncapped frame time per scene. Screenshots read the
-  viewport texture, the same image the window shows.
+- Card faces are baked (#24): a Control drawn under a rotation rasterises its text and 1 px lines
+  at an angle (glyphs snap and wobble, hairlines stair-step; MSAA does not help, and has no effect
+  under Compatibility anyway). So `CardNode` renders its face (image or painted frame with its
+  text, the hairline, the hand tab, an ability's panel) upright into a per-card `SubViewport` at
+  `CardNode.BakeScale` (2x) with a transparent margin, copies it to an `ImageTexture` with
+  mipmaps, and shows that one quad; the card's rotation and scale only turn the quad. A draw,
+  visibility or rect change inside the face re-bakes next frame; dim and casting tint are on the
+  quad (no re-bake). Live overlays stay nodes and stay upright or axis-aligned (glow, rings,
+  shadow, counter-rotated badges and upright name). The preview draws live (upright, growing
+  frame). Measured: about 0.7 ms per bake; a face costs about 1.3 MB (texture with mipmaps plus the
+  kept render target; resizing the viewport to free it redraws and re-bakes every frame); peak 20
+  faces (26 MB) in Prowess v Burn, 71 (94 MB) in Eldrazi v Affinity; frame time unchanged
+  (0.67-0.84 ms in the gallery). A viewport does not pass its window's theme on: the face sets
+  `Theme` itself. Shaders on canvas items read `COLOR` (already texture x modulate), never
+  `texture(TEXTURE, UV)` times `COLOR` (that squares the image). Layout audit rule
+  `no-rotated-text` (hard): no live text or 1 px bordered panel under a transform that is not a
+  multiple of 90 degrees (a card mid-move is exempt). Polygons (`DrawColoredPolygon`) get a soft
+  1 px antialiased outline. Snap defaults kept (`gui/common/snap_controls_to_pixels` true for
+  upright UI text; `rendering/2d/snap/*` false). Debug: `--no-bake` draws faces live (the before
+  picture), `--msaa=0|2|4|8`, `--gallery --frame-time=S` prints frame time and bake stats per scene,
+  and a game prints `[faces]` stats on exit. Screenshots read the viewport texture, the same image
+  the window shows. `tools/visual-check.ps1` clears only what its tier writes (crops in
+  `artifacts/visual-check/aa/` and other folders stay).
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.
