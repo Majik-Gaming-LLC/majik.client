@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The visual check's offline half (tools/visual-check.ps1): golden-image compare and the
+       review pack. Pure C# (Majik.Client.Ui.Imaging); no native dependencies. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Majik.Client.VisualCheck</RootNamespace>
+    <AssemblyName>Majik.Client.VisualCheck</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Majik.Client.Ui\Majik.Client.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

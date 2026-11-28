@@ -50,3 +50,6 @@ dist/
 # Local env
 .env
 .env.local
+
+# Visual check output (tools/visual-check.ps1, UI scenario failures)
+artifacts/

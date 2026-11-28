@@ -1,0 +1,142 @@
+<#
+.SYNOPSIS
+  Render the client and check it by machine (periodic validation, not part of the inner loop).
+.DESCRIPTION
+  Tiers:
+    -Quick (default)  layout audit over the gallery + golden-image compare (1440x900 and 1280x720).
+                      Run after a UI change. Target: under about two minutes.
+    -Full             everything: build + Ui/Presentation tests, gallery golden + audit, via-UI
+                      playthroughs (3 deck pairs x seeds 1-2, mouse and keyboard) with the audit at
+                      every prompt, the UI scenario tests, then the review pack. Run before a
+                      milestone or after a larger feature.
+  Subsets: -Scenes <filter> (gallery scenes whose name contains it), -Tests <filter> (scenario
+  tests, a dotnet test --filter expression). -UpdateGolden rewrites tests/golden/ from this run
+  (never touched otherwise). -ChangedOnly packages only frames whose golden changed or that have
+  audit findings.
+  Output: artifacts/visual-check/ (gitignored): report.json, report.html, review/, golden/, audit/.
+  Exit code 0 only when every hard check passed.
+.EXAMPLE
+  tools/visual-check.ps1                       # Quick
+  tools/visual-check.ps1 -Scenes 33            # Quick, the mode/choice list scenes only
+  tools/visual-check.ps1 -Full -ChangedOnly
+  tools/visual-check.ps1 -UpdateGolden         # accept the current look as the new baselines
+#>
+param(
+    [switch]$Quick,
+    [switch]$Full,
+    [string]$Scenes,
+    [string]$Tests,
+    [switch]$UpdateGolden,
+    [switch]$ChangedOnly,
+    [switch]$NoBuild
+)
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$godot = Join-Path $PSScriptRoot 'godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe'
+if (-not (Test-Path $godot)) { throw "Godot not found; run tools/get-godot.ps1 first." }
+$tier = if ($Full) { 'Full' } else { 'Quick' }
+$art = Join-Path $repo 'artifacts\visual-check'
+$golden = Join-Path $repo 'tests\golden'
+$game = Join-Path $repo 'game'
+$tool = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
+if (Test-Path $art) { Remove-Item -Recurse -Force $art }
+New-Item -ItemType Directory -Force $art | Out-Null
+$timings = [ordered]@{}
+$failed = [System.Collections.Generic.List[string]]::new()
+
+function Step([string]$name, [scriptblock]$body) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    Write-Host "== $name" -ForegroundColor Cyan
+    $code = & $body
+    $timings[$name] = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    if ($code -ne 0) { $failed.Add("$name (exit $code)") }
+    Write-Host "   ${name}: $($timings[$name]) s, exit $code"
+}
+
+function Godot([string[]]$gameArgs, [string]$log) {
+    & $godot --path $game -- @gameArgs *> $log
+    return $LASTEXITCODE
+}
+
+if (-not $NoBuild) {
+    Step 'build' { dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null; $LASTEXITCODE }
+    if ($failed.Count -gt 0) { Write-Host 'build failed' -ForegroundColor Red; exit 1 }
+}
+
+if ($tier -eq 'Full') {
+    Step 'ui+presentation tests' {
+        dotnet test (Join-Path $repo 'tests\Majik.Client.Ui.Tests') --no-build -nologo -v q | Out-Null; $a = $LASTEXITCODE
+        dotnet test (Join-Path $repo 'tests\Majik.Client.Presentation.Tests') --no-build -nologo -v q | Out-Null
+        [math]::Max($a, $LASTEXITCODE)
+    }
+}
+
+# ── Layers 1 + 3: the gallery, golden mode, audited, at both sizes ──
+$only = if ($Scenes) { @("--only=$Scenes") } else { @() }
+foreach ($size in '1440x900', '1280x720') {
+    Step "gallery $size (golden + audit)" {
+        $args_ = @('--gallery', '--golden', '--offline', "--resolution=$size",
+            "--shots=$art\golden\actual\$size", "--audit=$art\audit\gallery-$size", "--audit-layer=gallery-$size") + $only
+        Godot $args_ "$art\gallery-$size.log"
+    }
+}
+Step 'golden compare' {
+    $g = @('golden', '--baseline', $golden, '--actual', "$art\golden\actual", '--out', "$art\golden")
+    if ($UpdateGolden) { $g += '--update' }
+    if ($Scenes) { $g += '--filtered' }
+    & $tool @g | Tee-Object -FilePath "$art\golden.log" | Write-Host
+    $LASTEXITCODE
+}
+
+# ── Layer 2: real games answered through the screen ──
+if ($tier -eq 'Full') {
+    $pairs = @(@('Prowess', 'Burn'), @('EldraziRamp', 'Affinity'), @('DimirMidrange', 'AzoriusControl'))
+    foreach ($inp in 'mouse', 'keyboard') {
+        Step "via-ui $inp" {
+            $worst = 0
+            foreach ($p in $pairs) {
+                foreach ($seed in 1, 2) {
+                    $run = "via-ui-$inp-$($p[0])-s$seed".ToLower()
+                    $code = Godot @('--autoplay', "--via-ui=$inp", "--seed=$seed", "--deck=$($p[0])", "--bot=$($p[1])", '--offline',
+                        '--timeout-s=60', "--audit=$art\audit\$run", "--audit-layer=$run", '--audit-every') "$art\$run.log"
+                    Write-Host "   $run exit $code"
+                    $worst = [math]::Max($worst, $code)
+                }
+            }
+            $worst
+        }
+    }
+}
+
+# ── Layer 5: UI scenario tests ──
+$scenarioProject = Join-Path $repo 'tests\Majik.Client.UiScenarios'
+if ($tier -eq 'Full' -or $Tests) {
+    if (Test-Path $scenarioProject) {
+        Step 'ui scenarios' {
+            $f = if ($Tests) { $Tests } else { 'Category=UiScenario' }
+            $env:MAJIK_SCENARIO_ARTIFACTS = Join-Path $repo 'artifacts\ui-scenarios'
+            $env:MAJIK_UI_SCENARIOS = '1'
+            $env:MAJIK_UPDATE_GOLDEN = if ($UpdateGolden) { '1' } else { '' }
+            dotnet test $scenarioProject --no-build -nologo --filter $f --logger "trx;LogFileName=$art\ui-scenarios.trx" *> "$art\ui-scenarios.log"
+            $code = $LASTEXITCODE
+            & $tool scenarios --trx "$art\ui-scenarios.trx" --out "$art\ui-scenarios" | Write-Host
+            $code
+        }
+    }
+}
+
+# ── Layer 4: the review pack and the merged report ──
+$timings | ConvertTo-Json | Set-Content "$art\timings.json"
+Step 'review pack' {
+    $p = @('package', '--artifacts', $art, '--timings', "$art\timings.json")
+    if ($ChangedOnly) { $p += '--changed-only' }
+    & $tool @p | Write-Host
+    $LASTEXITCODE
+}
+
+Write-Host ''
+Write-Host "visual check ($tier): $(if ($failed.Count -eq 0) { 'PASSED' } else { 'FAILED' })" -ForegroundColor $(if ($failed.Count -eq 0) { 'Green' } else { 'Red' })
+foreach ($f in $failed) { Write-Host "  failed: $f" -ForegroundColor Red }
+foreach ($k in $timings.Keys) { Write-Host ("  {0,-34} {1,7} s" -f $k, $timings[$k]) }
+Write-Host "report: $art\report.html"
+exit $(if ($failed.Count -eq 0) { 0 } else { 1 })
