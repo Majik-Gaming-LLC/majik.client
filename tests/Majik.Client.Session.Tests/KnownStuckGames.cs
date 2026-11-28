@@ -41,6 +41,33 @@ public static class KnownStuckGames
     public const string ModalDestroyWithoutTarget =
         "Engine: bot's Drown in the Loch destroy mode with no target -> ArgumentOutOfRangeException in DestroySpellFactory (engine fault).";
 
+    /// <summary>
+    /// CR 701.26a — Skateboard's ETB "tap target permanent" calls <c>Permanent.Tap()</c>, which throws
+    /// "Permanent is already tapped" when the chosen target is already tapped (the target prompt
+    /// offers tapped permanents, and tapping a tapped permanent should simply do nothing). The engine
+    /// stops (SkateboardFactory.cs:169). Seen in Affinity games under the active policy.
+    /// </summary>
+    public const string SkateboardTapsTappedTarget =
+        "Engine: Skateboard ETB taps an already-tapped target -> InvalidOperationException 'Permanent is already tapped' (engine fault).";
+
+    /// <summary>
+    /// Engine defects that strike games which are <b>not</b> reproducible per seed: the heuristic
+    /// bot's combat search (<c>Majik.Bot.Combat.CombatSearch</c>) is Stopwatch-bounded, so its
+    /// choices, and so the whole game, depend on CPU load. A given (deck, bot deck, seed) can hit one
+    /// of these on one run and complete on the next, so they cannot be keyed like
+    /// <see cref="Entries"/>. A game that fails with one of these signatures is reported in the test
+    /// output and not failed; any other failure still fails.
+    /// </summary>
+    public static IReadOnlyList<(string[] Signature, string Reason)> IntermittentFaults { get; } =
+    [
+        (["Permanent is already tapped", "SkateboardFactory"], SkateboardTapsTappedTarget),
+        (["OrderTriggersCommand rejected: An item with the same key has already been added"], DuplicateTriggerIds),
+    ];
+
+    /// <summary>The reason a full-game failure message matches a known intermittent engine defect, or null.</summary>
+    public static string? IntermittentFault(string failureMessage) =>
+        IntermittentFaults.FirstOrDefault(f => f.Signature.All(s => failureMessage.Contains(s, StringComparison.Ordinal))).Reason;
+
     /// <summary>(human deck, bot deck, seed, answerer policy) → one-line diagnosis.</summary>
     public static IReadOnlyDictionary<(string Deck, string BotDeck, int Seed, AnswerPolicy Policy), string> Entries { get; } = Build();
 

@@ -47,6 +47,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Event-handler faults (`GameFacade.OnEventHandlerError`, process-wide static) are routed per
   game through `EngineFaultRouter` to that game's `EndedMessage(Faulted)`.
 
+## Presentation
+
+- `Prompts/PromptClassifier.Classify(PromptDto)` → one `PromptModel` record per prompt kind;
+  a prompt it cannot read (or a required view missing) becomes `UnknownPrompt`.
+- `Match/MatchViewBuilder.Build(state, viewerId, prompt)` → immutable `MatchView` (stack top
+  first; highlights only from ids the viewer's prompt carries).
+- `Match/MatchViewModel` is owned by the thread that constructs it. Call `Pump()` every frame;
+  it drains the session, re-snapshots once and raises `Changed` once. `Submit` never throws:
+  a refusal sets `LastRejection` and keeps `CurrentPrompt`.
+- `Match/Intents` builds every `GameCommand`; Godot scripts never construct commands.
+- `Cards/CardInfoService` reads printed card text from the embedded pool.
+
 ## Global constraints (from the plan)
 
 - `net10.0` everywhere; nullable on; warnings are errors.
@@ -70,4 +82,6 @@ scripted human (`SimplePromptAnswerer`) against the bot under both `AnswerPolicy
 ordered deck pair x seeds 1-3 x both policies (3,750 games), split over eight
 `FullGameTests_ShardN` classes so xUnit runs them in parallel; about 80 s on 16 threads. Known
 engine defects that stop a game are listed in `tests/Majik.Client.Session.Tests/KnownStuckGames.cs`
-and skipped with a reason.
+and skipped with a reason. Games are not reproducible per seed (the heuristic bot's combat
+search is wall-clock bounded), so defects that strike only some runs are matched by failure
+signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.

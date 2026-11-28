@@ -4,15 +4,15 @@ Desktop client for **Majik**, an open-source Magic: The Gathering rules engine. 
 engine in-process and plays against the built-in bot. Built with Godot 4 (.NET) on top of two
 plain .NET libraries.
 
-Status: M1 in progress. The session layer exists; the presentation layer and the Godot
-project are added by later tasks.
+Status: M1 in progress. The session and presentation layers exist; the Godot project is
+added by a later task.
 
 ## Layout
 
 ```
 Majik.Client.sln
 src/Majik.Client.Session/         IGameSession, GameHost (engine on a background task), LocalGameSession
-src/Majik.Client.Presentation/    view state, prompt models, intents (no Godot)
+src/Majik.Client.Presentation/    MatchViewModel (Pump), MatchView, prompt models, Intents, card text (no Godot)
 tests/Majik.Client.Session.Tests/
 tests/Majik.Client.Presentation.Tests/
 ```
