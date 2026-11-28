@@ -25,6 +25,7 @@ public partial class Gallery : Node
     private int _index = -1;
     private double _wait;
     private int _phase;
+    private Task? _prefetch;
 
     public override void _Ready()
     {
@@ -46,7 +47,16 @@ public partial class Gallery : Node
         _wait += delta;
         switch (_phase)
         {
-            case 0 when _wait > 0.5:
+            case 0 when _wait > 0.5 && _prefetch == null:
+                // Online: every image is on disk before the first shot, so no frame shows a
+                // fallback that a real match would not (offline this completes at once).
+                var names = _scenes.SelectMany(s => s.State.Players.SelectMany(p =>
+                        p.Hand.Cards.Concat(p.Battlefield.Cards).Concat(p.Graveyard.Cards).Concat(p.Exile.Cards)))
+                    .Select(c => c.Name).Concat(_scenes.SelectMany(s => s.State.Stack.Select(o => o.Description)))
+                    .Where(n => !string.IsNullOrEmpty(n) && n != "(hidden)");
+                _prefetch = CardImages.TextOnly || CardImages.Instance == null ? Task.CompletedTask : CardImages.Instance.Prefetch(names);
+                break;
+            case 0 when _prefetch is { IsCompleted: true } && _wait > 0.5:
                 host.Attach(_session, new LocalGameOptions("You", "Prowess", "Burn", 0));
                 Next();
                 break;
