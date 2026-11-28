@@ -72,7 +72,8 @@ public static class MatchViewBuilder
             c.Abilities,
             marks.Abilities.TryGetValue(c.InstanceId, out var abilities) ? abilities : [],
             (c.ImprintedCards ?? []).Select(i => Card(i, Marks.None)).ToList(),
-            highlight);
+            highlight,
+            c.ProducedManaColors ?? "");
     }
 
     /// <summary>The id sets a prompt highlights.</summary>

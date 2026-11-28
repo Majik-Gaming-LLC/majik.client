@@ -96,6 +96,15 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void Card_CarriesTheColoursItsManaAbilitiesMake()
+    {
+        var foundry = Land("Sacred Foundry") with { ProducedManaColors = "WR" };
+        var state = State(Me, Player(Me, "Me", battlefield: Zone(foundry)), Player(Bot, "Bot"));
+
+        MatchViewBuilder.Build(state, Me, null).You.Lands.Single().ProducedManaColors.Should().Be("WR");
+    }
+
+    [Fact]
     public void TargetsPrompt_HighlightsCardsPlayersAndSpells()
     {
         var bear = Creature("Grizzly Bears", 2, 2); var other = Creature("Elf", 1, 1);

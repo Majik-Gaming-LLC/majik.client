@@ -216,6 +216,19 @@ public class MatchViewModelTests
     }
 
     [Fact]
+    public void PriorityBookkeeping_IsMinor()
+    {
+        _session.Event("PriorityReceivedEvent", new { });
+        _session.Event("PriorityPassedEvent", new { });
+        _session.Event("AllPlayersPassedEvent", new { });
+        _session.Event("OpeningHandCheckEvent", new { });
+
+        _vm.Pump();
+
+        _vm.Log.Should().HaveCount(4).And.OnlyContain(l => l.IsMinor);
+    }
+
+    [Fact]
     public void AnUnknownOrEmptyRequiredPrompt_IsShown_AndLoggedAsADefect()
     {
         _session.Prompt(new PromptDto(Guid.NewGuid(), Me, ["SomeFutureCommand"]));

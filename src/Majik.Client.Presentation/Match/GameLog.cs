@@ -7,7 +7,7 @@ namespace Majik.Client.Presentation.Match;
 /// <param name="Seq">The event's <see cref="EventDto.Seq"/> (for a prompt defect: the seq of the last event seen).</param>
 /// <param name="EventType">Engine event type name (e.g. <c>SpellCastEvent</c>), or <see cref="GameLog.PromptDefect"/>.</param>
 /// <param name="Text">Human-readable line.</param>
-/// <param name="IsMinor">Bookkeeping a UI may hide by default (steps, phases, layer effects, shuffles).</param>
+/// <param name="IsMinor">Bookkeeping a UI may hide by default (steps, phases, priority passes, layer effects, shuffles).</param>
 public sealed record LogEntry(long Seq, string EventType, string Text, bool IsMinor);
 
 /// <summary>Event → log line. Names come from the payload, else from the snapshots seen so far.</summary>
@@ -21,6 +21,8 @@ internal static class GameLog
         "StepStartedEvent", "PhaseStateChangedEvent", "GameStateChangedEvent", "TurnEndedEvent",
         "ContinuousEffectAddedEvent", "ContinuousEffectRemovedEvent", "LibraryShuffledEvent",
         "StackObjectAddedEvent", "GameStartedEvent", "ExtraPhaseAddedEvent",
+        // Priority bookkeeping (CR 117): every step produces several of these.
+        "PriorityReceivedEvent", "PriorityPassedEvent", "AllPlayersPassedEvent", "OpeningHandCheckEvent",
     };
 
     /// <summary>Remember the card name an event reveals (a spell on the stack is in no zone of the snapshot).</summary>

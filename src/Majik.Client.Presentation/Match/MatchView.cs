@@ -103,6 +103,8 @@ public enum CardHighlight
 /// <see cref="AbilityDto.Id"/> against <see cref="Activatable"/> for menu labels).</param>
 /// <param name="Activatable">Abilities of this permanent the current priority prompt lists as activatable.</param>
 /// <param name="Attached">Cards exiled with / imprinted on this permanent (CR 702.49).</param>
+/// <param name="ProducedManaColors">Colours its mana abilities can make, WUBRG then C (the snapshot's
+/// <see cref="CardSnapshotDto.ProducedManaColors"/>); the colour argument of a mana activation.</param>
 public sealed record CardView(
     Guid InstanceId,
     string Name,
@@ -116,7 +118,8 @@ public sealed record CardView(
     IReadOnlyList<AbilityDto> Abilities,
     IReadOnlyList<AbilityRefDto> Activatable,
     IReadOnlyList<CardView> Attached,
-    CardHighlight Highlight)
+    CardHighlight Highlight,
+    string ProducedManaColors = "")
 {
     /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;
