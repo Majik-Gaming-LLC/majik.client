@@ -96,16 +96,19 @@ public abstract class ModalController : PromptController
     protected CardTile Tile(CardView card, Action? onClick) => new(CardFace.From(card, Cards), TileSize, onClick);
 
     /// <summary>A wrapping row of cards that scrolls when long.</summary>
-    protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1130)
+    protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1170)
     {
         var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
         flow.AddThemeConstantOverride("h_separation", 12);
         flow.AddThemeConstantOverride("v_separation", 10);
         foreach (var t in tiles) flow.AddChild(t);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1130), Mathf.Min(520, 250 * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
+        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1170), Mathf.Min(560, 36 + 250 * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
         flow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        scroll.AddChild(flow);
+        // Room for the glows, which a scroll container would otherwise clip.
+        var pad = Margin(flow, 18, 18, 18, 18);
+        pad.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        scroll.AddChild(pad);
         return scroll;
     }
 }
@@ -119,7 +122,7 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
 
     protected override void Build(ModalShell shell)
     {
-        shell.PanelWidth = 1180;
+        shell.PanelWidth = 1220;
         switch (Prompt)
         {
             case MulliganPrompt:
@@ -366,7 +369,7 @@ public sealed class ListController : ModalController
                 shell.AddButton("Confirm", V.Primary, () => Submit(Intents.Choose(c, OrderedPick ? _ordered : _picks!.Picked))).Disabled = !ok;
                 break;
         }
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(660, Mathf.Min(460, 60 * Mathf.Max(1, list.GetChildCount()))) };
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(660, Mathf.Min(460, 78 * Mathf.Max(1, list.GetChildCount()))) };
         list.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         scroll.AddChild(list);
         shell.Body.AddChild(scroll);
@@ -395,6 +398,10 @@ public sealed class NumberController : ModalController
     {
         var minus = Button("-", V.Secondary, down, 48).MinSize(56, 48);
         var plus = Button("+", V.Secondary, up, 48).MinSize(56, 48);
+        minus.AddThemeFontSizeOverride("font_size", 24);
+        plus.AddThemeFontSizeOverride("font_size", 24);
+        minus.TooltipText = "One less";
+        plus.TooltipText = "One more";
         minus.Disabled = !canDown;
         plus.Disabled = !canUp;
         var label = Label(value, V.Title, HorizontalAlignment.Center).MinSize(90, 0);

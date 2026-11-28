@@ -316,7 +316,7 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
     {
         if (!you) return $"Attacking with {prompt.AttackerIds.Count}";
         var unblocked = prompt.AttackerIds.Where(a => !_plan.IsBlocked(a)).ToList();
-        return unblocked.Count == 0 ? null : $"{unblocked.Count} unblocked ({unblocked.Sum(a => View.FindCard(a)?.Power ?? 0)} power)";
+        return unblocked.Count == 0 ? null : $"{unblocked.Count} unblocked, {unblocked.Sum(a => View.FindCard(a)?.Power ?? 0)} power";
     }
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback)

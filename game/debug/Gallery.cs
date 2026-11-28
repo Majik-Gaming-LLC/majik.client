@@ -274,6 +274,16 @@ public static class DemoBoards
             LegalActions = new LegalActionsDto([bigHand[4].InstanceId], bigHand.Where((_, i) => i % 5 != 4).Take(6).Select(c => c.InstanceId).ToList(), []),
         });
 
+        // Declare blockers on the bot's turn: Goblin Guide and Eidolon attack.
+        var attackingGuide = guide with { Tapped = true };
+        var attackingEidolon = eidolon with { Tapped = true };
+        var blocking = State(oppField: [attackingGuide, attackingEidolon, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        yield return ("05-declare-blockers", blocking, P(me, "DeclareBlockersCommand") with
+        {
+            AttackerIds = [attackingGuide.InstanceId, attackingEidolon.InstanceId],
+            EligibleBlockerIds = [swiftspear.InstanceId, drc.InstanceId, slickshot.InstanceId],
+        });
+
         // Unanswerable: a prompt kind this client does not know.
         yield return ("60-unknown-prompt", board, P(me, "ChooseSomethingNewCommand") with { Label = "A future engine prompt" });
     }
