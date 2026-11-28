@@ -203,7 +203,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Layers: `debug/LayoutAudit.cs` + `Ui.Audit.LayoutAuditRules` (allowed overlaps are listed
   there with reasons: add one there, with a test, never suppress in Godot code). Rules from real
   games: no arrow crosses the previewed card, no battlefield card under the hidden hand, no cut
-  hand tab, no defect text, stack and log columns apart; a literal "…" elsewhere (outside the log
+  hand tab, no defect text, stack and log columns apart, no two texts intersecting (`text-apart`);
+  a literal "…" elsewhere (outside the log
   and `EllipsisCopy`) is a warning. Gallery scenes 50b and 54 reproduce the real-game cases;
   `debug/UiDriver.cs` (via-UI); `--gallery --golden` + `tools/VisualCheck` (baselines in
   `tests/golden/<size>/`, rewritten only by `-UpdateGolden`; look at the diffs first);
