@@ -17,6 +17,13 @@ public class GameHostTests
         seed);
 
     [Fact]
+    public void BotConfig_CarriesTheCombatBudget_WhenSet()
+    {
+        GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic, combatBudgetMs: 60_000).SimCombatBudgetMs.Should().Be(60_000);
+        GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic).SimCombatBudgetMs.Should().BeNull();
+    }
+
+    [Fact]
     public async Task TwoHumanSeats_EachSeeOnlyTheirOwnHand()
     {
         await using var host = GameHost.Start(TwoHumans());

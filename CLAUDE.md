@@ -161,6 +161,28 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Never open the editor GUI. An export runs Godot in editor mode, which writes `*.cs.uid`
   (ignored) and would upgrade the csproj if it lacked an explicit `TargetFramework`.
 
+## Visual check (README "Visual check")
+
+- `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens, about 1.5 min; `-Full`:
+  plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-Scenes`, `-Tests`,
+  `-UpdateGolden`, `-ChangedOnly`). Run Quick after a UI change, Full before a milestone. It is
+  not in `dotnet test` and not a CI gate. Output: `artifacts/visual-check/` (gitignored).
+- Layers: `debug/LayoutAudit.cs` + `Ui.Audit.LayoutAuditRules` (allowed overlaps are listed
+  there with reasons: add one there, with a test, never suppress in Godot code);
+  `debug/UiDriver.cs` (via-UI); `--gallery --golden` + `tools/VisualCheck` (baselines in
+  `tests/golden/<size>/`, rewritten only by `-UpdateGolden`; look at the diffs first);
+  review pack + `rubric.md`; `debug/ScenarioHost.cs` + `tests/Majik.Client.UiScenarios`.
+- `debug/UiInput` sends real input events; the via-UI driver and the scenario host must never
+  call `Intents` or the session to play (setting up a game or a scripted board is allowed).
+- Keyboard: `Match.LinkTabRing` links one explicit Tab ring (cards in layout order, a selectable
+  plate, the big button, secondary buttons, phase stops); an open `ModalShell` keeps focus
+  (`KeepFocusInModal`). Do not rely on tree order for Tab: the board reorders children by z.
+- Golden / scenario mode: `SessionHost.Steady` (text-only cards, no motion, cues frozen, fixed
+  size; golden also ignores the real mouse) and `SessionHost.Now` (a fixed clock in golden mode;
+  use it for anything drawn on screen that shows a time).
+- `LocalGameOptions.BotCombatBudgetMs`: a generous budget makes a seeded game replay the same
+  (the scenario host uses 120 s); null keeps the engine's wall-clock default.
+
 ## Global constraints (from the plan)
 
 - `net10.0` everywhere; nullable on; warnings are errors.

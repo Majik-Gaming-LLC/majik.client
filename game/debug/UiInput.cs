@@ -1,0 +1,52 @@
+using Godot;
+using Majik.Client.Game.Table;
+
+namespace Majik.Client.Game.Debug;
+
+/// <summary>
+/// Debug only: real input events, as the OS would deliver them (the via-UI driver and the UI
+/// scenario host). Nothing here calls a controller or the view model; the UI reacts to the
+/// events like it does to a player.
+/// </summary>
+public static class UiInput
+{
+    /// <summary>Where a player would click: the centre, and for a card also the parts that stay
+    /// visible when it is covered (a hand card's left strip and top, a stacked card's bottom edge).</summary>
+    private static readonly Vector2[] CardPoints =
+        [new(0.5f, 0.5f), new(0.12f, 0.3f), new(0.12f, 0.12f), new(0.5f, 0.1f), new(0.3f, 0.2f), new(0.88f, 0.3f), new(0.5f, 0.92f), new(0.12f, 0.6f)];
+
+    private static readonly Vector2[] Centre = [new(0.5f, 0.5f)];
+
+    public static Vector2[] PointsFor(Control target) => target is CardNode ? CardPoints : Centre;
+
+    /// <summary>The point (a fraction of the control's size) in the OS window's pixels.</summary>
+    public static Vector2 PointInWindow(Control c, Vector2 fraction, out Viewport window)
+    {
+        var at = c.GetGlobalTransformWithCanvas() * (c.Size * fraction);
+        window = c.GetViewport();
+        var root = c.GetTree().Root;
+        if (window is Window w && w != root) at += w.Position;
+        return root.GetFinalTransform() * at;
+    }
+
+    /// <summary>Whether the control under the pointer is the target (or part of it).</summary>
+    public static bool Hits(Control target, Control? hovered) =>
+        hovered != null && (hovered == target || target.IsAncestorOf(hovered) || hovered.IsAncestorOf(target));
+
+    public static void Send(InputEvent e) => Godot.Input.ParseInputEvent(e);
+
+    public static void Move(Vector2 at) => Send(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+
+    public static void Click(Vector2 at, MouseButton button)
+    {
+        var mask = button == MouseButton.Right ? MouseButtonMask.Right : MouseButtonMask.Left;
+        Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, ButtonMask = mask, Pressed = true });
+        Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Pressed = false });
+    }
+
+    public static void Key(Godot.Key key, bool shift = false)
+    {
+        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true, ShiftPressed = shift });
+        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false, ShiftPressed = shift });
+    }
+}

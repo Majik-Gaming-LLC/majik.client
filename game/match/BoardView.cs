@@ -44,6 +44,9 @@ public partial class BoardView : Control
     private bool _first = true;
     private Guid? _hoverKey;
 
+    /// <summary>The hand card raised by the pointer or keyboard focus (audit).</summary>
+    public Guid? HoverKey => _hoverKey;
+
     public BoardView()
     {
         MouseFilter = MouseFilterEnum.Ignore;
@@ -120,24 +123,15 @@ public partial class BoardView : Control
         Layout(pass);
     }
 
-    /// <summary>Where Tab goes after the last focusable card (the big button).</summary>
-    public Control? FocusExit { get; set; }
-
-    /// <summary>Tab order over the cards in layout order (rows, then the hand left to right, then
+    /// <summary>The cards Tab visits, in layout order (rows, then the hand left to right, then
     /// the stack), not draw order: a focused hand card is raised to the front of the draw order,
-    /// and Godot's default Tab order (tree order) would then leave the board after it.</summary>
-    private void LinkFocus(IEnumerable<CardNode> layoutOrder)
-    {
-        var chain = layoutOrder.Where(n => n.FocusMode == FocusModeEnum.All).ToList();
-        foreach (var n in _nodes.Values.Where(n => n.FocusMode != FocusModeEnum.All))
-            n.FocusNext = n.FocusPrevious = new NodePath();
-        for (var i = 0; i < chain.Count; i++)
-        {
-            var next = i + 1 < chain.Count ? chain[i + 1] : FocusExit;
-            chain[i].FocusNext = next != null ? chain[i].GetPathTo(next) : new NodePath();
-            chain[i].FocusPrevious = i > 0 ? chain[i].GetPathTo(chain[i - 1]) : new NodePath();
-        }
-    }
+    /// so Godot's default Tab order (tree order) would skip cards. Read when Match links its Tab
+    /// ring; a card's focusability can change after the layout (a cancelled cast back in hand).</summary>
+    public IEnumerable<CardNode> TabOrder => _linkOrder.Where(n => IsInstanceValid(n) && !n.Leaving && n.FocusMode == FocusModeEnum.All && n.IsVisibleInTree());
+
+    private List<CardNode> _linkOrder = new();
+
+    private void LinkFocus(IEnumerable<CardNode> layoutOrder) => _linkOrder = layoutOrder.ToList();
 
     private readonly Dictionary<Guid, string?> _pileOf = new();
     private readonly Dictionary<Guid, Box> _regionOf = new();

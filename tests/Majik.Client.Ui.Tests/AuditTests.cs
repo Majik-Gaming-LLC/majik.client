@@ -95,6 +95,15 @@ public class LayoutAuditRulesTests
         Check(Button("a", new Box(0, 0, 100, 40)), Button("b", new Box(100, 0, 100, 40))).Should().BeEmpty();
 
     [Fact]
+    public void RaisedHandCard_MayCoverTheBoard_OtherHandCardsMayNot()
+    {
+        var land = Card("land", new Box(300, 600, 100, 140));
+        Check(land, Card("hand", new Box(320, 650, 140, 195), BoardZone.Hand) with { Raised = true }).Should().BeEmpty();
+        Check(land, Card("hand", new Box(320, 650, 140, 195), BoardZone.Hand))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.NoOverlap);
+    }
+
+    [Fact]
     public void AllowedOverlaps_HandNeighboursStackModalAndPiles()
     {
         Check(Card("a", new Box(400, 700, 140, 195), BoardZone.Hand), Card("b", new Box(450, 700, 140, 195), BoardZone.Hand)).Should().BeEmpty();

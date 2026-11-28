@@ -74,13 +74,16 @@ public sealed class GameHost : IAsyncDisposable
     internal BotPlayerAgent? BotOn(Seat seat) => _bots[(int)seat];
 
     /// <summary>Bot configuration for a bot seat playing <paramref name="deck"/>.</summary>
-    internal static BotConfig BotConfigFor(string deck, int seed, BotPolicy policy) =>
+    /// <param name="combatBudgetMs">The bot's combat-search time budget; null = the engine default
+    /// (wall-clock bounded, so not reproducible). A budget large enough to finish the search makes
+    /// the bot's combat choices the same on every run (UI scenario tests).</param>
+    internal static BotConfig BotConfigFor(string deck, int seed, BotPolicy policy, int? combatBudgetMs = null) =>
         new(deck, RandomSeed: seed, Strategy: policy switch
         {
             BotPolicy.Heuristic => "heuristic",
             BotPolicy.Mcts => "mcts",
             _ => throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown bot policy."),
-        });
+        }, SimCombatBudgetMs: combatBudgetMs);
 
     /// <summary>Seat that plays first (0 = Alice, 1 = Bob), derived from the seed.</summary>
     internal static int FirstPlayerSlot(int seed) => new Random(seed).Next(2);
@@ -122,7 +125,7 @@ public sealed class GameHost : IAsyncDisposable
             var player = seat == Seat.Alice ? facade.Alice : facade.Bob;
             if (o.For(seat).Controller == SeatController.Bot)
             {
-                var bot = new BotPlayerAgent(player, BotConfigFor(o.For(seat).Deck, o.Seed, o.BotPolicy));
+                var bot = new BotPlayerAgent(player, BotConfigFor(o.For(seat).Deck, o.Seed, o.BotPolicy, o.BotCombatBudgetMs));
                 if (seat == Seat.Alice) facade.ReplaceAliceAgent(bot);
                 else facade.ReplaceBobAgent(bot);
                 host._bots[(int)seat] = bot;

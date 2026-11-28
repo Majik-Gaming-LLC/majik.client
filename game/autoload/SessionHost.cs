@@ -67,9 +67,13 @@ public partial class SessionHost : Node
     {
         Instance = this;
         Args = CommandLine.Parse(OS.GetCmdlineUserArgs());
-        Settings = Args.Has("autoplay") || Args.Has("gallery") ? new ClientSettings() : ClientSettings.Load();
+        Settings = Args.Has("autoplay") || Args.Has("gallery") || Args.Has("scenario-host") ? new ClientSettings() : ClientSettings.Load();
         if (Args.Has("reduce-motion")) Settings.ReduceMotion = true;
         Table.CardNode.FreezeCues = Args.Has("freeze-cues");
+        if (Args.Has("golden")) Golden();
+#if DEBUG
+        else if (Args.Has("scenario-host")) Steady(input: true);
+#endif
         GetTree().Root.Theme = NightglassTheme.Build();
         GetTree().AutoAcceptQuit = false;
         GetTree().Root.MinSize = new Vector2I(1024, 640);
@@ -88,6 +92,9 @@ public partial class SessionHost : Node
         AddChild(new CardImages());
         if (Args.Has("autoplay")) AddChild(new Autoplay());
         if (Args.Has("gallery")) AddChild(new Gallery());
+#if DEBUG
+        if (Args.Has("scenario-host")) AddChild(new ScenarioHost());
+#endif
         if (Args.Get("audit") is { Length: > 0 } auditDir)
             AddChild(new VisualRecorder(auditDir, Args.Get("audit-layer") ?? (Args.Has("gallery") ? "gallery" : "live")));
         if (Args.Get("resolution") is { } res && res.Split('x') is [var w, var h]
@@ -95,6 +102,43 @@ public partial class SessionHost : Node
             GetTree().Root.Size = new Vector2I(wi, hi);
         GetTree().Root.SizeChanged += FitBaseSize;
         FitBaseSize();
+    }
+
+    /// <summary>
+    /// <c>--golden</c> (with <c>--gallery</c>): deterministic captures for the golden-image compare.
+    /// Refuses to run online (baselines must never hold card art); every card is a text frame;
+    /// no motion (pulses, tweens), cues frozen at their peak; the real mouse is ignored (no hover);
+    /// 1440x900 unless <c>--resolution</c> says otherwise.
+    /// </summary>
+    public static bool IsGolden { get; private set; }
+
+    /// <summary>The wall clock for anything drawn on screen (a fixed time in golden mode, so
+    /// captures do not change with the time of day).</summary>
+    public static DateTime Now => IsGolden ? new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Local) : DateTime.Now;
+
+    private void Golden()
+    {
+        if (Args.Has("online"))
+        {
+            GD.PrintErr("[golden] refused: golden captures run offline only (baselines must never contain card art).");
+            CallDeferred(MethodName.Quit, 2);
+            return;
+        }
+        IsGolden = true;
+        Steady(input: false);
+    }
+
+    /// <summary>The steady look of golden captures and UI scenario tests: text-only cards, no
+    /// motion, cues frozen at their peak, a fixed window size; <paramref name="input"/> false also
+    /// ignores the real mouse (no stray hover).</summary>
+    private void Steady(bool input)
+    {
+        CardImages.TextOnly = true;
+        Settings.ReduceMotion = true;
+        Table.CardNode.FreezeCues = true;
+        if (!input) GetTree().Root.GuiDisableInput = true;
+        if (Args.Get("resolution") == null) GetTree().Root.Size = new Vector2I(1440, 900);
+        GD.Print($"[steady] text-only cards, no motion{(input ? "" : ", input off")}; fonts: {(DirAccess.DirExistsAbsolute("res://assets/fonts") ? "project fonts" : "Godot's default font (project fonts absent)")}");
     }
 
     /// <summary>Keep text readable on small windows: when the 1440x900 base would be scaled

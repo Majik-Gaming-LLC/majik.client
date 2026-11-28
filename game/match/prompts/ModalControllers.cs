@@ -535,7 +535,7 @@ public static class DefectLog
         {
             var dir = ProjectSettings.GlobalizePath("user://logs");
             System.IO.Directory.CreateDirectory(dir);
-            var path = System.IO.Path.Combine(dir, $"prompt-defect-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+            var path = System.IO.Path.Combine(dir, $"prompt-defect-{Autoload.SessionHost.Now:yyyyMMdd-HHmmss}.json");
             var json = System.Text.Json.JsonSerializer.Serialize(new
             {
                 kind = prompt.GetType().Name,

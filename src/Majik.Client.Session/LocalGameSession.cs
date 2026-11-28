@@ -46,7 +46,8 @@ public sealed class LocalGameSession : IGameSession
         var host = GameHost.Start(new GameHostOptions(
             Alice: new SeatOptions(o.PlayerName, o.PlayerDeck, SeatController.Human),
             Bob: new SeatOptions(BotDeckCatalog.DisplayName(o.BotDeck), o.BotDeck, SeatController.Bot),
-            Seed: o.Seed, AutoPass: o.AutoPass, MaxTurns: o.MaxTurns, BotPolicy: o.BotPolicy), hooks);
+            Seed: o.Seed, AutoPass: o.AutoPass, MaxTurns: o.MaxTurns, BotPolicy: o.BotPolicy,
+            BotCombatBudgetMs: o.BotCombatBudgetMs), hooks);
         return new LocalGameSession(host);
     }
 

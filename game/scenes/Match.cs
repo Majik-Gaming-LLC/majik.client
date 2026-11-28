@@ -60,12 +60,47 @@ public partial class Match : Control
         Build();
         _controller = new WaitingController(this);
         Vm.Changed += OnChanged;
+        GetViewport().GuiFocusChanged += KeepFocusInModal;
         OnChanged();
     }
 
     public override void _ExitTree()
     {
         if (Vm != null) Vm.Changed -= OnChanged;
+        GetViewport().GuiFocusChanged -= KeepFocusInModal;
+    }
+
+    private readonly List<Control> _tabRing = new();
+
+    /// <summary>
+    /// One explicit Tab ring over what a player acts on: the cards (layout order), a player plate
+    /// that is a choice, the big button, the secondary buttons, the phase stops; Shift+Tab walks
+    /// it backwards. Godot's default (tree order) would follow draw order, which a focused card
+    /// changes. Relinked whenever the ring changes (checked every frame; it is short).
+    /// </summary>
+    private void LinkTabRing()
+    {
+        var ring = Board.TabOrder.Cast<Control>()
+            .Concat(new[] { OppPlate, YourPlate }.Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
+            .Concat(Cluster.TabOrder)
+            .ToList();
+        if (ring.SequenceEqual(_tabRing)) return;
+        _tabRing.Clear();
+        _tabRing.AddRange(ring);
+        for (var i = 0; i < ring.Count; i++)
+        {
+            ring[i].FocusNext = ring[i].GetPathTo(ring[(i + 1) % ring.Count]);
+            ring[i].FocusPrevious = ring[i].GetPathTo(ring[(i - 1 + ring.Count) % ring.Count]);
+        }
+    }
+
+    /// <summary>An open modal keeps keyboard focus: Tab past its last control wraps to its first
+    /// (Shift+Tab to its last) instead of leaving for the board behind the scrim.</summary>
+    private void KeepFocusInModal(Control focused)
+    {
+        if (ModalLayer.GetChildren().OfType<ModalShell>().LastOrDefault(m => m.Visible && !m.IsQueuedForDeletion()) is not { } modal) return;
+        if (modal.IsAncestorOf(focused)) return;
+        modal.FocusWrap(forward: !Godot.Input.IsKeyPressed(Key.Shift));
     }
 
     private void Build()
@@ -131,7 +166,6 @@ public partial class Match : Control
             StackColumn = stackRegion,
         }.Full();
         Board.Destination = Destination;
-        Board.FocusExit = Cluster.Primary;
         Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
         Board.CardClicked += (node, button) =>
         {
@@ -422,6 +456,7 @@ public partial class Match : Control
 
     public override void _Process(double delta)
     {
+        LinkTabRing();
         if (_endedFor < 0) return;
         _endedFor += delta;
         if (_endedFor > 1.2)

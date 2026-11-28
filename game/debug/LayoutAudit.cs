@@ -48,7 +48,9 @@ public static class LayoutAudit
                 + Descendants(match.ModalLayer).OfType<BaseButton>().Count(b => b.IsVisibleInTree() && !b.Disabled && b.FocusMode != Control.FocusModeEnum.None)
                 + Descendants(match.ModalLayer).OfType<CardNode>().Count(c => c.IsVisibleInTree() && c.FocusMode == Control.FocusModeEnum.All)
                 + match.Board.LiveNodes.Count(n => n.IsVisibleInTree() && IsActionable(n.GlowKind) && !n.IsDim)
-                + (match.YourPlate.IsSelectable ? 1 : 0) + (match.OppPlate.IsSelectable ? 1 : 0);
+                + (match.YourPlate.IsSelectable ? 1 : 0) + (match.OppPlate.IsSelectable ? 1 : 0)
+                // A secondary action that answers the prompt (Cancel the cast, Pay with N chosen).
+                + match.Cluster.Secondary.Count(b => b.IsVisibleInTree() && !b.Disabled && b.Text != "Concede");
             if (p != null)
                 prompt = new AuditPrompt(true, p.GetType().Name.Replace("Prompt", ""), primary.IsVisibleInTree(), primary.Text, answers,
                     modal, focus != null && match.ModalLayer.IsAncestorOf(focus));
@@ -68,7 +70,7 @@ public static class LayoutAudit
         }
     }
 
-    private readonly record struct Ctx(MatchScreen? Match, float Stretch, bool InModal, bool OnCard, bool InScroll, bool Disabled = false);
+    private readonly record struct Ctx(MatchScreen? Match, float Stretch, bool InModal, bool OnCard, bool InScroll, bool Disabled = false, Box? Clip = null);
 
     /// <summary>The table drawn under the current screen (its gradient is the base under text).</summary>
     [ThreadStatic] private static TableBackground? _table;
@@ -82,20 +84,36 @@ public static class LayoutAudit
         if (node is Popup) ctx = ctx with { InModal = true };
         if (node is Control c && Alpha(c) >= 0.05f)
         {
+            if (ctx.Clip is { } clip && Intersect(clip, BoxOf(c)) is not { Width: > 0, Height: > 0 }) return;
             if (node is CardNode card)
             {
-                if (!card.Leaving && !ctx.OnCard) o.Add(CardOf(card, ctx));
+                if (!card.Leaving && !ctx.OnCard) o.Add(Clipped(CardOf(card, ctx), ctx));
                 ctx = ctx with { OnCard = true };
             }
             else if (!ctx.OnCard)
             {
-                if (node is BaseButton b) o.Add(ButtonOf(b, ctx));
-                else if (node is Label or RichTextLabel) o.Add(TextOf(c, ctx));
+                if (node is BaseButton b) o.Add(Clipped(ButtonOf(b, ctx), ctx));
+                else if (node is Label or RichTextLabel) o.Add(Clipped(TextOf(c, ctx), ctx));
             }
         }
-        if (node is ScrollContainer) ctx = ctx with { InScroll = true };
+        // Inside a scroll container only the part in its viewport is on screen: measure that part
+        // (a node scrolled fully out of view is not drawn, so it is not measured).
+        if (node is ScrollContainer sc) ctx = ctx with { InScroll = true, Clip = Intersect(ctx.Clip, BoxOf(sc)) };
         if (node is BaseButton { Disabled: true }) ctx = ctx with { Disabled = true };
         foreach (var child in node.GetChildren()) Walk(child, ctx, o);
+    }
+
+    private static AuditNode Clipped(AuditNode n, Ctx ctx) =>
+        ctx.Clip is { } clip && Intersect(clip, n.Rect) is { } r ? n with { Rect = r } : n;
+
+    private static Box? Intersect(Box? a, Box b)
+    {
+        if (a is not { } x) return b;
+        var left = Math.Max(x.X, b.X);
+        var top = Math.Max(x.Y, b.Y);
+        var w = Math.Min(x.Right, b.Right) - left;
+        var h = Math.Min(x.Bottom, b.Bottom) - top;
+        return new Box(left, top, Math.Max(0, w), Math.Max(0, h));
     }
 
     private static AuditNode CardOf(CardNode n, Ctx ctx)
@@ -115,6 +133,7 @@ public static class LayoutAudit
             OffTarget = !ctx.InModal && n.OffTarget,
             Region = ctx.InModal ? null : region,
             Group = n.Pile,
+            Raised = n.Zone == BoardZone.Hand && (n.HasFocus() || ctx.Match?.Board.HoverKey == n.Key),
         };
     }
 

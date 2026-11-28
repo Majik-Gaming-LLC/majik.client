@@ -115,6 +115,15 @@ public partial class ModalShell : Control
         target?.GrabFocus();
     }).CallDeferred();
 
+    /// <summary>Tab wrapped out of the modal: back to its first focusable control (its last for
+    /// Shift+Tab), so keyboard focus stays inside an open modal.</summary>
+    public void FocusWrap(bool forward)
+    {
+        var all = Focusables();
+        if (all.Count == 0) return;
+        (forward ? all[0] : all[^1]).GrabFocus();
+    }
+
     public void FocusFirstButton()
     {
         foreach (var child in _buttons.GetChildren())

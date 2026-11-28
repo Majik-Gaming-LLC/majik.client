@@ -376,20 +376,15 @@ public partial class UiDriver : Node
     private int _clickStage;
     private bool _auto;
 
-    /// <summary>Where a player would click: the centre, and for a card also the parts that stay
-    /// visible when it is covered (a hand card's left strip and top, a stacked card's bottom edge).</summary>
-    private static readonly Vector2[] CardPoints =
-        [new(0.5f, 0.5f), new(0.12f, 0.3f), new(0.12f, 0.12f), new(0.5f, 0.1f), new(0.3f, 0.2f), new(0.88f, 0.3f), new(0.5f, 0.92f), new(0.12f, 0.6f)];
-
     private int _point;
 
     private void Click(Step step, Control target)
     {
-        var points = target is CardNode ? CardPoints : [new Vector2(0.5f, 0.5f)];
-        var at = PointInWindow(target, points[_point], out var window);
+        var points = UiInput.PointsFor(target);
+        var at = UiInput.PointInWindow(target, points[_point], out var window);
         if (_clickStage == 0)
         {
-            Send(new InputEventMouseMotion { Position = at, GlobalPosition = at });
+            UiInput.Move(at);
             _clickStage = 1;
             return;
         }
@@ -398,7 +393,7 @@ public partial class UiDriver : Node
             // Hit test: the control under the point must be the target (or inside it).
             var hovered = window.GuiGetHoveredControl();
             _clickStage = 0;
-            if (hovered == null || (hovered != target && !target.IsAncestorOf(hovered) && !hovered.IsAncestorOf(target)))
+            if (!UiInput.Hits(target, hovered))
             {
                 if (++_point < points.Length) return; // try the next visible part
                 _point = 0;
@@ -406,8 +401,7 @@ public partial class UiDriver : Node
                 return;
             }
             _point = 0;
-            Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, ButtonMask = MouseButtonMask.Left, Pressed = true });
-            Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = MouseButton.Left, Pressed = false });
+            UiInput.Click(at, MouseButton.Left);
             _phase = 3;
             _frames = 0;
         }
@@ -418,7 +412,7 @@ public partial class UiDriver : Node
         var owner = target.GetViewport().GuiGetFocusOwner();
         if (owner == target)
         {
-            SendKey(target is CardNode ? Key.Enter : Key.Enter);
+            SendKey(Key.Enter);
             _phase = 3;
             _frames = 0;
             return;
@@ -438,23 +432,7 @@ public partial class UiDriver : Node
         SendKey(Key.Tab);
     }
 
-    private static void Send(InputEvent e) => Godot.Input.ParseInputEvent(e);
-
-    private static void SendKey(Key key)
-    {
-        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true });
-        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
-    }
-
-    /// <summary>The control's centre in the OS window's pixels (as input events carry them).</summary>
-    private Vector2 PointInWindow(Control c, Vector2 fraction, out Viewport window)
-    {
-        var centre = c.GetGlobalTransformWithCanvas() * (c.Size * fraction);
-        window = c.GetViewport();
-        var root = GetTree().Root;
-        if (window is Window w && w != root) centre += w.Position;
-        return root.GetFinalTransform() * centre;
-    }
+    private static void SendKey(Key key) => UiInput.Key(key);
 
     // ── Results ──────────────────────────────────────────────────────────
     private void Verify()

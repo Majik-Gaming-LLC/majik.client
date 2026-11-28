@@ -21,6 +21,10 @@ public partial class CardImages : Node
 
     public static CardImages? Instance { get; private set; }
 
+    /// <summary>Debug (<c>--golden</c>, scripted scenarios): every card is a text frame, even one
+    /// whose image is cached, so captures hold no card art and do not depend on the cache.</summary>
+    public static bool TextOnly { get; set; }
+
     /// <summary>The cache folder: <c>user://cache/cards</c>, or <c>--image-dir=path</c> (debug).</summary>
     public static string Directory { get; private set; } = "";
 
@@ -84,7 +88,7 @@ public partial class CardImages : Node
     /// <paramref name="onReady"/> runs on the main thread once it arrives, if it ever does).</summary>
     public Texture2D? Get(string cardName, Action<string, Texture2D>? onReady = null)
     {
-        if (string.IsNullOrWhiteSpace(cardName)) return null;
+        if (TextOnly || string.IsNullOrWhiteSpace(cardName)) return null;
         if (_textures.TryGetValue(cardName, out var known))
         {
             if (known == null && onReady != null && _waiting.TryGetValue(cardName, out var w)) w.Add(onReady);

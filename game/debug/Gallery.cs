@@ -153,8 +153,15 @@ public sealed class DemoSession : IGameSession
     /// <summary>When set, every answer is refused with this reason (the prompt stays).</summary>
     public string? RejectWith { get; set; }
 
-    public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default) =>
-        Task.FromResult(RejectWith is { } reason ? SubmitResult.Rejected(reason) : SubmitResult.Ok);
+    /// <summary>Refuse only the next answer (then clear <see cref="RejectWith"/>).</summary>
+    public bool RejectOnce { get; set; }
+
+    public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default)
+    {
+        var reason = RejectWith;
+        if (RejectOnce) RejectWith = null;
+        return Task.FromResult(reason is { } r ? SubmitResult.Rejected(r) : SubmitResult.Ok);
+    }
 
     public Task ConcedeAsync()
     {

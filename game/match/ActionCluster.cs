@@ -97,6 +97,10 @@ public partial class ActionCluster : VBoxContainer
     /// <summary>The secondary buttons (Full control, Cancel, Concede...).</summary>
     public IEnumerable<Button> Secondary => _secondary.GetChildren().OfType<Button>();
 
+    /// <summary>The cluster's controls in Tab order: the big button, the secondary buttons, the phase stops.</summary>
+    public IEnumerable<Control> TabOrder => new Control[] { _primary }.Concat(Secondary).Concat(_stops)
+        .Where(c => c.IsVisibleInTree() && c.FocusMode == FocusModeEnum.All && c is not BaseButton { Disabled: true } && !c.IsQueuedForDeletion());
+
     public void Set(string heading, string hint, string? infoBbcode = null)
     {
         _heading.Text = heading;

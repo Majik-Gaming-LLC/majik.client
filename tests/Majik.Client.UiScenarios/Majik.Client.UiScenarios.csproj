@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- UI scenario tests (visual check layer 5): drive the real Godot client through input events
+       over a loopback connection to its debug-only scenario host. Every test is
+       [UiScenarioFact] (Category=UiScenario) and is skipped unless MAJIK_UI_SCENARIOS=1, so the
+       normal `dotnet test Majik.Client.sln` never starts Godot. Run them with
+       tools/visual-check.ps1 -Full (or -Tests <filter>). -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="FluentAssertions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Majik.Client.Ui\Majik.Client.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

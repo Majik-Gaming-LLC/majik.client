@@ -105,7 +105,7 @@ public partial class GameOver : Control
     {
         var dir = "user://logs";
         DirAccess.MakeDirRecursiveAbsolute(dir);
-        var path = $"{dir}/game-{DateTime.Now:yyyyMMdd-HHmmss}.txt";
+        var path = $"{dir}/game-{SessionHost.Now:yyyyMMdd-HHmmss}.txt";
         using var f = FileAccess.Open(path, FileAccess.ModeFlags.Write);
         if (f == null) return $"Could not write {path}.";
         f.StoreLine($"{r.Options.PlayerDeck} against {r.Options.BotDeck}, seed {r.Options.Seed}: {r.Ended.Outcome}");
