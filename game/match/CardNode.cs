@@ -455,7 +455,8 @@ public partial class CardNode : Control
         var size = _abilityPanel.GetCombinedMinimumSize();
         _abilityPanel.Size = size;
         // Centred low on the card, kept inside it.
-        var y = Mathf.Clamp(Canonical.Y * 0.6f - size.Y * k / 2, 6, Canonical.Y - size.Y * k - 6);
+        // (A panel taller than the card starts at its top.)
+        var y = Mathf.Min(Canonical.Y * 0.6f - size.Y * k / 2, Canonical.Y - size.Y * k - 6);
         _abilityPanel.Position = new Vector2(6, Mathf.Max(6, y));
     }
 

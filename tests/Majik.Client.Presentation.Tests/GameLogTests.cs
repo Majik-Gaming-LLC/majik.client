@@ -184,6 +184,11 @@ public class GameLogTests
     }
 
     [Fact]
+    public void ATriggerOfANameEndingInS_TakesABareApostrophe() =>
+        Line("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "TriggeredAbility", description = "Thundering Falls trigger" })
+            .Should().Be("Thundering Falls' trigger resolves");
+
+    [Fact]
     public void ACreatureGoingToTheGraveyardFromTheBattlefield_Dies() =>
         Line("CardMovedEvent", new { cardId = _guide.InstanceId, cardName = "Goblin Guide", ownerId = Bot, from = "Battlefield", to = "Graveyard", types = new[] { "Creature" } })
             .Should().Be("Goblin Guide dies");

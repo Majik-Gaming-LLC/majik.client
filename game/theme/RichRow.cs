@@ -15,12 +15,14 @@ public partial class RichRow : Button
     private readonly RichTextLabel _text;
     private readonly Label _reason;
     private readonly VBoxContainer _box;
+    private readonly float _minHeight;
 
     public RichRow(string text, Action onPressed, string? reason = null, int minHeight = 48)
     {
         ThemeTypeVariation = V.Row;
         FocusMode = FocusModeEnum.All;
         CustomMinimumSize = new Vector2(0, minHeight);
+        _minHeight = minHeight;
         _text = new RichTextLabel
         {
             BbcodeEnabled = true,
@@ -63,8 +65,19 @@ public partial class RichRow : Button
         _box.Size = new Vector2(Mathf.Max(0, Size.X - 2 * PadX), 0);
         // Dimmed text on a disabled row, like a disabled Button's label.
         _text.Modulate = Disabled ? new Color(1, 1, 1, 0.45f) : Colors.White;
-        var h = _box.GetCombinedMinimumSize().Y + 2 * PadY;
-        if (!Mathf.IsEqualApprox(CustomMinimumSize.Y, Mathf.Max(h, 40)))
-            CallDeferred(Control.MethodName.SetCustomMinimumSize, new Vector2(0, Mathf.Max(h, 40)));
+        // The wrapped text's height is known only once it has this width: measure next frame.
+        Callable.From(Remeasure).CallDeferred();
+    }
+
+    private void Remeasure()
+    {
+        if (!IsInsideTree()) return;
+        var text = _text.GetContentHeight();
+        var reason = _reason.Visible ? _reason.GetCombinedMinimumSize().Y + 2 : 0;
+        var h = Mathf.Max(text + reason + 2 * PadY, _minHeight);
+        if (Mathf.Abs(CustomMinimumSize.Y - h) > 0.5f) CustomMinimumSize = new Vector2(0, h);
+        _box.Size = new Vector2(_box.Size.X, text + reason);
+        // A short row centres its text, like a Button's label.
+        _box.Position = new Vector2(PadX, Mathf.Max(PadY, (h - text - reason) / 2));
     }
 }

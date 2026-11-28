@@ -386,7 +386,10 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         var description = Str(p, "description") ?? "An ability";
         const string trigger = " trigger";
         if (Str(p, "kind") == "TriggeredAbility" && description.EndsWith(trigger, StringComparison.Ordinal))
-            return $"{description[..^trigger.Length]}'s trigger resolves";
+        {
+            var name = description[..^trigger.Length];
+            return $"{name}{(name.EndsWith('s') ? "'" : "'s")} trigger resolves";
+        }
         return $"{description} resolves";
     }
 
