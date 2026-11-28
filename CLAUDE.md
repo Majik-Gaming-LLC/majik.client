@@ -15,8 +15,7 @@ this repo's `nuget.config`, so always pass the nuget.org source:
 dotnet restore Majik.Client.sln --source https://api.nuget.org/v3/index.json
 dotnet build   Majik.Client.sln --no-restore
 dotnet test    Majik.Client.sln --no-build
-dotnet test    Majik.Client.sln --no-build --filter "Category!=FullGame"        # skip full games
-dotnet test    tests/Majik.Client.Session.Tests --no-build --filter "Category=FullGameExtended"  # seeds 2-3
+dotnet test    Majik.Client.sln --no-build --filter "Category!=FullGame"   # skip the full-game suite
 ```
 
 Never change user- or machine-level NuGet config. Never edit `../majik.core` from a client
@@ -61,4 +60,5 @@ xUnit + FluentAssertions. Session tests start real engine games, so they share t
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the
 scripted human (`SimplePromptAnswerer`) against the bot; known engine defects that stop a
 game are listed in `tests/Majik.Client.Session.Tests/KnownStuckGames.cs` and skipped with a
-reason.
+reason. The suite covers every ordered deck pair with seeds 1-3 (1,875 games), split over
+eight `FullGameTests_ShardN` classes so xUnit runs them in parallel; about 25 s on 16 threads.

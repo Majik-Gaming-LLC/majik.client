@@ -40,7 +40,7 @@ public static class BuiltInDecks
     internal static IReadOnlyList<ICard> BuildSideboard(ICardRepository repo, string deckName)
         => BuildCards(repo, deckName, GetSideboardNames(deckName));
 
-    private static List<ICard> BuildCards(ICardRepository repo, string deckName, IReadOnlyList<string> names)
+    internal static List<ICard> BuildCards(ICardRepository repo, string deckName, IReadOnlyList<string> names)
         => names.Select(n => DeckCardShellBuilder.Build(
                 repo.GetByName(n)
                 ?? throw new InvalidOperationException($"Deck '{deckName}': card '{n}' is not in the card pool.")))

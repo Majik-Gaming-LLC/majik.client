@@ -36,17 +36,11 @@ dotnet build   Majik.Client.sln --no-restore
 dotnet test    Majik.Client.sln --no-build
 ```
 
-The full-game suite (`FullGameTests`) plays one scripted-human game per built-in deck pair and
-takes a few minutes. To skip it:
+The full-game suite (`FullGameTests`) plays a scripted-human game for every ordered pair of
+built-in decks with seeds 1, 2 and 3 (1,875 games, about 25 s on a 16-thread machine). To skip it:
 
 ```powershell
 dotnet test Majik.Client.sln --no-build --filter "Category!=FullGame"
-```
-
-Extra seeds (2 and 3) for every pair are behind a trait and do not run by default:
-
-```powershell
-dotnet test tests/Majik.Client.Session.Tests --no-build --filter "Category=FullGameExtended"
 ```
 
 ## Licence

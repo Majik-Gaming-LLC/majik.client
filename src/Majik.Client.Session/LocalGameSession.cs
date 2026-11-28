@@ -13,9 +13,11 @@ namespace Majik.Client.Session;
 /// <summary>Test-only seams into <see cref="LocalGameSession"/>.</summary>
 /// <param name="ConfigureFacade">Runs after the facade is built and subscribed, before the engine starts.</param>
 /// <param name="OnEngineCallback">Runs at the top of every engine callback (prompt or event).</param>
+/// <param name="PlayerDeckCards">Replaces the human's built-in deck with this card list (no sideboard).</param>
 internal sealed record SessionTestHooks(
     Action<GameFacade>? ConfigureFacade = null,
-    Action? OnEngineCallback = null);
+    Action? OnEngineCallback = null,
+    IReadOnlyList<string>? PlayerDeckCards = null);
 
 /// <summary>
 /// A game against <see cref="BotPlayerAgent"/> with the engine in-process.
@@ -44,6 +46,7 @@ public sealed class LocalGameSession : IGameSession
     private readonly LocalGameOptions _options;
     private readonly SessionTestHooks _hooks;
     private readonly ConcurrentQueue<SessionMessage> _queue = new();
+    private readonly SemaphoreSlim _available = new(0); // one release per queued message
     private readonly CancellationTokenSource _cts = new();
     private readonly List<IDisposable> _subscriptions = new();
     private readonly object _gate = new();        // _ended + ordering of the final message
@@ -88,10 +91,13 @@ public sealed class LocalGameSession : IGameSession
         var facade = GameFacade.Create(
             aliceName: o.PlayerName,
             bobName: BotDeckCatalog.DisplayName(o.BotDeck),
-            aliceDeck: BuiltInDecks.BuildMain(repo, o.PlayerDeck),
+            aliceDeck: hooks.PlayerDeckCards is { } custom
+                ? BuiltInDecks.BuildCards(repo, "(custom)", custom)
+                : BuiltInDecks.BuildMain(repo, o.PlayerDeck),
             bobDeck: BuiltInDecks.BuildMain(repo, o.BotDeck),
             cardRepo: repo);
-        facade.PopulateSideboard(facade.Alice, BuiltInDecks.BuildSideboard(repo, o.PlayerDeck));
+        if (hooks.PlayerDeckCards == null)
+            facade.PopulateSideboard(facade.Alice, BuiltInDecks.BuildSideboard(repo, o.PlayerDeck));
         facade.PopulateSideboard(facade.Bob, BuiltInDecks.BuildSideboard(repo, o.BotDeck));
 
         // The facade registers each seat's default RemoteAgent in AgentRegistry at construction.
@@ -143,6 +149,12 @@ public sealed class LocalGameSession : IGameSession
         message = null!;
         return false;
     }
+
+    /// <summary>Test seam: wait until a message may be available (instead of polling).</summary>
+    internal bool WaitForMessage(TimeSpan timeout) => _available.Wait(timeout);
+
+    /// <inheritdoc cref="WaitForMessage"/>
+    internal Task<bool> WaitForMessageAsync(TimeSpan timeout) => _available.WaitAsync(timeout);
 
     /// <inheritdoc />
     /// <remarks>Returns as soon as the engine has taken (or refused) the command; it does not
@@ -254,6 +266,7 @@ public sealed class LocalGameSession : IGameSession
             if (_ended) return;
             _queue.Enqueue(message);
         }
+        _available.Release();
     }
 
     /// <summary>Report the end of the game once. Returns false if it was already reported.</summary>
@@ -264,8 +277,9 @@ public sealed class LocalGameSession : IGameSession
             if (_ended) return false;
             _ended = true;
             _queue.Enqueue(new EndedMessage(outcome, winnerId, faultText));
-            return true;
         }
+        _available.Release();
+        return true;
     }
 
     private void Fault(string text)
