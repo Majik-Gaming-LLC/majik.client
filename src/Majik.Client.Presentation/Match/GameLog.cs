@@ -83,7 +83,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             "StackObjectAddedEvent" => $"{Str(p, "description") ?? "An ability"} goes on the stack",
             "StackObjectResolvedEvent" => Resolved(p),
             "AbilityActivatedEvent" => $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "activate")} {(Str(p, "sourceName") is { Length: > 0 } s ? s : "an ability")}",
-            "DamageDealtEvent" => $"{Card(p, "sourceInstanceId", null, "A source")} deals {Int(p, "amount")} damage to {Target(p, "targetInstanceId", Bool(p, "targetIsPlayer"))}",
+            // The source can be a player id (the engine names the controller for some spells).
+            "DamageDealtEvent" => $"{(IsYou(Id(p, "sourceInstanceId")) ? "You deal" : Card(p, "sourceInstanceId", null, "A source") + " deals")} {Int(p, "amount")} damage to {Target(p, "targetInstanceId", Bool(p, "targetIsPlayer"))}",
             "CounterAddedEvent" => $"{Card(p, "targetInstanceId", null, "A permanent")} gets {Int(p, "amount")} {Str(p, "counterType")} counter{(Int(p, "amount") == 1 ? "" : "s")}",
             "ContinuousEffectAddedEvent" => $"{Str(p, "sourceName")}: {Str(p, "description")}",
             "ContinuousEffectRemovedEvent" => $"{Str(p, "sourceName")}: {Str(p, "description")} ends",
@@ -126,6 +127,22 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             return;
         }
         // A tap waits to be folded into the next mana ability, so it does not end a mana line.
+        // A permanent that enters tapped (a tap right after it enters; only its ETB triggers between):
+        // one line, "Steam Vents enters the battlefield tapped".
+        if (type == "PermanentTappedEvent" && _entered is { } en && en.Id == Id(p, "permanentId")
+            // Nothing in between but bookkeeping, and no priority window (a tap after one is a
+            // player tapping it, e.g. for mana).
+            && Enumerable.Range(en.Index + 1, _entries.Count - en.Index - 1)
+                .All(i => (_entries[i].IsMinor || _entries[i].EventType == "TriggeredAbilityTriggeredEvent")
+                          && !_entries[i].EventType.StartsWith("Priority", StringComparison.Ordinal)))
+        {
+            _entries[en.Index] = _entries[en.Index] with { Text = _entries[en.Index].Text + " tapped" };
+            _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
+            _entered = null;
+            return;
+        }
+        if (!minor && type != "TriggeredAbilityTriggeredEvent") _entered = type == "CardMovedEvent" && Str(p, "to") == "Battlefield" && Id(p, "cardId") is Guid entered
+            ? (index, entered) : null;
         if (!minor && type != "PermanentTappedEvent") _mana = null;
         _entries.Add(new LogEntry(e.Seq, e.Type, text, minor));
         if (type == "ManaAbilityActivatedEvent") _mana = new ManaLine(index, Id(p, "playerId"), [ManaSource(p)], [ManaOf(p)], ManaVerb(p));
@@ -160,7 +177,12 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 
     private string ManaSource(JsonElement p) => Card(p, "sourceId", "sourceName", "a permanent");
 
-    private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m ? m : "mana";
+    private (int Index, Guid Id)? _entered;
+
+    // Mana in cost notation; a bare "GC" (some payloads) becomes "{G}{C}".
+    private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m
+        ? m.Contains('{') ? m : string.Concat(m.Where(char.IsLetterOrDigit).Select(c => $"{{{c}}}"))
+        : "mana";
 
     private string ManaVerb(JsonElement p) => Id(p, "sourceId") is Guid s && _openTaps.ContainsKey(s) ? "tap" : "activate";
 
@@ -216,6 +238,9 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 
     private string Possessive(Guid? id) => IsYou(id) ? "Your" : $"{PlayerName(id)}'s";
 
+    /// <summary>"your" / "Bot's" / "its owner's" for the card's owner, mid-sentence.</summary>
+    private string Owner(JsonElement p) => Id(p, "ownerId") is Guid o ? (IsYou(o) ? "your" : $"{PlayerName(o)}'s") : "its owner's";
+
     /// <summary>Second-person agreement: "You draw" / "Bot draws".</summary>
     private string Verb(JsonElement p, string idProp, string bare, string? third = null) =>
         IsYou(Id(p, idProp)) ? bare : third ?? bare + "s";
@@ -260,7 +285,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     private string ManaAbility(JsonElement p)
     {
         var source = Card(p, "sourceId", "sourceName", "a permanent");
-        var mana = Str(p, "mana") is { Length: > 0 } m ? m : "mana";
+        var mana = ManaOf(p);
         // Tapped for it (the usual case: the tap line just before is folded into this one).
         var tapped = Id(p, "sourceId") is Guid s && _openTaps.ContainsKey(s);
         var verb = tapped ? "tap" : "activate";
@@ -299,9 +324,12 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         return to switch
         {
             "Battlefield" => $"{card} enters the battlefield",
-            "Graveyard" => $"{card} is put into a graveyard from {Zone(from)}",
+            "Graveyard" when from == "Stack" => $"{card} goes to {Owner(p)} graveyard",
+            "Graveyard" => $"{card} is put into {Owner(p)} graveyard from {Zone(from)}",
             "Exile" => $"{card} is exiled from {Zone(from)}",
-            "Hand" => $"{card} is put into a hand from {Zone(from)}",
+            // A spell leaving the stack for the hand: its cast was cancelled or it was bounced.
+            "Hand" when from == "Stack" => $"{card} returns to {Owner(p)} hand",
+            "Hand" => $"{card} is put into {Owner(p)} hand from {Zone(from)}",
             _ => $"{card} moves from {Zone(from)} to {Zone(to)}",
         };
     }

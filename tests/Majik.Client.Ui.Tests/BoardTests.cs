@@ -97,7 +97,8 @@ public class BoardTests
     {
         var item = new StackItemView(Guid.NewGuid(), "TriggeredAbility", Make.Me, "Soul-Scar Mage trigger", false);
         var face = CardFace.ForStackItem(item, new Make.Cards());
-        face.Name.Should().Be("Triggered ability");
+        face.Name.Should().Be("Soul-Scar Mage trigger", "the description survives when a small frame drops its rules text");
+        face.TypeLine.Should().Be("Triggered ability");
         face.ImageName.Should().BeNull();
     }
 

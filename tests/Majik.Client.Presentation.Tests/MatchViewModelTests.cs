@@ -228,7 +228,7 @@ public class MatchViewModelTests
             "Lightning Bolt deals 3 damage to Grizzly Bears",
             "Your life: 20 → 17",
             "Bot draws a card",
-            "Grizzly Bears is put into a graveyard from the battlefield",
+            "Grizzly Bears is put into your graveyard from the battlefield",
             "Beginning of combat",
             "Bot loses the game",
             "Something new");

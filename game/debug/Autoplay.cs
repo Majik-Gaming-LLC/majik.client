@@ -10,7 +10,10 @@ namespace Majik.Client.Game.Debug;
 
 /// <summary>
 /// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
-/// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90]</c>.
+/// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
+/// <c>--live</c>: play the human seat (rendering, not headless) for N turns and save one
+/// screenshot, as it is (not staged), the first time each prompt kind comes up, into
+/// <c>docs/screenshots/live/</c> (or dir), named deck-vs-bot-seed-kind.
 /// Walks the real flow (menu, deck select, loading, match, game over), answers every prompt with
 /// <see cref="SimplePromptAnswerer"/> through the real <see cref="MatchViewModel"/> while the real
 /// scenes render, and exits 0. Exit codes: 1 exception, 2 unanswerable or unknown prompt,
@@ -33,6 +36,9 @@ public partial class Autoplay : Node
     private bool _done;
     private Screenshots? _shots;
     private readonly HashSet<string> _prompted = new();
+    private Screenshots? _live;
+    private int _turns;
+    private readonly HashSet<string> _liveSeen = new();
 
     public static bool Active { get; private set; }
 
@@ -46,6 +52,14 @@ public partial class Autoplay : Node
         _timeout = a.GetInt("timeout-s", 90);
         if (a.Get("shots") is { Length: > 0 } dir) _shots = new Screenshots(dir);
         if (_shots != null) AddChild(_shots);
+        if (a.Has("live"))
+        {
+            var liveDir = a.Get("live") is { Length: > 0 } d && d != "true" ? d
+                : ProjectSettings.GlobalizePath("res://").TrimEnd('/') + "/../docs/screenshots/live";
+            _live = new Screenshots(liveDir) { Settle = 0.5 };
+            AddChild(_live);
+            _turns = a.GetInt("turns", 6);
+        }
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(1, $"unhandled exception: {e.ExceptionObject}");
         Log($"autoplay: policy={_answerer.Policy} games={_gamesWanted} seed={a.GetInt("seed", 1)}");
     }
@@ -70,7 +84,7 @@ public partial class Autoplay : Node
 
     public override void _Process(double delta)
     {
-        if (_done || _shots is { Busy: true }) return;
+        if (_done || _shots is { Busy: true } || _live is { Busy: true }) return;
         var host = SessionHost.Instance;
         var scene = GetTree().CurrentScene;
         if (scene != _scene)
@@ -142,6 +156,12 @@ public partial class Autoplay : Node
             vm.Changed += Progress;
         }
         if (vm.Ended != null || vm.IsSubmitting) return;
+        if (_live != null && vm.View.TurnNumber > _turns)
+        {
+            Log($"live: {_turns} turns played");
+            Succeed();
+            return;
+        }
         var prompt = vm.CurrentPrompt;
         if (prompt == null) return;
         if (prompt is UnknownPrompt u) { Fail(2, $"unknown prompt: {u.Reason}"); return; }
@@ -158,10 +178,35 @@ public partial class Autoplay : Node
         _sinceAnswer += delta;
         if (_sinceAnswer < _delay) return;
         if (GetTree().CurrentScene is Match match && match.TryDebugShot(prompt, _shots, _prompted)) return;
+        if (_live != null && LiveShot(host, vm, prompt)) return;
 
         var state = host.Session?.GetState();
         if (state == null) return;
         GameCommandAnswer(vm, prompt, state);
+    }
+
+    // The first time each prompt kind comes up, capture the screen as the player sees it.
+    private bool LiveShot(SessionHost host, MatchViewModel vm, PromptModel prompt)
+    {
+        var kind = LiveKind(prompt, vm.View);
+        if (!_liveSeen.Add(kind)) return false;
+        var o = host.Options!;
+        var name = $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-{kind}".ToLowerInvariant();
+        Log($"live shot: {name} (turn {vm.View.TurnNumber}: {prompt.Text})");
+        return _live!.Take(name);
+    }
+
+    private static string LiveKind(PromptModel prompt, MatchView view)
+    {
+        var kind = prompt.GetType().Name.Replace("Prompt", "").ToLowerInvariant();
+        return prompt switch
+        {
+            PriorityPrompt when view.Stack.Count > 0 => kind + "-stack",
+            PriorityPrompt when !view.IsYourTurn => kind + "-their-turn",
+            ChoicePrompt { IsModes: true } => kind + "-modes",
+            ChoicePrompt c => kind + "-" + c.Kind.ToLowerInvariant() + (c.Cards.Count > 0 ? "-cards" : ""),
+            _ => kind,
+        };
     }
 
     private void GameCommandAnswer(MatchViewModel vm, PromptModel prompt, Majik.Core.Api.Dtos.GameStateDto state)

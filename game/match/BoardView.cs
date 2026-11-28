@@ -288,7 +288,9 @@ public partial class BoardView : Control
         node.SetCasting(false);
         node.WasBeingCast = false;
         node.SourceCardId = null;
-        node.SetFace(CardFace.From(card, Cards));
+        var face = CardFace.From(card, Cards);
+        // In hand a card has no counters; a planeswalker's printed loyalty is on the card itself.
+        node.SetFace(w.Zone == BoardZone.Hand ? face with { Counters = null } : face);
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
         node.SetLook(l.Glow, l.Dim);
         var (tag, colour) = _overlay.Tag(card, w.Zone);

@@ -69,9 +69,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the moment it leaves the hand, with the id it keeps once cast and its targets filling in; it
   disappears if the cast is cancelled. Abilities being activated are not shown.
 - `Match/GameLog` formats every log line from event payloads (one per view model, tested in
-  `GameLogTests`): "You" with second-person verbs, the opponent by name; a tap folded into its
+  `GameLogTests`): "You" with second-person verbs, the opponent by short name ("Bot", from
+  `PlayerView.ShortName`; the full "Bot — Burn" only on the plate); a tap folded into its
   mana ability / attack / activation and targets folded into the cast line become minor;
-  masked or unknown names read "a card" / "a permanent", never an id.
+  consecutive mana abilities of one payment are one line ("You tap Steam Vents and Mountain
+  for {U}{R}"); a counter names its source or says the targets are gone; masked or unknown
+  names read "a card" / "a permanent", never an id.
+- Several modes (CR 700.2) arrive as a `ChoicePrompt` with `Modes` (`IsModes`); its text is
+  the printed pick words (`ChoicePrompt.ModeWords`: "Choose two", "Choose one or both").
+- Face-down permanents (CR 708): `CardView.IsFaceDown`, and `FaceDownCard` for the controller
+  only; never show a name the DTO does not give.
+- `MatchViewModel.SafetyNetMessage`: the engine's loop safety net ended the game (a draw,
+  reported as an engine fault on GameOver).
 - `Match/Intents` builds every `GameCommand`; Godot scripts never construct commands.
 - `Cards/CardInfoService` reads printed card text from the embedded pool.
 - `Cards/ScryfallImageCache` (`ICardImageCache`) fetches card images. Scryfall's rules, which
@@ -98,7 +107,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   legality.
 - Stack nodes are keyed by stack id (each trigger firing has its own). A spell being cast is
   one continuous node: `BoardView.Continue` re-keys the hand card's node to the new stack entry
-  (and back on a cancelled cast), paired by name for the animation only.
+  (and back on a cancelled cast), paired by `StackObjectDto.SourceCardId` (`Ui.Board.CastContinuity`),
+  never by name. Hovering an ability on the stack rings its source permanent.
+- The opponent's hand is a row of card backs over the top edge (`HiddenHandLayout`, at most
+  seven then "+N"), drawn under the board. Mana costs are pips from `Tokens.Mana*`
+  (`theme/ManaPips`; chips in the log). A covered hand card shows a cost chip, and its name
+  only when the printed name is cut (`Ui.Board.HandTab`, `TextFit`).
 - `Majik.Client.Ui.Layout`: `StackLayout` keeps tilted cards inside the column (the caption
   above stays clear); `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
   in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.
@@ -110,7 +124,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
   clickable modal tiles.
 - Debug: `--autoplay` (smoke) and `--gallery` (scripted boards, `debug/Gallery.cs`) are
-  offline unless `--online`. See README for switches.
+  offline unless `--online`. `--autoplay --live --turns=N` renders a scripted game and saves the
+  first screen of each prompt kind into `docs/screenshots/live/`; `--freeze-cues` holds every
+  event cue at its peak for screenshots. See README for switches.
 - Never open the editor GUI. An export runs Godot in editor mode, which writes `*.cs.uid`
   (ignored) and would upgrade the csproj if it lacked an explicit `TargetFramework`.
 

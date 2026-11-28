@@ -66,7 +66,9 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
         var info = cards.Get(item.Description);
         if (info != null && item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase))
             return FromName(item.Description, cards);
-        return new CardFace(Humanize(item.Kind), "", "", item.Description, null, null, null, false);
+        // The description is the title (it stays when the small frame drops its rules text);
+        // the kind is the type line.
+        return new CardFace(item.Description, "", Humanize(item.Kind), "", null, null, null, false);
     }
 
     public static string? CountersText(IReadOnlyDictionary<string, int> counters) =>

@@ -80,6 +80,8 @@ Command-line switches (after `--`):
 | `--resolution=WxH` | Window size, e.g. `1280x720`. |
 | `--autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active\|passive] [--games=N] [--delay-ms=40] [--timeout-s=90] [--shots=dir]` | Smoke run: walks menu, deck select, match and game over, answering every prompt with `SimplePromptAnswerer` through the real view model and scenes. Exit 0 on success; 1 exception, 2 unanswerable prompt, 3 engine fault, 4 no progress, 5 refused answers. |
 | `--gallery --shots=dir [--only=name]` | Scripted boards for every modal and a stress board, captured as PNGs. |
+| `--autoplay --live[=dir] --turns=N` | Renders a scripted game for N turns and saves the first screen of each prompt kind (not staged) into `docs/screenshots/live/` (never commit them: they show card art). |
+| `--freeze-cues` | Holds every event cue (countered flash, trigger pulse, casting glow) at its peak, for screenshots. |
 | `--image-dir=path` | Use another image cache folder (debug). |
 | `--online` | Let autoplay / gallery download images (they are offline by default). |
 | `--quit-after-s=N` | Close as if the window were closed. |

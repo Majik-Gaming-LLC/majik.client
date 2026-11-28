@@ -68,6 +68,49 @@ public class GameLogTests
     }
 
     [Fact]
+    public void ALandThatEntersTapped_IsOneLine()
+    {
+        var vents = Guid.NewGuid();
+        Visible(
+            ("CardMovedEvent", new { cardId = vents, cardName = "Steam Vents", ownerId = Me, from = "Hand", to = "Battlefield" }),
+            ("PermanentTappedEvent", new { permanentId = vents, permanentName = "Steam Vents", controllerId = Me, causedById = Me }))
+            .Should().Equal("Steam Vents enters the battlefield tapped");
+    }
+
+    [Fact]
+    public void ALandThatEntersTapped_WithAnEtbTrigger_IsStillOneLine()
+    {
+        var parlor = Guid.NewGuid();
+        Visible(
+            ("CardMovedEvent", new { cardId = parlor, cardName = "Elegant Parlor", ownerId = Me, from = "Hand", to = "Battlefield" }),
+            ("TriggeredAbilityTriggeredEvent", new { sourceId = parlor, sourceName = "Elegant Parlor", controllerId = Me }),
+            ("PermanentTappedEvent", new { permanentId = parlor, permanentName = "Elegant Parlor", controllerId = Me, causedById = Me }))
+            .Should().Equal("Elegant Parlor enters the battlefield tapped", "Elegant Parlor's ability triggers");
+    }
+
+    [Fact]
+    public void ATapAfterAPriorityWindow_IsNotEnteringTapped()
+    {
+        var mountain = Guid.NewGuid();
+        Visible(
+            ("CardMovedEvent", new { cardId = mountain, cardName = "Mountain", ownerId = Me, from = "Hand", to = "Battlefield" }),
+            ("PriorityReceivedEvent", new { playerId = Me }),
+            ("PermanentTappedEvent", new { permanentId = mountain, permanentName = "Mountain", controllerId = Me, causedById = Me }),
+            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = mountain, sourceName = "Mountain", mana = "R" }))
+            .Should().Equal("Mountain enters the battlefield", "You tap Mountain for {R}");
+    }
+
+    [Fact]
+    public void ACancelledCast_ReturnsToItsOwnersHand() =>
+        Line("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Solitude", ownerId = Bot, from = "Stack", to = "Hand" })
+            .Should().Be("Solitude returns to Bot's hand");
+
+    [Fact]
+    public void APlayerAsDamageSource_AgreesWithYou() =>
+        Line("DamageDealtEvent", new { sourceInstanceId = Me, amount = 1, targetInstanceId = Bot, targetIsPlayer = true })
+            .Should().StartWith("You deal 1 damage");
+
+    [Fact]
     public void OpponentGoesByTheirShortName() =>
         Line("LifePaidEvent", new { playerId = Bot, amount = 3, wasCost = true }).Should().Be("Bot pays 3 life");
 
