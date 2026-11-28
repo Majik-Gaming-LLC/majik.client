@@ -120,7 +120,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   inset rings, Gaussian shadows) and cached; 9-slice textures are painted at 1x.
 - Colour meaning is fixed: gold = playable (including a creature that can attack or block),
   cyan = selectable / target, ember = declared attacker or on the stack, green = assigned
-  blocker, dimmed = not actionable (`Ui.Board.CombatGlow` pins the combat cases).
+  blocker, dimmed = not actionable (`Ui.Board.CombatGlow` pins the combat cases). A tapped
+  permanent is rotated and only slightly dimmed (`CardLook.Slight`, `Tokens.TappedBrightness`);
+  the full dim is for cards a prompt does not offer. A declared attacker steps
+  `Tokens.AttackStep` toward the combat line (`Ui.Layout.AttackStep`).
 - `theme/RichRow`: a focusable Button row whose text holds mana pips, with an optional reason
   line; used by mode, choice and ability-menu lists (Enter / Space and disabled behave like any
   Button).
@@ -152,13 +155,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`Tokens.LogCompact`, 122; its header button widens it to `Tokens.LogWide`, 252). L hides or
   shows the log. `HandFanLayout.MinRestVisible`: every hand card
   at rest keeps its top 62% above the window edge. Mana costs are pips from `Tokens.Mana*`
-  (`theme/ManaPips`; round pips in the log via `PipTextures`). The log type stays at the
+  (`theme/ManaPips`; round pips in the log via `PipTextures`, `Tokens.LogPip` = cap height plus a
+  little, inline, so a line never breaks around a pip). A card's name bar never shows "…": one
+  line shrinking a little, else two lines shrinking until they hold it (`TextFit.FitLines`; the
+  tapped card's upright name too); the audit's `no-cut-card-name` rule is hard. The log type stays at the
   13 px floor (`FontBodyMin`); smaller breaks the legibility audit at 1280x720. A covered hand card with an image never gets a name tab
   (its strip shows the printed name, or only the cost chip); a painted frame gets one only when
   the whole name fits, never a cut name (`Ui.Board.HandTab`, `TextFit`).
 - `Majik.Client.Ui.Layout`: `StackLayout` (anchored) centres the top object on the combat line
   at the right of the stack column, older objects fanning upward, all inside the column; the
-  "On the stack" caption sits over the highest entry and the info line under the top card.
+  "On the stack" caption sits over the highest entry and the info line under the top card, or
+  under the caption when it would run into the action cluster (it never pushes the card off
+  the line). An arrow to a player stops at the top of their life sphere.
   Hand cards are `Tokens.CardHand` (156x218, also the canonical card size); the hovered or
   focused one is raised, upright and `HandFanLayout.HoverScale` larger. A hand card shows a cost
   chip only when its own cost corner is under the next card (`HandTab.CostCovered`). Button
@@ -174,6 +182,14 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`ModalShell.Sheet`, `Tokens.CardMulligan`). The preview's painted frame grows downward
   (`CardNode.FrameHeight`) to show the whole rules text before its type shrinks; never cut. `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
   in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.
+- Anti-aliasing (measured, 2026-11-28): the renderer is Compatibility (`gl_compatibility`), where
+  `rendering/anti_aliasing/quality/msaa_2d` has no effect (frames pixel-identical with 4x); under
+  Mobile / Forward+ it changes pixels but not edge quality, at no frame-time cost. Edges are
+  smoothed in the content instead: the card face shader feathers its rounded silhouette in screen
+  pixels (`fwidth`), antialiased `draw_*` lines, StyleBoxFlat `anti_aliasing`, and the arrow glow
+  is a soft falloff of several passes. Debug: `--msaa=0|2|4|8` overrides the 2D MSAA, and
+  `--gallery --frame-time=S` prints the uncapped frame time per scene. Screenshots read the
+  viewport texture, the same image the window shows.
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.
@@ -196,7 +212,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens, about 1.5 min; `-Full`:
   plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-DesignReview`:
   online gallery + two via-UI playthroughs at both sizes with sidecars and contact sheets; `-Motion`
-  (also in Full): `--write-movie` .avi plus a 15 fps PNG sequence with contact sheets;
+  (also in Full): a `--write-movie` .avi, then three via-UI games at `--fixed-fps 60` with
+  `--motion=dir` (`debug/MotionRecorder`: a 30-frame burst after each `debug/MotionTrace` mark
+  — cast, resolve, stack-leave, tap, attack, damage, death, arrow, modal-open, draw, hover,
+  game-over) cut by `VisualCheck strips` into `motion/strips/<kind>.png` + sidecar, with the
+  measures and checks of `Ui.Imaging.MotionStrip` (slow, jump, instant, unsettled) in
+  `strips/findings.txt`;
   `-Scenes`, `-Tests`, `-UpdateGolden`, `-ChangedOnly`). `tools/VisualCheck fidelity` builds
   mockup / build side-by-sides. Run Quick after a UI change, Full before a milestone. It is
   not in `dotnet test` and not a CI gate. Output: `artifacts/visual-check/` (gitignored).

@@ -205,4 +205,14 @@ public class CardVisualsTests
         Majik.Client.Ui.Board.CardVisuals.Default(hand, Majik.Client.Ui.Board.BoardZone.Hand, Make.Priority()).Dim.Should().BeTrue();
         Majik.Client.Ui.Board.CardVisuals.Default(hand, Majik.Client.Ui.Board.BoardZone.Hand, null).Dim.Should().BeFalse();
     }
+
+    [Fact]
+    public void ATappedPermanent_IsDimmedOnlySlightly_AndAPickDimsFully()
+    {
+        // Tapped means rotated; it must stay recognisable (mockup .dim is for the card under a stack).
+        var tapped = Make.Card("Mountain", tapped: true);
+        Majik.Client.Ui.Board.CardVisuals.Default(tapped, Majik.Client.Ui.Board.BoardZone.Battlefield, null).Slight.Should().BeTrue();
+        var target = new Majik.Client.Presentation.Prompts.AttackersPrompt(Make.Dto("DeclareAttackersCommand"), [Guid.NewGuid()]);
+        Majik.Client.Ui.Board.CardVisuals.Default(tapped, Majik.Client.Ui.Board.BoardZone.Battlefield, target).Slight.Should().BeFalse();
+    }
 }

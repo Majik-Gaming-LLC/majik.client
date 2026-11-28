@@ -105,7 +105,7 @@ public static class ManaBbcode
             // The same round pip as on cards, as an inline image (a bgcolor chip is square).
             if (PipTextures.PathFor(s) is { } path)
             {
-                sb.Append($"[img=center,center width={Tokens.LogPip} height={Tokens.LogPip}]{path}[/img]");
+                sb.Append($"[img={Tokens.LogPip}x{Tokens.LogPip}]{path}[/img]");
                 continue;
             }
             var fill = s.Colours.Length >= 1 ? ManaPips.ColourOf(s.Colours[0]) : Tokens.ManaGeneric;

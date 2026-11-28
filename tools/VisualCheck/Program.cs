@@ -33,6 +33,7 @@ public static class Program
                 "scenarios" => Scenarios(a),
                 "fidelity" => Fidelity(a),
                 "design-review" => DesignReview(a),
+                "strips" => Strips(a),
                 _ => Usage(),
             };
         }
@@ -116,6 +117,118 @@ public static class Program
         }
         return frames > 0 ? 0 : 1;
     }
+
+    // ── Motion filmstrips: strips --dir dir (one or more run folders with motion.json) ──
+    // Each transition kind (first capture across the runs, then the second) becomes one labelled
+    // image of up to 8 frames, cropped to where the card moved, with a sidecar of the measures and
+    // the machine checks (MotionStrip). Output: dir/strips/<kind>[-2].png/.json and findings.txt.
+    private static readonly Dictionary<string, (string Title, bool Moves)> MotionKinds = new()
+    {
+        ["cast"] = ("cast: hand to stack", true),
+        ["resolve"] = ("resolve: stack to battlefield", true),
+        ["stack-leave"] = ("stack to graveyard", true),
+        ["tap"] = ("tap", true),
+        ["attack"] = ("attacker declared", true),
+        ["damage"] = ("damage", false),
+        ["death"] = ("death: battlefield to graveyard", true),
+        ["arrow"] = ("target arrow appears", false),
+        ["modal-open"] = ("modal opens", false),
+        ["draw"] = ("draw: hand re-fans", true),
+        ["hover"] = ("hover raise", true),
+        ["game-over"] = ("game over", false),
+    };
+
+    private static int Strips(Args a)
+    {
+        var root = a.Get("dir") ?? throw new ArgumentException("--dir dir");
+        var outDir = Path.Combine(root, "strips");
+        Directory.CreateDirectory(outDir);
+        var bursts = new List<(string Run, System.Text.Json.Nodes.JsonNode Burst)>();
+        foreach (var file in Directory.EnumerateFiles(root, "motion.json", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal))
+        {
+            var doc = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file));
+            foreach (var b in doc?["Bursts"] as System.Text.Json.Nodes.JsonArray ?? [])
+                if (b != null) bursts.Add((Path.GetDirectoryName(file)!, b));
+        }
+        var findings = new List<string>();
+        var made = 0;
+        foreach (var group in bursts.GroupBy(b => b.Burst["Kind"]!.GetValue<string>()))
+        {
+            var n = 0;
+            foreach (var (run, burst) in group.Take(2))
+            {
+                n++;
+                var kind = group.Key;
+                var (title, moves) = MotionKinds.GetValueOrDefault(kind, (kind, false));
+                var samples = (burst["Samples"] as System.Text.Json.Nodes.JsonArray)!.Select(x => x!).ToList();
+                var images = samples.Select(x => Png.Load(Path.Combine(run, x["File"]!.GetValue<string>()))).ToList();
+                var measured = new List<MotionSample>();
+                for (var i = 0; i < samples.Count; i++)
+                {
+                    var r = samples[i]["Subject"] as System.Text.Json.Nodes.JsonArray;
+                    Majik.Client.Ui.Layout.Box? box = r == null ? null : new Majik.Client.Ui.Layout.Box(r[0]!.GetValue<float>(), r[1]!.GetValue<float>(), r[2]!.GetValue<float>(), r[3]!.GetValue<float>());
+                    var change = i == 0 ? 0 : ImageDiff.Compare(images[i - 1], images[i]).ChangedFraction;
+                    measured.Add(new MotionSample(samples[i]["Frame"]!.GetValue<int>(), samples[i]["Ms"]!.GetValue<double>(), box, change));
+                }
+                var report = MotionStrip.Analyse(measured, moves);
+                var endMs = report.SettleMs ?? report.ActiveMs;
+                var end = Math.Max(0, measured.FindLastIndex(m => m.Ms <= endMs));
+                var picks = MotionStrip.Pick(measured.Count, end, 8);
+                var focus = MotionStrip.Focus(measured.Take(end + 3).Select(m => m.Subject), images[0].Width, images[0].Height);
+                var thumbs = picks.Select(i =>
+                {
+                    var crop = images[i].Crop((int)focus.X, (int)focus.Y, (int)focus.Width, (int)focus.Height);
+                    var w = (int)Math.Min(360, Math.Min(crop.Width, crop.Width * 300.0 / crop.Height));
+                    return (Label: $"+{measured[i].Ms:0} MS", Image: crop.Downscale(Math.Max(40, w)));
+                }).ToList();
+                const int pad = 8, caption = 22, head = 34;
+                var th = thumbs.Max(t => t.Image.Height);
+                var sheet = new RgbaImage(Math.Max(900, pad + thumbs.Sum(t => t.Image.Width + pad)), head + caption + th + pad);
+                sheet.Fill(0, 0, sheet.Width, sheet.Height, (16, 20, 28, 255));
+                var detail = burst["Detail"]?.GetValue<string>() ?? "";
+                var settle = report.SettleMs is double ms ? $"CARD SETTLES {ms:0} MS" : "NO MOVING CARD";
+                TinyFont.Draw(sheet, $"{title} {detail} - {settle} - SCREEN ACTIVE {report.ActiveMs:0} MS", pad, 10, (255, 226, 170, 255), 2, sheet.Width - 2 * pad);
+                var x = pad;
+                foreach (var (label, img) in thumbs)
+                {
+                    TinyFont.Draw(sheet, label, x, head + 4, (190, 210, 230, 255), 2, img.Width);
+                    sheet.Paste(img, x, head + caption);
+                    x += img.Width + pad;
+                }
+                var name = n == 1 ? kind : $"{kind}-{n}";
+                Png.Save(sheet, Path.Combine(outDir, name + ".png"));
+                var sidecar = new
+                {
+                    Strip = name,
+                    Transition = title,
+                    Detail = detail,
+                    Run = Path.GetFileName(run),
+                    FramesCaptured = measured.Count,
+                    FrameMs = measured.Count > 1 ? Math.Round(measured[^1].Ms / (measured.Count - 1), 2) : 0,
+                    Shown = picks.Select(i => new { Index = i, measured[i].Frame, measured[i].Ms }),
+                    CardSettlesMs = report.SettleMs,
+                    ScreenActiveMs = report.ActiveMs,
+                    TravelPx = Math.Round(report.Travel, 1),
+                    LargestStepShare = Math.Round(report.MaxStepShare, 2),
+                    Crop = focus,
+                    Findings = report.Findings,
+                    Notes = "Fixed 60 fps game clock (Godot --fixed-fps); frames captured from the mark that starts the transition. " +
+                            "Card settle: last frame the moving card's on-screen box changed by more than 0.5 px. Screen active: last frame where more " +
+                            "than 0.05% of the pixels changed (looping glows keep this high). Budget: 150-250 ms per tween, a leave 1.25x.",
+                };
+                File.WriteAllText(Path.Combine(outDir, name + ".json"), JsonSerializer.Serialize(sidecar, Json));
+                foreach (var f in report.Findings) findings.Add($"{name}: {f.Rule}: {f.Message}");
+                made++;
+            }
+        }
+        foreach (var k in MotionKinds.Keys.Where(k => bursts.All(b => b.Burst["Kind"]!.GetValue<string>() != k)))
+            findings.Add($"{k}: missing: no capture of this transition in the runs");
+        File.WriteAllLines(Path.Combine(outDir, "findings.txt"), findings);
+        Console.WriteLine($"strips: {made} strip(s), {findings.Count} finding(s) in {outDir}");
+        foreach (var f in findings) Console.WriteLine("  " + f);
+        return made > 0 ? 0 : 1;
+    }
+
 
     // ── Nightglass fidelity: mockup (left) and build (right), one image per screen ──
     // fidelity --mock dir --build dir --out dir --pairs "Mockup=scene,Other=scene"

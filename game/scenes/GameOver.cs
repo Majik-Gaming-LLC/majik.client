@@ -17,6 +17,7 @@ public partial class GameOver : Control
 
     public override void _Ready()
     {
+        Debug.MotionTrace.Mark("game-over", null);
         var r = Host.LastResult;
         if (r == null)
         {

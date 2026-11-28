@@ -142,20 +142,28 @@ if ($tier -eq 'Full') {
 }
 
 # ── Motion capture: Godot's movie writer over a short via-UI game (fixed frame rate, so tweens
-#    are sampled at even steps). A watchable .avi plus a 15 fps PNG sequence with contact sheets. ──
+#    are sampled at even steps) for a watchable .avi; then three whole via-UI games at a fixed
+#    60 fps with --motion (MotionRecorder: a burst of frames after each transition starts), cut
+#    into one labelled filmstrip per transition with measured durations and machine checks
+#    (VisualCheck strips: motion/strips/, findings.txt). ──
 if ($tier -eq 'Full' -or $Motion) {
     Step 'motion' {
         $mo = Join-Path $art 'motion'
         if (Test-Path $mo) { Get-ChildItem $mo -Force | Remove-Item -Recurse -Force }
-        $frames = Join-Path $mo '1440x900\frames-prowess-vs-burn-s1'
-        New-Item -ItemType Directory -Force $frames | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $mo 'runs') | Out-Null
         $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Prowess', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
         & $godot --path $game --write-movie "$mo\prowess-vs-burn-s1.avi" --fixed-fps 30 -- @($game_ + '--turns=3') *> "$mo\movie.log"
         $a = $LASTEXITCODE
-        & $godot --path $game --write-movie "$frames\f.png" --fixed-fps 15 -- @($game_ + '--turns=2') *> "$mo\frames.log"
-        $b = $LASTEXITCODE
-        & $tool design-review --dir $mo | Write-Host
-        [math]::Max($a, $b)
+        $b = 0
+        foreach ($run in @(@(1, 'Prowess', 'Burn'), @(2, 'Burn', 'Prowess'), @(3, 'Prowess', 'DimirMidrange'))) {
+            $d = Join-Path $mo "runs\$($run[1])-vs-$($run[2])-s$($run[0])"
+            & $godot --path $game --fixed-fps 60 -- --autoplay --via-ui=mouse --offline "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
+                --resolution=1440x900 "--motion=$d" --timeout-s=400 *> "$d.log"
+            $b = [math]::Max($b, $LASTEXITCODE)
+        }
+        & $tool design-review --dir "$mo\stills" | Write-Host
+        & $tool strips --dir $mo | Write-Host
+        [math]::Max([math]::Max($a, $b), $LASTEXITCODE)
     }
 }
 

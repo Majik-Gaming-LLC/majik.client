@@ -223,6 +223,9 @@ public partial class BoardView : Control
                 for (var m = 0; m < pile.Count; m++)
                 {
                     var rect = m == 0 ? slot.Top : slot.Behind ?? slot.Top;
+                    if (region == YourFront || region == OppFront)
+                        rect = AttackStep.Apply(rect, _overlay.Tag(pile.Members[m], BoardZone.Battlefield).Text == "Attacking",
+                            region == YourFront, Tokens.AttackStep);
                     // A row too long even at the minimum scale overlaps evenly (RowLayout): one group.
                     _pileOf[pile.Members[m].InstanceId] = row.Overlapping ? $"row:{zBase}" : pile.Count > 1 ? $"pile:{pile.Top.InstanceId}" : null;
                     _regionOf[pile.Members[m].InstanceId] = box;
@@ -266,7 +269,7 @@ public partial class BoardView : Control
         var column = BoxOf(StackColumn);
         // Room for the caption above and the info line (two lines, under the tag pill) below, so
         // neither runs into the prompt's heading under the column (layout audit, text-apart).
-        column = column with { Y = column.Y + Tokens.StackCaptionRoom, Height = column.Height - Tokens.StackCaptionRoom - Tokens.StackInfoRoom };
+        column = column with { Y = column.Y + Tokens.StackCaptionRoom, Height = column.Height - Tokens.StackCaptionRoom };
         var stack = StackLayout.Arrange(view.Stack.Count, column, Tokens.CardStack.X, Tokens.CardStack.Y, anchorY: combatLine);
         StackTop = stack.Count > 0 ? stack[0].Rect : null;
         StackHighest = stack.Count > 0 ? stack.Min(p => p.Rect.Y) - Tokens.CardStack.Y * 0.04f : 0; // tilt allowance
@@ -276,6 +279,12 @@ public partial class BoardView : Control
             wants.Add(new Want(view.Stack[i].Id, null, view.Stack[i], BoardZone.Stack, stack[i], 5000 + stack[i].Z, true, 0));
 
         Continue(wants);
+        // A permanent spell resolving (CR 608.3): its stack node goes and its card enters as a new
+        // node; the new node starts where the stack card was, so the card visibly moves down.
+        var wantedKeys = wants.Select(w => w.Key).ToHashSet();
+        var resolving = _nodes.Values.Where(n => n.Zone == BoardZone.Stack && !n.Leaving && !wantedKeys.Contains(n.Key)
+                && n.SourceCardId is Guid src && wants.Any(w => w.Key == src && w.Zone == BoardZone.Battlefield))
+            .ToDictionary(n => n.SourceCardId!.Value);
         var keep = new HashSet<Guid>();
         foreach (var w in wants)
         {
@@ -290,6 +299,7 @@ public partial class BoardView : Control
                 AddChild(node);
             }
             var zoneChanged = node!.Zone != w.Zone;
+            if (!fresh) Trace(node, w);
             node.Card = w.Card;
             node.Pile = _pileOf.GetValueOrDefault(w.Key);
             node.Zone = w.Zone;
@@ -308,9 +318,17 @@ public partial class BoardView : Control
                 var origin = w.Zone == BoardZone.Hand && pass != Pass.Snap ? DrawOrigin() : null;
                 if (origin is { } o)
                 {
+                    Debug.MotionTrace.Mark("draw", node, w.Card?.Name ?? "");
                     node.MoveTo(new Placement(new Box(o.X - w.Place.Rect.Width / 4, o.Y - w.Place.Rect.Height / 4,
                         w.Place.Rect.Width / 2, w.Place.Rect.Height / 2), 0, 0), false);
                     node.MoveTo(w.Place, true);
+                }
+                else if (pass != Pass.Snap && w.Zone == BoardZone.Battlefield && resolving.TryGetValue(w.Key, out var from)
+                    && from.Target is { } was)
+                {
+                    node.MoveTo(was, false);
+                    node.MoveTo(w.Place, true);
+                    from.Visible = false; // the card itself carries on
                 }
                 else
                 {
@@ -331,6 +349,13 @@ public partial class BoardView : Control
             if (_hoverKey == key) _hoverKey = null;
             // A stack node is keyed by stack id: it flies to wherever its card went (graveyard,
             // or exile for a flashback spell), as the snapshot (from CardMoved) has it.
+            if (node.Zone == BoardZone.Stack)
+            {
+                // A permanent spell resolving: the stack node goes and its card enters (a new node).
+                var entered = node.SourceCardId is Guid src && _nodes.TryGetValue(src, out var e) && e.Zone == BoardZone.Battlefield ? e : null;
+                Debug.MotionTrace.Mark(entered != null ? "resolve" : "stack-leave", entered ?? node, node.Face.Name);
+            }
+            else if (node.Zone == BoardZone.Battlefield) Debug.MotionTrace.Mark("death", node, node.Card?.Name ?? "");
             node.LeaveTo(Destination(key, view) ?? (node.SourceCardId is Guid card ? Destination(card, view) : null));
         }
 
@@ -366,6 +391,24 @@ public partial class BoardView : Control
         }
     }
 
+    private readonly HashSet<Guid> _attackingShown = new();
+
+    // Debug motion marks (MotionTrace): what this update starts for an existing node.
+    private void Trace(CardNode node, Want w)
+    {
+        if (Debug.MotionTrace.Sink == null) return;
+        var name = w.Card?.Name ?? w.Item?.Description ?? "";
+        if (node.Zone == BoardZone.Hand && w.Zone == BoardZone.Stack) Debug.MotionTrace.Mark("cast", node, name);
+        else if (node.Zone == BoardZone.Stack && w.Zone == BoardZone.Battlefield) Debug.MotionTrace.Mark("resolve", node, name);
+        if (node.Card is { Tapped: false } && w.Card is { Tapped: true }) Debug.MotionTrace.Mark("tap", node, name);
+        if (w.Card != null && w.Zone == BoardZone.Battlefield)
+        {
+            var attacking = _overlay.Tag(w.Card, w.Zone).Text == "Attacking";
+            if (attacking && _attackingShown.Add(w.Key)) Debug.MotionTrace.Mark("attack", node, name);
+            else if (!attacking) _attackingShown.Remove(w.Key);
+        }
+    }
+
     private static IReadOnlyList<LandGroup> LandOrSingle(IReadOnlyList<CardView> cards, bool group) =>
         group ? LandGroups.Group(cards) : cards.Select(c => new LandGroup([c])).ToList();
 
@@ -376,7 +419,7 @@ public partial class BoardView : Control
             node.SetFace(CardFace.ForStackItem(item, Cards, item.SourceCardId is Guid source ? _view?.FindCard(source) : null));
             var fallback = new CardLook(item.IsSelectable ? CardGlow.Selectable : CardGlow.Attacking, false);
             var look = _overlay.StackLook(item, fallback);
-            node.SetLook(look.Glow, look.Dim);
+            node.SetLook(look.Glow, look.Dim, look.Slight);
             node.SetCasting(item.IsBeingCast);
             node.WasBeingCast = item.IsBeingCast;
             node.SourceCardId = item.SourceCardId;
@@ -391,7 +434,7 @@ public partial class BoardView : Control
         // In hand a card has no counters; a planeswalker's printed loyalty is on the card itself.
         node.SetFace(w.Zone == BoardZone.Hand ? face with { Counters = null } : face);
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
-        node.SetLook(l.Glow, l.Dim);
+        node.SetLook(l.Glow, l.Dim, l.Slight);
         var (tag, colour) = _overlay.Tag(card, w.Zone);
         if (tag == null && card.SummoningSick && card.IsCreature && w.Zone == BoardZone.Battlefield && _prompt is AttackersPrompt
             && _view!.You.NonLands.Contains(card))
@@ -415,6 +458,7 @@ public partial class BoardView : Control
             HoverChanged?.Invoke(node);
             if (node.Zone == BoardZone.Hand && _hoverKey != node.Key)
             {
+                Debug.MotionTrace.Mark("hover", node, node.Card?.Name ?? "");
                 _hoverKey = node.Key;
                 Request(Pass.Glide);
             }

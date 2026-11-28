@@ -132,6 +132,8 @@ public static class Tokens
 
     /// <summary>Brightness of a card that is not actionable right now.</summary>
     public const float DimBrightness = 0.6f;
+    public const float TappedBrightness = 0.88f; // a tapped card: rotated, dimmed only slightly
+    public const float TappedSaturation = 0.85f;
 
     /// <summary>Saturation of a card that is not actionable right now.</summary>
     public const float DimSaturation = 0.5f;
@@ -151,6 +153,7 @@ public static class Tokens
     public static readonly Vector2 CardBattlefield = new(116, 162);
     public static readonly Vector2 CardLand = new(72, 100);
     public const float HiddenHandGap = 16;
+    public const float ArrowRingGap = 4;     // a player-target arrow stops this far above the life sphere
     public const float LandRowGap = 30;      // between a creature row (with its hanging tag) and the land row   // opponent's land row stops this far before their hidden hand
     public static readonly Vector2 CardHand = new(156, 218); // mockup: large, rising from the bottom edge
     public static readonly Vector2 CardStack = new(140, 195); // mockup: the stack card is large
@@ -160,12 +163,12 @@ public static class Tokens
     public const int LogCompact = 122;    // mockup: about 120 px of text
     public const int LogWide = 252;       // widened with the log's button
     public const int ColumnGap = 14;
-    public const int LogPip = 14;         // mana pip size inline in the log
+    public const int LogPip = 12;         // inline log pip: the 13 px text's cap height plus a little, so the line never breaks around it
     public const int LogLineGap = 2;      // between wrapped lines of one entry
     public const int LogEntryGap = 5;     // the blank between entries (a font size)
     public const int LogMargin = 6;       // narrow log: the text gets the width (type stays at the 13 px floor)
     public const int StackInfoGap = 44;
-    public const int StackInfoRoom = 84;    // kept under the stack for its info line (StackInfoGap + two lines)
+    public const float AttackStep = 14;    // a declared attacker steps this far toward the combat line
     public const int StackCaptionRoom = 34; // kept above the stack for its caption   // the stack's info line sits under the top card's tag pill
 
     // ── The preview (enlarged card at the left) ──
@@ -176,7 +179,8 @@ public static class Tokens
     // ── Painted-frame names and the pile count ──
     public const float TypeShrinkFloor = 0.6f;  // a type line shrinks this far before anything is cut
     public const float NameShrinkFloor = 0.8f;   // a name shrinks to 80% before it takes two lines
-    public const float NameTwoLineFloor = 0.7f;  // and to 70% on two lines before it is cut
+    public const float NameWrapSlack = 3;        // px kept free when fitting a wrapped name (label wrap vs measure)
+    public const int UprightNameSize = 13;       // a tapped card's upright name, before it shrinks to fit
     public const float CountPillMaxScale = 2.2f; // the "×2" pill keeps its readable size (13 px, as in the mockup) on any card
 
     // ── Keycaps on buttons ("Space", "Esc"): secondary to the action words ──

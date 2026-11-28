@@ -5,7 +5,8 @@ namespace Majik.Client.Game.Table;
 
 /// <summary>One arrow on the table: targeting (cyan), an attack (ember, dashed) or a block (green).</summary>
 /// <param name="Shaft">False: only the head (a marker pointing at <paramref name="To"/>).</param>
-public readonly record struct Arrow(Vector2 From, Vector2 To, Color Colour, bool Dashed = false, bool Head = true, bool Shaft = true);
+/// <param name="Stop">How far short of <paramref name="To"/> the head stops (pixels).</param>
+public readonly record struct Arrow(Vector2 From, Vector2 To, Color Colour, bool Dashed = false, bool Head = true, bool Shaft = true, float Stop = 34);
 
 /// <summary>Draws curved glowing arrows over the board. Purely decorative: no input.</summary>
 public partial class ArrowLayer : Control
@@ -26,13 +27,14 @@ public partial class ArrowLayer : Control
         {
             var d = a.To - a.From;
             if (d.Length() < 60) continue;
-            var tip = a.To - d.Normalized() * 34;
+            var tip = a.To - d.Normalized() * a.Stop;
             yield return a.Shaft ? (o + a.From, o + tip) : (o + tip - d.Normalized() * 20, o + tip);
         }
     }
 
     public void SetArrows(IReadOnlyList<Arrow> arrows)
     {
+        if (_arrows.Count(a => a.Shaft) == 0 && arrows.Any(a => a.Shaft)) Debug.MotionTrace.Mark("arrow", null, $"{arrows.Count} arrow(s)");
         _arrows = arrows;
         QueueRedraw();
     }
@@ -47,7 +49,7 @@ public partial class ArrowLayer : Control
         var d = a.To - a.From;
         if (d.Length() < 60) return;
         // Stop short of the target's centre so the head does not cover what it points at.
-        a = a with { To = a.To - d.Normalized() * 34 };
+        a = a with { To = a.To - d.Normalized() * a.Stop };
         d = a.To - a.From;
         // A gentle curve: control point pushed sideways by a fifth of the length.
         // A head-only marker is straight (no curve tilting it).
@@ -64,19 +66,20 @@ public partial class ArrowLayer : Control
         var dir = (points[n] - points[n - 2]).Normalized();
         // Stop the line short of the head.
         var shaft = a.Head ? points[..(n - 1)] : points;
-        var glow = a.Colour with { A = 0.28f };
+        // The glow is a soft falloff (widening, fainter passes), not one flat band with a hard edge.
+        (float Width, float Alpha)[] glow = [(18, 0.06f), (13, 0.09f), (9, 0.13f), (6.5f, 0.18f)];
         if (!a.Shaft) { }
         else if (a.Dashed)
         {
             for (var i = 0; i + 1 < shaft.Length; i += 2)
             {
-                DrawLine(shaft[i], shaft[i + 1], glow, 10, true);
+                foreach (var (w, alpha) in glow) DrawLine(shaft[i], shaft[i + 1], a.Colour with { A = alpha }, w, true);
                 DrawLine(shaft[i], shaft[i + 1], a.Colour, 4, true);
             }
         }
         else
         {
-            DrawPolyline(shaft, glow, 11, true);
+            foreach (var (w, alpha) in glow) DrawPolyline(shaft, a.Colour with { A = alpha }, w, true);
             DrawPolyline(shaft, a.Colour, 4, true);
         }
         if (!a.Head) return;

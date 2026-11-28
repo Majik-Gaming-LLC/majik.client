@@ -78,6 +78,40 @@ public static class TextFit
         return (Truncate(text, width, floor, measure), floor);
     }
 
+    /// <summary>Fit text into at most <paramref name="maxLines"/> word-wrapped lines of a width:
+    /// one line at full size if it fits, else wrapped, shrinking the font until it holds. Never
+    /// cuts (a card name is never shown with "…"); stops at 1 px only in absurd cases.</summary>
+    public static (int Lines, int Size) FitLines(string text, float width, int size, int maxLines, Func<string, int, float> measure)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(measure);
+        for (var s = size; s > 1; s--)
+        {
+            var lines = LinesAt(text, width, s, measure);
+            if (lines <= maxLines) return (lines, s);
+        }
+        return (LinesAt(text, width, 1, measure), 1);
+    }
+
+    /// <summary>Lines a greedy word wrap takes; a word wider than the line counts as overflowing
+    /// (int.MaxValue), since it would have to be cut.</summary>
+    public static int LinesAt(string text, float width, int size, Func<string, int, float> measure)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(measure);
+        var lines = 1;
+        var line = "";
+        foreach (var word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (measure(word, size) > width) return int.MaxValue;
+            var candidate = line.Length == 0 ? word : line + " " + word;
+            if (measure(candidate, size) <= width) { line = candidate; continue; }
+            lines++;
+            line = word;
+        }
+        return lines;
+    }
+
     /// <summary>The longest prefix ending at a word boundary that fits with an ellipsis; the first
     /// word cut by characters when even it does not fit.</summary>
     public static string Truncate(string text, float width, int size, Func<string, int, float> measure)

@@ -95,6 +95,10 @@ public partial class SessionHost : Node
 #if DEBUG
         if (Args.Has("scenario-host")) AddChild(new ScenarioHost());
 #endif
+        // Debug: --msaa=0|2|4|8 overrides the project's 2D MSAA (before/after anti-aliasing checks).
+        if (Args.Get("msaa") is { } msaa && int.TryParse(msaa, out var samples))
+            GetTree().Root.Msaa2D = samples switch { 2 => Viewport.Msaa.Msaa2X, 4 => Viewport.Msaa.Msaa4X, 8 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
+        if (Args.Get("motion") is { Length: > 0 } motionDir) AddChild(new MotionRecorder(motionDir));
         if (Args.Get("audit") is { Length: > 0 } auditDir)
             AddChild(new VisualRecorder(auditDir, Args.Get("audit-layer") ?? (Args.Has("gallery") ? "gallery" : "live")));
         if (Args.Get("resolution") is { } res && res.Split('x') is [var w, var h]

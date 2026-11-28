@@ -74,7 +74,7 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
     public string? BannerIn { get; init; }
 
     /// <summary>What part of the screen this node is or belongs to: "preview", "hidden-hand" (the
-    /// opponent's card backs and their count), "log", "hand-tab".</summary>
+    /// opponent's card backs and their count), "log", "hand-tab", "name-bar" (a card's printed name, as displayed).</summary>
     public string? Area { get; init; }
 
     /// <summary>A drawn line or arrow, from (X1, Y1) to (X2, Y2).</summary>
@@ -115,11 +115,12 @@ public static class LayoutAuditRules
     public const string ArrowsClear = "arrows-clear-preview";
     public const string HiddenHandClear = "hidden-hand-clear";
     public const string NoTruncatedTab = "no-truncated-hand-tab";
+    public const string NoCutCardName = "no-cut-card-name";
     public const string Ellipsis = "ellipsis";
     public const string TextApart = "text-apart";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, Ellipsis, TextApart];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, Ellipsis, TextApart];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -170,6 +171,7 @@ public static class LayoutAuditRules
             && !EllipsisCopy.Any(c => t.TrimEnd().EndsWith(c, StringComparison.Ordinal))))
         {
             if (n.Area == "hand-tab") o.Add(Hard(f, NoTruncatedTab, n, $"a hand tab shows a cut name: \"{Short(n.Text)}\""));
+            else if (n.Area == "name-bar") o.Add(Hard(f, NoCutCardName, n, $"a card's name bar shows a cut name: \"{Short(n.Text)}\""));
             else if (n.Area != "log") o.Add(new(f.Scene, Ellipsis, Severity.Warning, n.Path, n.Rect, $"text cut with an ellipsis: \"{Short(n.Text)}\""));
         }
     }

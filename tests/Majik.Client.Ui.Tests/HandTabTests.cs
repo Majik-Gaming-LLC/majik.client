@@ -76,4 +76,25 @@ public sealed class HandTabTests
         HandTab.For(40, 140, "Lava Dart", "{R}", showsImage: false, hidden: false, printedNameEnd: 58)
             .Should().Be(new HandTab.Tab(Cost: true, Name: true));
     }
+
+    [Fact]
+    public void FitLines_WrapsAtWordsOntoTwoLines_ThenShrinks_NeverCuts()
+    {
+        // 25 chars at 14 px = 125 px; one line in 80 px does not fit, two lines do at 14.
+        var fit = TextFit.FitLines("Eidolon of the Great Revel", 80, 14, 2, Measure);
+        fit.Lines.Should().Be(2);
+        fit.Size.Should().Be(14);
+        // Too long for two lines at 14: shrinks until two lines hold it.
+        var tight = TextFit.FitLines("Eidolon of the Great Revel", 50, 14, 2, Measure);
+        tight.Lines.Should().BeLessThanOrEqualTo(2);
+        tight.Size.Should().BeLessThan(14);
+        TextFit.LinesAt("Eidolon of the Great Revel", 50, tight.Size, Measure).Should().BeLessThanOrEqualTo(2);
+    }
+
+    [Fact]
+    public void FitLines_ShortName_StaysOnOneLineAtFullSize()
+    {
+        var fit = TextFit.FitLines("Mountain", 80, 14, 2, Measure);
+        fit.Should().Be((1, 14));
+    }
 }

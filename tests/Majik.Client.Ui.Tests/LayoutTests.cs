@@ -224,4 +224,14 @@ public class LayoutTests
         // The next card starts right of the cost: the cost shows.
         HandTab.CostCovered(card, new Placement(new Box(250, 700, 156, 218), 0, 1)).Should().BeFalse();
     }
+
+    [Fact]
+    public void ADeclaredAttacker_StepsTowardTheCombatLine()
+    {
+        var card = new Box(300, 400, 100, 140);
+        // Your creatures sit below the line: an attacker steps up; the opponent's step down.
+        AttackStep.Apply(card, attacking: true, yours: true, step: 12).Y.Should().Be(388);
+        AttackStep.Apply(card, attacking: true, yours: false, step: 12).Y.Should().Be(412);
+        AttackStep.Apply(card, attacking: false, yours: true, step: 12).Should().Be(card);
+    }
 }

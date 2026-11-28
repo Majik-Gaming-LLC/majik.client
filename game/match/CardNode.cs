@@ -34,7 +34,10 @@ public partial class CardNode : Control
                 vec2 p = UV * size;
                 vec2 q = abs(p - size * 0.5) - (size * 0.5 - vec2(radius));
                 float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-                float a = 1.0 - smoothstep(-0.006, 0.0, d);
+                // Edge feather in screen pixels (fwidth), so a card drawn small or turned
+                // keeps a smooth silhouette; a fixed UV width was under half a pixel on lands.
+                float w = max(fwidth(d), 1e-5) * 0.75;
+                float a = 1.0 - smoothstep(-w, w, d);
                 float g = dot(c.rgb, vec3(0.299, 0.587, 0.114));
                 c.rgb = mix(vec3(g), c.rgb, saturation) * brightness;
                 COLOR = vec4(c.rgb, c.a * a) * COLOR;
@@ -108,6 +111,7 @@ public partial class CardNode : Control
         _name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _name.MaxLinesVisible = 2;
         _name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _name.SetMeta("audit_area", "name-bar");
         _cost = Label("", V.CardCost);
         _cost.Visible = false; // keeps the text for the font-scale pass; the pips show it
         _costPips.PipSize = 15;
@@ -187,6 +191,7 @@ public partial class CardNode : Control
         _uprightName.VerticalAlignment = VerticalAlignment.Center;
         _uprightName.MaxLinesVisible = 2;
         _uprightName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _uprightName.SetMeta("audit_area", "name-bar");
         _uprightName.MouseFilter = MouseFilterEnum.Ignore;
         _uprightName.AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.FrameBar with { A = 0.78f }, Tokens.FrameHairline, 1, 7));
         _uprightName.Visible = false;
@@ -507,6 +512,9 @@ public partial class CardNode : Control
     /// <summary>A land pile this card belongs to (cards of one pile overlap by design).</summary>
     public string? Pile { get; set; }
 
+    /// <summary>Where the card is headed (or rests).</summary>
+    public Placement? Target => _target;
+
     public Vector2? RestCentre => _target is { } t ? new Vector2(t.Rect.CentreX, t.Rect.CentreY) : null;
 
     /// <summary>Last shown as a spell being cast (a cancelled cast may return it to the hand).</summary>
@@ -553,7 +561,7 @@ public partial class CardNode : Control
     private int _nameSize = 13;
 
     // The name fits its bar: one line, shrinking a little; else two lines (the bar grows to hold
-    // them), shrinking a little more; cut with an ellipsis only past that (TextFit floors).
+    // them), shrinking until they hold it. Never cut: a name bar never shows "…".
     private void FitName()
     {
         if (_name.Text.Length == 0) return;
@@ -564,12 +572,9 @@ public partial class CardNode : Control
         var (_, size) = TextFit.Fit(_name.Text, room, _nameSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
         var lines = 1;
         if (font.GetStringSize(_name.Text, HorizontalAlignment.Left, -1, size).X > room)
-        {
-            lines = 2;
-            floor = Mathf.RoundToInt(_nameSize * Tokens.NameTwoLineFloor);
-            for (size = _nameSize; size > floor; size--)
-                if (font.GetMultilineStringSize(_name.Text, HorizontalAlignment.Left, room, size).Y <= 2 * font.GetHeight(size) + 1) break;
-        }
+            // A little slack: the label's own wrap can break slightly earlier than the measure.
+            (lines, size) = TextFit.FitLines(_name.Text, room - Tokens.NameWrapSlack, _nameSize, 2,
+                (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
         _name.AddThemeFontSizeOverride("font_size", size);
         _name.CustomMinimumSize = new Vector2(0, Mathf.Ceil(lines * font.GetHeight(size)));
     }
@@ -711,6 +716,10 @@ public partial class CardNode : Control
         _uprightName.Text = Face.Name;
         // Lay it out in screen space: the turned card's on-screen width, less a margin.
         var width = (half.X * 2 - 16) / k;
+        var nameFont = _uprightName.GetThemeFont("font");
+        var (_, fitSize) = TextFit.FitLines(Face.Name, width - 14 - Tokens.NameWrapSlack, Tokens.UprightNameSize, 2,
+            (t, sz) => nameFont.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
+        _uprightName.AddThemeFontSizeOverride("font_size", fitSize);
         _uprightName.Scale = new Vector2(k, k);
         _uprightName.CustomMinimumSize = new Vector2(width, 0);
         _uprightName.Size = new Vector2(width, 0);
@@ -869,12 +878,12 @@ public partial class CardNode : Control
     }
 
     /// <summary>Glow and dimming (colour meaning is fixed, see <see cref="CardGlow"/>).</summary>
-    public void SetLook(CardGlow glow, bool dim)
+    public void SetLook(CardGlow glow, bool dim, bool slight = false)
     {
         _dim = dim;
-        _material.SetShaderParameter("brightness", dim ? Tokens.DimBrightness : 1f);
-        _material.SetShaderParameter("saturation", dim ? Tokens.DimSaturation : 1f);
-        _frame.Modulate = dim ? new Color(0.62f, 0.62f, 0.66f) : Colors.White;
+        _material.SetShaderParameter("brightness", !dim ? 1f : slight ? Tokens.TappedBrightness : Tokens.DimBrightness);
+        _material.SetShaderParameter("saturation", !dim ? 1f : slight ? Tokens.TappedSaturation : Tokens.DimSaturation);
+        _frame.Modulate = !dim ? Colors.White : slight ? new Color(Tokens.TappedBrightness, Tokens.TappedBrightness, Tokens.TappedBrightness) : new Color(0.62f, 0.62f, 0.66f);
         _artRing.Modulate = _frame.Modulate;
         if (glow == _glowKind) { UpdateFocusable(); return; }
         _glowKind = glow;
@@ -921,10 +930,10 @@ public partial class CardNode : Control
         var rotation = Mathf.DegToRad(p.RotationDegrees);
         var scale = new Vector2(s, s);
         SetScaleMode(s);
-        var running = _move != null && _move.IsValid() && _move.IsRunning();
         _move?.Kill();
         _move = null;
-        if (!animate || (running && !glide) || ReduceMotion || !IsInsideTree())
+        // A change mid-move retargets from where the card is now: never a jump.
+        if (!animate || ReduceMotion || !IsInsideTree())
         {
             Position = position;
             Rotation = rotation;

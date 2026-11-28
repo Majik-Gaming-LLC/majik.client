@@ -12,7 +12,9 @@ public enum CardGlow { None, Playable, Selectable, Chosen, Attacking, Blocking }
 public enum BoardZone { Hand, Battlefield, Stack, Modal }
 
 /// <summary>How a card looks by default, from the view's highlight alone.</summary>
-public readonly record struct CardLook(CardGlow Glow, bool Dim);
+/// <param name="Slight">The dim is only because the permanent is tapped: a light dim, so a
+/// tapped card stays recognisable (tapped means rotated).</param>
+public readonly record struct CardLook(CardGlow Glow, bool Dim, bool Slight = false);
 
 /// <summary>Combat colours (CR 508 / 509), by the fixed meaning: a creature that can attack or
 /// block is actionable (gold); a declared attacker is ember; an assigned blocker is green; the
@@ -43,7 +45,7 @@ public static class CardVisuals
         switch (card.Highlight)
         {
             case CardHighlight.Playable when zone == BoardZone.Battlefield && IsManaOnly(card):
-                return new CardLook(CardGlow.None, card.Tapped);
+                return new CardLook(CardGlow.None, card.Tapped, card.Tapped);
             case CardHighlight.Playable:
                 return new CardLook(CardGlow.Playable, false);
             case CardHighlight.Selectable:
@@ -58,7 +60,7 @@ public static class CardVisuals
             BoardZone.Battlefield => card.Tapped || pick,
             _ => false,
         };
-        return new CardLook(CardGlow.None, dim);
+        return new CardLook(CardGlow.None, dim, dim && zone == BoardZone.Battlefield && !pick);
     }
 
     /// <summary>Every ability the prompt offers on this permanent is a mana ability.</summary>

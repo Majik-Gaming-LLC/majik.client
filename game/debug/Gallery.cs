@@ -89,6 +89,23 @@ public partial class Gallery : Node
                 _phase = 2;
                 break;
             case 2 when !_shots!.Busy:
+                // --frame-time=S: render this board uncapped (no vsync) for S seconds and print
+                // the mean frame time (an anti-aliasing or paint cost check).
+                if (SessionHost.Instance.Args.Get("frame-time") is { } ft && double.TryParse(ft, System.Globalization.CultureInfo.InvariantCulture, out var secs))
+                {
+                    DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+                    Engine.MaxFps = 0;
+                    _timing = (secs, Time.GetTicksUsec(), 0);
+                    _phase = 7;
+                    break;
+                }
+                Next();
+                break;
+            case 7:
+                _timing.Frames++;
+                var elapsed = (Time.GetTicksUsec() - _timing.Start) / 1e6;
+                if (elapsed < _timing.Seconds) break;
+                GD.Print($"[frame-time] {_scenes[_index].Name}: {elapsed * 1000 / _timing.Frames:0.00} ms/frame over {_timing.Frames} frames (msaa_2d={GetViewport().Msaa2D}, {DisplayServer.WindowGetSize()})");
                 Next();
                 break;
             case 5 when _wait > 0.6 && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
@@ -127,6 +144,7 @@ public partial class Gallery : Node
     }
 
     private MatchView? _lastView;
+    private (double Seconds, ulong Start, int Frames) _timing;
 
     private void NextEnd()
     {
@@ -445,6 +463,9 @@ public static class DemoBoards
             new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]),
         ]) with { PriorityPlayerId = bot };
         yield return ("45-stack-targets-bot-deciding", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
+        // The bot's Lightning Bolt aimed at you: the arrow stops at your life sphere, clear of your name.
+        var boltAtYou = State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")])]);
+        yield return ("45b-stack-targets-you", boltAtYou, P(me, "PassPriorityCommand"));
 
         // The bot mid-cast: its spell is the top entry with the target chosen so far; nobody
         // holds priority (the engine waits on the bot's target choice).
@@ -610,6 +631,9 @@ public static class DemoBoards
             ("SpellCastEvent", new { stackId = growthCast, controllerId = me, kind = "Spell", description = "Mutagenic Growth", cardName = "Mutagenic Growth" }),
             ("TargetsChosenEvent", new { stackId = growthCast, targets = new[] { new { id = swiftspear.InstanceId, kind = "Card" } } }),
             ("StackObjectResolvedEvent", new { kind = "Spell", description = "Mutagenic Growth" }),
+            // A cast with its payment: "Bot casts Lightning Bolt for {R}" (an inline mana pip in the log).
+            ("PermanentTappedEvent", new { permanentId = oppLands[0].InstanceId, permanentName = "Mountain", controllerId = bot, causedById = bot }),
+            ("ManaAbilityActivatedEvent", new { playerId = bot, sourceId = oppLands[0].InstanceId, sourceName = "Mountain", mana = "{R}" }),
             ("SpellCastEvent", new { stackId = bolt.Id, controllerId = bot, kind = "Spell", description = "Lightning Bolt", cardName = "Lightning Bolt" }),
             ("TargetsChosenEvent", new { stackId = bolt.Id, targets = new[] { new { id = swiftspear.InstanceId, kind = "Card" } } }));
         yield return ("90-mock-respond-to-bolt", respond, P(me, "PassPriorityCommand") with

@@ -120,6 +120,14 @@ public class LayoutAuditRulesTests
     }
 
     [Fact]
+    public void CardNameBar_CutWithAnEllipsis_IsAHardFinding()
+    {
+        var name = Text("Eidolon of the…") with { Area = "name-bar" };
+        Check(name).Should().Contain(f => f.Rule == LayoutAuditRules.NoCutCardName && f.Severity == Severity.Hard);
+        Check(Text("Eidolon of the Great Revel") with { Area = "name-bar" }).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Ellipsis_OutsideTheLog_IsASoftFinding()
     {
         Check(Text("Choose a targ…")).Should().ContainSingle(f => f.Rule == LayoutAuditRules.Ellipsis && f.Severity == Severity.Warning);

@@ -99,8 +99,13 @@ public static class LayoutAudit
                 if (area == "preview") o.Add(new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c)) { Area = area });
             }
             // A hand card's name tab is printed on the card but is the client's own label: audit it.
-            if (ctx.OnCard && c is Label tabLabel && c.HasMeta("audit_area") && tabLabel.Text.Length > 0)
-                o.Add(TextOf(c, ctx) with { Area = c.GetMeta("audit_area").AsString() });
+            if (ctx.OnCard && c is Label tabLabel && c.HasMeta("audit_area") && tabLabel.Text.Length > 0
+                && Shown(c))
+            {
+                // A name bar is printed text: only the cut-name rule judges it (OnCard).
+                var areaName = c.GetMeta("audit_area").AsString();
+                o.Add(Displayed(TextOf(c, ctx) with { Area = areaName, OnCard = areaName == "name-bar" }, tabLabel));
+            }
             if (node is CardNode card)
             {
                 if (!card.Leaving && !ctx.OnCard) o.Add(Clipped(CardOf(card, ctx), ctx));
@@ -193,6 +198,29 @@ public static class LayoutAudit
             Background = Background(b, includeSelf: true),
             Overflows = overflows,
         };
+    }
+
+    // Visible and not faded out (a tapped card's sideways name bar is transparent: its upright name shows).
+    private static bool Shown(CanvasItem c)
+    {
+        for (Node? n = c; n is CanvasItem item; n = n.GetParent())
+            if (!item.Visible || item.Modulate.A < 0.05f || item.SelfModulate.A < 0.05f && n == c) return false;
+        return true;
+    }
+
+    // The text as the player sees it: a label Godot trims (more lines than it shows, or a word wider
+    // than the label) is reported with the ellipsis it displays.
+    private static AuditNode Displayed(AuditNode n, Label l)
+    {
+        if (l.TextOverrunBehavior == TextServer.OverrunBehavior.NoTrimming || n.Text is not { } text) return n;
+        var font = l.LabelSettings?.Font ?? l.GetThemeFont("font");
+        var size = l.LabelSettings?.FontSize ?? l.GetThemeFontSize("font_size");
+        var inner = l.Size.X - (l.GetThemeStylebox("normal")?.GetMinimumSize().X ?? 0);
+        var wide = text.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Any(w => font.GetStringSize(w, HorizontalAlignment.Left, -1, size).X > inner + 1);
+        var cut = wide || l.MaxLinesVisible >= 0 && l.GetLineCount() > l.MaxLinesVisible
+            || l.AutowrapMode == TextServer.AutowrapMode.Off && font.GetStringSize(text, HorizontalAlignment.Left, -1, size).X > inner + 1;
+        return cut && !text.EndsWith('…') ? n with { Text = text + "…" } : n;
     }
 
     private static AuditNode TextOf(Control c, Ctx ctx)

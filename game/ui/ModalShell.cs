@@ -18,6 +18,8 @@ public partial class ModalShell : Control
     private readonly HBoxContainer _buttons;
     private readonly PanelContainer _panel;
 
+    public override void _Ready() => Majik.Client.Game.Debug.MotionTrace.Mark("modal-open", _panel, _title.Text);
+
     public ModalShell()
     {
         this.Full();

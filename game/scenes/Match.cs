@@ -270,6 +270,10 @@ public partial class Match : Control
     {
         foreach (var e in events)
         {
+            // Debug motion trace: damage has no cue of its own (life and the P/T plaque change).
+            if (e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal))
+                Debug.MotionTrace.Mark("damage", IdOf(e, "targetInstanceId") is Guid hit ? Board.NodeOf(hit) : null,
+                    e.Payload.TryGetProperty("amount", out var amount) ? $"{amount} damage" : "");
             switch (e.Type)
             {
                 case "SpellCounteredEvent" when IdOf(e, "stackId") is Guid stack:
@@ -402,11 +406,24 @@ public partial class Match : Control
         var x = Mathf.Max(left, origin.X + top.X);
         var width = left + col.Size.X - x;
         _stackCaption.Size = new Vector2(width, 0);
-        _stackCaption.Position = new Vector2(x, origin.Y + Board.StackHighest - _stackCaption.GetCombinedMinimumSize().Y - 12);
         _stackInfo.Visible = true;
         _stackInfo.Size = new Vector2(width, 0);
-        // Under the card and its tag pill ("Casting").
-        _stackInfo.Position = new Vector2(x, origin.Y + top.Bottom + Tokens.StackInfoGap);
+        var captionH = _stackCaption.GetCombinedMinimumSize().Y;
+        var infoH = _stackInfo.GetCombinedMinimumSize().Y;
+        // The top card stays centred on the combat line; its info line goes under the card and its
+        // tag pill ("Casting") when that is clear of the column's bottom (the action cluster),
+        // else under the caption, above the stack.
+        var below = origin.Y + top.Bottom + Tokens.StackInfoGap;
+        var colBottom = col.End.Y - GetGlobalRect().Position.Y;
+        var captionY = origin.Y + Board.StackHighest - captionH - 12;
+        if (below + infoH <= colBottom)
+            _stackInfo.Position = new Vector2(x, below);
+        else
+        {
+            captionY -= infoH + 4;
+            _stackInfo.Position = new Vector2(x, captionY + captionH + 4);
+        }
+        _stackCaption.Position = new Vector2(x, captionY);
     }
 
     private Guid? _hoverStack;
@@ -428,10 +445,17 @@ public partial class Match : Control
             foreach (var t in item.Targets)
             {
                 if (t.IsHidden) continue;
-                Vector2? to = t.IsPlayer
-                    ? t.Id == v.You.Id ? Centre(YourPlate.LifeRing) : t.Id == v.Opponent.Id ? Centre(OppPlate.LifeRing) : null
-                    : Board.CentreOf(t.Id);
-                if (to is Vector2 target) yield return new Arrow(from, target, Tokens.Cyan);
+                if (t.IsPlayer)
+                {
+                    // A player: the head stops at the life sphere's top edge, clear of the name
+                    // beside it (the plate never moves for an arrow).
+                    var ring = t.Id == v.You.Id ? YourPlate.LifeRing : t.Id == v.Opponent.Id ? OppPlate.LifeRing : null;
+                    if (ring == null) continue;
+                    var edge = Centre(ring) - new Vector2(0, ring.Size.Y / 2 + Tokens.ArrowRingGap);
+                    yield return new Arrow(from, edge, Tokens.Cyan, Stop: 0);
+                    continue;
+                }
+                if (Board.CentreOf(t.Id) is Vector2 target) yield return new Arrow(from, target, Tokens.Cyan);
             }
         }
     }
