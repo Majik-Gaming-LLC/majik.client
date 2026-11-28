@@ -1,0 +1,229 @@
+using Majik.Client.Presentation.Prompts;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Tests;
+
+/// <summary>One test per prompt model, each from a hand-made <see cref="PromptDto"/>.</summary>
+public class PromptClassifierTests
+{
+    private static readonly Guid Me = Guid.NewGuid();
+
+    private static PromptDto Prompt(params string[] kinds) => new(Guid.NewGuid(), Me, kinds);
+
+    private static CardSnapshotDto Card(string name = "Card") => Fixtures.Card(name);
+
+    [Fact]
+    public void Priority_CarriesTheEngineLegalActions()
+    {
+        var land = Guid.NewGuid(); var spell = Guid.NewGuid(); var perm = Guid.NewGuid();
+        var ability = new AbilityRefDto(perm, Guid.NewGuid(), "Activated");
+        var raw = Prompt(nameof(PassPriorityCommand), nameof(PlayLandCommand), nameof(CastSpellCommand)) with
+        {
+            LegalActions = new LegalActionsDto([land], [spell], [ability, new AbilityRefDto(Guid.NewGuid(), Guid.Empty, "Mana")]),
+        };
+
+        var model = PromptClassifier.Classify(raw).Should().BeOfType<PriorityPrompt>().Subject;
+
+        model.Raw.Should().BeSameAs(raw);
+        model.PlayableLandIds.Should().Equal(land);
+        model.CastableCardIds.Should().Equal(spell);
+        model.Abilities.Should().HaveCount(2);
+        model.AbilitiesOf(perm).Should().Equal(ability);
+        model.HasActionList.Should().BeTrue();
+        model.IsEmptyRequired.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Priority_WithoutLegalActions_OffersOnlyPass()
+    {
+        var model = PromptClassifier.Classify(Prompt(nameof(PassPriorityCommand))).Should().BeOfType<PriorityPrompt>().Subject;
+        model.HasActionList.Should().BeFalse();
+        model.PlayableLandIds.Should().BeEmpty();
+        model.Text.Should().Be("Pass priority");
+    }
+
+    [Fact]
+    public void Mulligan() => PromptClassifier.Classify(Prompt(nameof(MulliganCommand))).Should().BeOfType<MulliganPrompt>();
+
+    [Fact]
+    public void BottomCards_CarriesTheCount() =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseCardsToBottomCommand)) with { BottomCount = 2 })
+            .Should().BeOfType<BottomCardsPrompt>().Which.Count.Should().Be(2);
+
+    [Fact]
+    public void BottomCards_WithoutACount_IsUnknown() =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseCardsToBottomCommand))).Should().BeOfType<UnknownPrompt>();
+
+    [Fact]
+    public void Targets_CarriesCardsPlayersAndSpells()
+    {
+        var card = Card();
+        var player = new PlayerCandidateDto(Guid.NewGuid(), "Bot", 20);
+        var spell = new StackCandidateDto(Guid.NewGuid(), "Bolt", Guid.NewGuid());
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = [card], PlayerCandidates = [player], StackCandidates = [spell], Label = "any target",
+        }).Should().BeOfType<TargetsPrompt>().Subject;
+
+        model.CandidateIds.Should().Equal(card.InstanceId, player.Id, spell.Id);
+        model.Text.Should().Contain("any target");
+        model.IsEmptyRequired.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ChooseX_CarriesTheBounds()
+    {
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseXCommand)) with { MinX = 0, MaxX = 3 })
+            .Should().BeOfType<ChooseXPrompt>().Subject;
+        model.Min.Should().Be(0);
+        model.Max.Should().Be(3);
+    }
+
+    [Fact]
+    public void Mode_CarriesTheModes()
+    {
+        var modes = new[] { new ModeOptionDto(0, "Counter target spell"), new ModeOptionDto(1, "Destroy target creature") };
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseModeCommand)) with { ModeOptions = modes, MinModes = 1, MaxModes = 1 })
+            .Should().BeOfType<ModePrompt>().Subject;
+        model.Modes.Should().Equal(modes);
+        model.MinModes.Should().Be(1);
+        model.MaxModes.Should().Be(1);
+    }
+
+    [Fact]
+    public void PayMana_KnowsWhetherCancelIsOffered()
+    {
+        PromptClassifier.Classify(Prompt(nameof(ChooseManaCommand), nameof(CancelCastCommand)))
+            .Should().BeOfType<PayManaPrompt>().Which.CanCancel.Should().BeTrue();
+        PromptClassifier.Classify(Prompt(nameof(ChooseManaCommand)))
+            .Should().BeOfType<PayManaPrompt>().Which.CanCancel.Should().BeFalse();
+    }
+
+    [Fact]
+    public void OrderTriggers_CarriesTheTriggers()
+    {
+        var t = new TriggerOptionDto(Guid.NewGuid(), Guid.NewGuid(), "Chancellor of the Tangle", "Add {G}.");
+        PromptClassifier.Classify(Prompt(nameof(OrderTriggersCommand)) with { TriggerOptions = [t] })
+            .Should().BeOfType<OrderTriggersPrompt>().Which.Triggers.Should().Equal(t);
+    }
+
+    [Fact]
+    public void Attackers_CarriesTheEligibleIds()
+    {
+        var a = Guid.NewGuid();
+        PromptClassifier.Classify(Prompt(nameof(DeclareAttackersCommand)) with { EligibleAttackerIds = [a] })
+            .Should().BeOfType<AttackersPrompt>().Which.EligibleAttackerIds.Should().Equal(a);
+    }
+
+    [Fact]
+    public void Blockers_CarriesAttackersAndEligibleBlockers()
+    {
+        var attacker = Guid.NewGuid(); var blocker = Guid.NewGuid();
+        var model = PromptClassifier.Classify(Prompt(nameof(DeclareBlockersCommand)) with { AttackerIds = [attacker], EligibleBlockerIds = [blocker] })
+            .Should().BeOfType<BlockersPrompt>().Subject;
+        model.AttackerIds.Should().Equal(attacker);
+        model.EligibleBlockerIds.Should().Equal(blocker);
+    }
+
+    [Fact]
+    public void Scry() =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseScryCommand)) with { ScryView = [Card(), Card()] })
+            .Should().BeOfType<ScryPrompt>().Which.Cards.Should().HaveCount(2);
+
+    [Fact]
+    public void Surveil() =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseSurveilCommand)) with { SurveilView = [Card()] })
+            .Should().BeOfType<SurveilPrompt>().Which.Cards.Should().HaveCount(1);
+
+    [Fact]
+    public void Scry_WithoutAView_IsUnknown() =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseScryCommand))).Should().BeOfType<UnknownPrompt>();
+
+    [Fact]
+    public void LibraryPick_CarriesCandidatesAndTheLibrary()
+    {
+        var a = Card(); var b = Card();
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseLibraryPickCommand)) with { Candidates = [a], LibraryView = [a, b], Label = "basic land" })
+            .Should().BeOfType<LibraryPickPrompt>().Subject;
+        model.Candidates.Should().Equal(a);
+        model.Library.Should().Equal(a, b);
+    }
+
+    [Fact]
+    public void Reveal_CarriesTheEligibleSet_AndDecline()
+    {
+        var a = Card(); var b = Card();
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseFromRevealedCommand)) with
+        {
+            RevealView = new RevealView([a, b], new HashSet<Guid> { b.InstanceId }, Optional: false, "Creature card"),
+        }).Should().BeOfType<RevealPrompt>().Subject;
+        model.Revealed.Should().Equal(a, b);
+        model.EligibleIds.Should().BeEquivalentTo([b.InstanceId]);
+        model.CanDecline.Should().BeFalse();
+    }
+
+    [Fact]
+    public void YesNo()
+    {
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseYesNoCommand)) with
+        {
+            YesNoView = new YesNoViewDto("Pay 2 life?", "Pay 2 life", "Enter tapped", "Overgrown Tomb"),
+        }).Should().BeOfType<YesNoPrompt>().Subject;
+        model.YesLabel.Should().Be("Pay 2 life");
+        model.Text.Should().Be("Overgrown Tomb: Pay 2 life?");
+    }
+
+    [Fact]
+    public void Choice_CarriesKindBoundsAndOptions()
+    {
+        var options = new[] { new ChoiceOptionDto(Guid.NewGuid(), "Value", "White"), new ChoiceOptionDto(Guid.NewGuid(), "Value", "Blue") };
+        var model = PromptClassifier.Classify(Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1), ChoiceOptions = options, Label = "Choose a colour",
+        }).Should().BeOfType<ChoicePrompt>().Subject;
+        model.Kind.Should().Be("PickOne");
+        model.Options.Should().Equal(options);
+        model.IsEmptyRequired.Should().BeFalse();
+        model.Text.Should().Be("Choose a colour");
+    }
+
+    [Fact]
+    public void DamageDivision()
+    {
+        var targets = new[] { new DamageDivisionTargetDto(Guid.NewGuid(), "Goblin"), new DamageDivisionTargetDto(Guid.NewGuid(), "Bot") };
+        var model = PromptClassifier.Classify(Prompt(nameof(ChooseDamageDivisionCommand)) with
+        {
+            DamageDivisionView = new DamageDivisionViewDto("Arc Lightning", 3, targets),
+        }).Should().BeOfType<DamageDivisionPrompt>().Subject;
+        model.TotalDamage.Should().Be(3);
+        model.Targets.Should().Equal(targets);
+    }
+
+    [Fact]
+    public void Unrecognised_IsUnknownPrompt()
+    {
+        var raw = Prompt("SomeFutureCommand");
+        var model = PromptClassifier.Classify(raw).Should().BeOfType<UnknownPrompt>().Subject;
+        model.Raw.Should().BeSameAs(raw);
+        model.Text.Should().Contain("SomeFutureCommand");
+        model.Reason.Should().NotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public void RequiredPickWithNoCandidates_IsFlaggedEmpty()
+    {
+        var model = PromptClassifier.Classify(Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1), ChoiceOptions = [],
+        });
+        model.Should().BeOfType<ChoicePrompt>();
+        model.IsEmptyRequired.Should().BeTrue();
+
+        PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand))).IsEmptyRequired.Should().BeTrue();
+        PromptClassifier.Classify(Prompt(nameof(ChooseModeCommand)) with { ModeOptions = [] }).IsEmptyRequired.Should().BeTrue();
+        // An optional pick with nothing offered is not a defect.
+        PromptClassifier.Classify(Prompt(nameof(ChoiceCommand)) with { ChoiceView = new ChoiceViewDto("PickN", 0, 2), ChoiceOptions = [] })
+            .IsEmptyRequired.Should().BeFalse();
+    }
+}

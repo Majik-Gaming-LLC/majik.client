@@ -2,7 +2,6 @@ using Majik.Bot;
 using Majik.Core.Api;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
-using Majik.Core.CardData;
 using Majik.Core.Events;
 
 namespace Majik.Client.Session;
@@ -38,8 +37,6 @@ public sealed class GameHost : IAsyncDisposable
     /// <summary>How long dispose / concede wait for the engine task to finish.</summary>
     internal static readonly TimeSpan EngineStopTimeout = TimeSpan.FromSeconds(10);
 
-    // One card pool per process: loading the embedded seed is the slow part of a first start.
-    private static readonly Lazy<EmbeddedCardRepository> CardPool = new(() => new EmbeddedCardRepository());
 
     private readonly GameFacade _facade;
     private readonly GameHostOptions _options;

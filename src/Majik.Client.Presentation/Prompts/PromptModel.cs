@@ -1,0 +1,186 @@
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Prompts;
+
+/// <summary>
+/// A <see cref="PromptDto"/> classified into the closed set of prompts the match screen handles
+/// (spec, "Prompt models"). Each model exposes only what its UI needs, taken verbatim from the
+/// DTO: no legality is decided here. <see cref="Raw"/> is always the prompt as the engine sent it.
+/// </summary>
+public abstract record PromptModel(PromptDto Raw)
+{
+    /// <summary>The seat being asked.</summary>
+    public Guid PlayerId => Raw.PlayerId;
+
+    /// <summary>One line for the prompt bar: what is being asked.</summary>
+    public abstract string Text { get; }
+
+    /// <summary>A pick is required but the engine offered nothing to pick (an engine defect,
+    /// spec "Prompt models"). The UI shows the prompt, offers concede and logs it; it must
+    /// never be a dead end.</summary>
+    public virtual bool IsEmptyRequired => false;
+}
+
+/// <summary>Priority (CR 117): pass, or one of the actions the engine listed.</summary>
+/// <param name="PlayableLandIds">Hand cards the engine says may be played as a land now.</param>
+/// <param name="CastableCardIds">Cards the engine says may be cast now. A listed cast can
+/// still be refused (targets are not prechecked); the rejection is shown.</param>
+/// <param name="Abilities">Abilities the engine says may be activated now.</param>
+/// <param name="HasActionList">False when the engine sent no <see cref="LegalActionsDto"/>
+/// (then the lists are empty and only Pass is offered).</param>
+public sealed record PriorityPrompt(PromptDto Raw,
+    IReadOnlyList<Guid> PlayableLandIds,
+    IReadOnlyList<Guid> CastableCardIds,
+    IReadOnlyList<AbilityRefDto> Abilities,
+    bool HasActionList) : PromptModel(Raw)
+{
+    public override string Text => PlayableLandIds.Count + CastableCardIds.Count + Abilities.Count == 0
+        ? "Pass priority"
+        : "Play, cast or activate - or pass";
+
+    /// <summary>The activatable abilities of one permanent, in the engine's order.</summary>
+    public IReadOnlyList<AbilityRefDto> AbilitiesOf(Guid permanentInstanceId) =>
+        Abilities.Where(a => a.PermanentInstanceId == permanentInstanceId).ToList();
+}
+
+/// <summary>Keep or mulligan the opening hand (CR 103.5).</summary>
+public sealed record MulliganPrompt(PromptDto Raw) : PromptModel(Raw)
+{
+    public override string Text => "Keep this hand or mulligan?";
+}
+
+/// <summary>Put <paramref name="Count"/> hand cards on the bottom (CR 103.4, London mulligan).</summary>
+public sealed record BottomCardsPrompt(PromptDto Raw, int Count) : PromptModel(Raw)
+{
+    public override string Text => Count == 1 ? "Put 1 card on the bottom of your library" : $"Put {Count} cards on the bottom of your library";
+}
+
+/// <summary>Choose targets (CR 601.2c / 602.2b) among the cards, players and spells offered.</summary>
+public sealed record TargetsPrompt(PromptDto Raw,
+    string? Label,
+    IReadOnlyList<CardSnapshotDto> Cards,
+    IReadOnlyList<PlayerCandidateDto> Players,
+    IReadOnlyList<StackCandidateDto> Spells) : PromptModel(Raw)
+{
+    /// <summary>Every offered target id (cards, then players, then spells).</summary>
+    public IReadOnlyList<Guid> CandidateIds { get; } =
+        Cards.Select(c => c.InstanceId).Concat(Players.Select(p => p.Id)).Concat(Spells.Select(s => s.Id)).ToList();
+
+    public override string Text => string.IsNullOrWhiteSpace(Label) ? "Choose targets" : $"Choose targets: {Label}";
+
+    public override bool IsEmptyRequired => CandidateIds.Count == 0;
+}
+
+/// <summary>Announce X (CR 107.3). <paramref name="Max"/> is the engine's affordability hint and may be null.</summary>
+public sealed record ChooseXPrompt(PromptDto Raw, int Min, int? Max) : PromptModel(Raw)
+{
+    public override string Text => Max is int max ? $"Choose X ({Min}-{max})" : $"Choose X (at least {Min})";
+}
+
+/// <summary>Choose a mode (CR 700.2), answered with <c>ChooseModeCommand(Index)</c>.</summary>
+public sealed record ModePrompt(PromptDto Raw, IReadOnlyList<ModeOptionDto> Modes, int MinModes, int MaxModes) : PromptModel(Raw)
+{
+    public override string Text => "Choose a mode";
+
+    public override bool IsEmptyRequired => Modes.Count == 0;
+}
+
+/// <summary>Pay a mana cost: auto-pay, or choose sources; cancel when the engine allows it.</summary>
+public sealed record PayManaPrompt(PromptDto Raw, bool CanCancel) : PromptModel(Raw)
+{
+    public override string Text => "Pay mana";
+}
+
+/// <summary>Order simultaneous triggers (CR 603.3b); <paramref name="Triggers"/> is the engine's default order.</summary>
+public sealed record OrderTriggersPrompt(PromptDto Raw, IReadOnlyList<TriggerOptionDto> Triggers) : PromptModel(Raw)
+{
+    public override string Text => "Order your triggered abilities (first = put on the stack first)";
+
+    public override bool IsEmptyRequired => Triggers.Count == 0;
+}
+
+/// <summary>Declare attackers (CR 508.1) from the creatures the engine says can attack.</summary>
+public sealed record AttackersPrompt(PromptDto Raw, IReadOnlyList<Guid> EligibleAttackerIds) : PromptModel(Raw)
+{
+    public override string Text => EligibleAttackerIds.Count == 0 ? "No creature can attack" : "Declare attackers";
+}
+
+/// <summary>Declare blockers (CR 509.1) for the attacking creatures.</summary>
+public sealed record BlockersPrompt(PromptDto Raw, IReadOnlyList<Guid> AttackerIds, IReadOnlyList<Guid> EligibleBlockerIds) : PromptModel(Raw)
+{
+    public override string Text => EligibleBlockerIds.Count == 0 ? "No creature can block" : "Declare blockers";
+}
+
+/// <summary>Scry (CR 701.20): each card to the top (in order) or the bottom.</summary>
+public sealed record ScryPrompt(PromptDto Raw, IReadOnlyList<CardSnapshotDto> Cards) : PromptModel(Raw)
+{
+    public override string Text => $"Scry {Cards.Count}";
+}
+
+/// <summary>Surveil (CR 701.42): each card to the top (in order) or the graveyard.</summary>
+public sealed record SurveilPrompt(PromptDto Raw, IReadOnlyList<CardSnapshotDto> Cards) : PromptModel(Raw)
+{
+    public override string Text => $"Surveil {Cards.Count}";
+}
+
+/// <summary>Search your library (CR 701.19): pick one of <paramref name="Candidates"/>, or find nothing.</summary>
+/// <param name="Library">The whole library in order (CR 701.19a), for display.</param>
+public sealed record LibraryPickPrompt(PromptDto Raw, string? Label,
+    IReadOnlyList<CardSnapshotDto> Candidates, IReadOnlyList<CardSnapshotDto> Library) : PromptModel(Raw)
+{
+    public override string Text => string.IsNullOrWhiteSpace(Label) ? "Search your library" : Label;
+}
+
+/// <summary>Choose from revealed cards; decline is allowed when <paramref name="Optional"/> or nothing is eligible.</summary>
+public sealed record RevealPrompt(PromptDto Raw, string Label, IReadOnlyList<CardSnapshotDto> Revealed,
+    IReadOnlySet<Guid> EligibleIds, bool Optional) : PromptModel(Raw)
+{
+    /// <summary>The engine accepts a decline (null pick).</summary>
+    public bool CanDecline => Optional || EligibleIds.Count == 0;
+
+    public override string Text => string.IsNullOrWhiteSpace(Label) ? "Choose a revealed card" : Label;
+}
+
+/// <summary>A yes/no question.</summary>
+public sealed record YesNoPrompt(PromptDto Raw, string Question, string YesLabel, string NoLabel, string? SourceCardName) : PromptModel(Raw)
+{
+    public override string Text => SourceCardName is { Length: > 0 } source ? $"{source}: {Question}" : Question;
+}
+
+/// <summary>A generic declarative choice (<c>ChoiceCommand</c>).</summary>
+/// <param name="Kind">Echoed back in the command: PickOne, PickN, OrderedPickN, Order, SplitIntoPiles, YesNo, …</param>
+/// <param name="Min">Fewest options to pick.</param>
+/// <param name="Max">Most options to pick.</param>
+/// <param name="Options">Every option with the id the engine accepts back.</param>
+/// <param name="Cards">Snapshots of the card options, for display.</param>
+public sealed record ChoicePrompt(PromptDto Raw, string Kind, int Min, int Max, string? Label,
+    IReadOnlyList<ChoiceOptionDto> Options, IReadOnlyList<CardSnapshotDto> Cards) : PromptModel(Raw)
+{
+    /// <summary>A yes/no choice (answered with the YesNo flag, no picks).</summary>
+    public bool IsYesNo => string.Equals(Kind, "YesNo", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Every option must be listed, in the chosen order.</summary>
+    public bool IsOrderAll => string.Equals(Kind, "Order", StringComparison.OrdinalIgnoreCase);
+
+    public override string Text => !string.IsNullOrWhiteSpace(Label) ? Label
+        : IsYesNo ? "Choose yes or no"
+        : Min == Max ? $"Choose {Min}" : $"Choose {Min}-{Max}";
+
+    public override bool IsEmptyRequired => !IsYesNo && (IsOrderAll ? Options.Count == 0 : Min > Options.Count);
+}
+
+/// <summary>Divide damage among chosen targets (CR 601.2d): at least 1 each, summing to <paramref name="TotalDamage"/>.</summary>
+public sealed record DamageDivisionPrompt(PromptDto Raw, string SourceCardName, int TotalDamage,
+    IReadOnlyList<DamageDivisionTargetDto> Targets) : PromptModel(Raw)
+{
+    public override string Text => $"{SourceCardName}: divide {TotalDamage} damage";
+
+    public override bool IsEmptyRequired => Targets.Count == 0;
+}
+
+/// <summary>A prompt no other model matches, or one missing the data its model needs. The UI
+/// shows the expected kinds, offers concede and logs the prompt as a defect.</summary>
+public sealed record UnknownPrompt(PromptDto Raw, string Reason) : PromptModel(Raw)
+{
+    public override string Text => $"Unrecognised prompt ({string.Join(", ", Raw.ExpectedKinds)})";
+}
