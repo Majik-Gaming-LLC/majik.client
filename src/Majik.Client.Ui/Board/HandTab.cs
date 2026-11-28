@@ -26,12 +26,15 @@ public static class HandTab
 
     /// <param name="visibleWidth">Card pixels of the left edge in view; null = the whole card.</param>
     /// <param name="showsImage">The card image is shown (its printed name is readable where in view);
-    /// false for the text frame, whose large name wraps and is not reliably in the strip.</param>
-    public static Tab For(float? visibleWidth, float cardWidth, string name, string manaCost, bool showsImage, bool hidden)
+    /// false for a frame whose name is not reliably in the strip.</param>
+    /// <param name="printedNameEnd">Where the name drawn on the card ends (card pixels), when the
+    /// client draws it itself (the painted frame) and so knows; overrides the estimate.</param>
+    public static Tab For(float? visibleWidth, float cardWidth, string name, string manaCost, bool showsImage, bool hidden,
+        float? printedNameEnd = null)
     {
         if (hidden || visibleWidth is not float v || v >= cardWidth - 12 || string.IsNullOrEmpty(name)) return default;
         var hasCost = !string.IsNullOrEmpty(manaCost);
-        var nameCut = !showsImage || v < PrintedNameEnd(name, cardWidth);
+        var nameCut = printedNameEnd is float end ? v < end : !showsImage || v < PrintedNameEnd(name, cardWidth);
         return new Tab(hasCost, nameCut);
     }
 }

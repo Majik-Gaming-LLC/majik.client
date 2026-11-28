@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Godot;
 using Majik.Client.Game.Autoload;
+using Majik.Client.Presentation.Match;
 using Majik.Client.Session;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
@@ -81,39 +82,68 @@ public partial class Gallery : Node
             case 2 when !_shots!.Busy:
                 Next();
                 break;
-            case 5 when _wait > 0.6 && GetTree().CurrentScene is Scenes.GameOver:
-                _shots!.Take("70-gameover-safety-net");
+            case 5 when _wait > 0.6 && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
+                _shots!.Take(_ends[_end].Name);
                 _phase = 6;
                 break;
             case 6 when !_shots!.Busy:
-                Next();
+                NextEnd();
                 break;
         }
     }
 
-    private bool WantsGameOver => SessionHost.Instance.Args.Get("only") is not { } only
-        || "70-gameover-safety-net".Contains(only, StringComparison.OrdinalIgnoreCase);
+    // The screens after the board scenes: game over (the safety net's draw, a victory), the
+    // main menu and deck select (the End and Decks mockups).
+    private readonly List<(string Name, string Scene, Action Show)> _ends = [];
+    private int _end = -1;
+
+    private void BuildEnds()
+    {
+        var host = SessionHost.Instance;
+        var options = new LocalGameOptions("You", "Prowess", "Burn", 0);
+        void Finish(EndedMessage ended, string? safety, Func<MatchView, MatchView>? change = null)
+        {
+            var view = host.ViewModel?.View ?? _lastView!;
+            _lastView = view;
+            host.FinishMatch(new MatchResult(ended, change?.Invoke(view) ?? view, host.ViewModel?.Log.ToList() ?? [], options, safety));
+        }
+        _ends.Add(("70-gameover-safety-net", Screens.GameOver,
+            () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step")));
+        _ends.Add(("71-gameover-victory", Screens.GameOver,
+            () => Finish(new EndedMessage(GameOutcome.Won, _session.ViewerId, null), null,
+                v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } })));
+        _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu)));
+        _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect)));
+        if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !e.Name.Contains(only, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private MatchView? _lastView;
+
+    private void NextEnd()
+    {
+        _end++;
+        _wait = 0;
+        if (_end >= _ends.Count)
+        {
+            GD.Print("[gallery] done: exit 0");
+            SessionHost.Instance.Quit(0);
+            _phase = 3;
+            return;
+        }
+        GD.Print($"[gallery] {_ends[_end].Name}");
+        _ends[_end].Show();
+        _phase = 5;
+    }
 
     private void Next()
     {
         _index++;
         _wait = 0;
-        if (_index >= _scenes.Count && _phase < 5 && WantsGameOver)
-        {
-            // Last: the game-over screen of a game the loop safety net stopped (a draw that is an engine fault).
-            GD.Print("[gallery] 70-gameover-safety-net");
-            var host = SessionHost.Instance;
-            var view = host.ViewModel!.View;
-            host.FinishMatch(new MatchResult(new EndedMessage(GameOutcome.Draw, null, null), view, host.ViewModel.Log.ToList(),
-                new LocalGameOptions("You", "Prowess", "Burn", 0), "Runaway loop: 5000 actions this step"));
-            _phase = 5;
-            return;
-        }
         if (_index >= _scenes.Count)
         {
-            GD.Print("[gallery] done: exit 0");
-            SessionHost.Instance.Quit(0);
-            _phase = 3;
+            if (_ends.Count == 0) BuildEnds();
+            if (_lastView == null && SessionHost.Instance.ViewModel is { } vm) _lastView = vm.View;
+            NextEnd();
             return;
         }
         var (name, state, prompt) = _scenes[_index];
@@ -491,5 +521,86 @@ public static class DemoBoards
 
         // Unanswerable: a prompt kind this client does not know.
         yield return ("60-unknown-prompt", board, P(me, "ChooseSomethingNewCommand") with { Label = "A future engine prompt" });
+
+        foreach (var scene in MockupScenes(me, bot)) yield return scene;
+    }
+
+    /// <summary>The moments of the Nightglass mockups (docs/superpowers/specs/nightglass-mockups),
+    /// for side-by-side fidelity checks: RealCards / board E, Attack, Block, Target, Modal.</summary>
+    private static IEnumerable<(string, GameStateDto, PromptDto)> MockupScenes(Guid me, Guid bot)
+    {
+        var swiftspear = C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2);
+        var soulScar = C("Soul-Scar Mage", "{R}", ["Creature"], 1, 2);
+        var drc = C("Dragon's Rage Channeler", "{R}", ["Creature"], 1, 1);
+        var guide = C("Goblin Guide", "{R}", ["Creature"], 2, 2);
+        var eidolon = C("Eidolon of the Great Revel", "{R}{R}", ["Enchantment", "Creature"], 2, 2);
+        var lavaDart = C("Lava Dart", "{R}", ["Instant"]);
+        var growth = C("Mutagenic Growth", "{G/P}", ["Instant"]);
+        var iteration = C("Expressive Iteration", "{U}{R}", ["Sorcery"]);
+        var myLands = new[] { Land("Steam Vents", "UR"), Land("Fiery Islet", "UR"), Land("Mountain", "R"), Land("Mountain", "R", tapped: true) };
+        var oppLands = new[] { Land("Mountain", "R"), Land("Mountain", "R"), Land("Sacred Foundry", "RW") };
+
+        GameStateDto Board(int turn, string phase, Guid active, int oppLife, int myLife, IEnumerable<CardSnapshotDto> myHand,
+            IEnumerable<CardSnapshotDto> myField, IEnumerable<CardSnapshotDto> oppField, IReadOnlyList<StackObjectDto>? stack = null,
+            int oppHand = 4, int oppLibrary = 48, int myLibrary = 47, int oppGrave = 3, int myGrave = 2, ManaPoolDto? pool = null) =>
+            new(Game, turn, phase, active,
+                [
+                    new PlayerDto(bot, "Bot — Burn", oppLife, false, ManaPoolDto.Empty, Hiddens(oppHand), Z(oppField),
+                        Z(Enumerable.Range(0, oppGrave).Select(_ => C("Lightning Bolt", "{R}", ["Instant"]))), Hiddens(oppLibrary), Z([])),
+                    new PlayerDto(me, "You", myLife, false, pool ?? ManaPoolDto.Empty, Z(myHand), Z(myField),
+                        Z(Enumerable.Range(0, myGrave).Select(_ => C("Consider", "{U}", ["Instant"]))), Hiddens(myLibrary),
+                        Z([C("Lava Dart", "{R}", ["Instant"])])),
+                ],
+                stack ?? [], me, Seq: 200);
+
+        // RealCards / board E: the bot's Lightning Bolt at Swiftspear; you may respond, Lava Dart enlarged.
+        var bolt = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]);
+        var respondHand = new[] { lavaDart, growth, iteration, drc with { InstanceId = Guid.NewGuid() }, Land("Mountain", "R") };
+        var respond = Board(4, "PreCombatMain", me, 17, 20, respondHand, [swiftspear, soulScar, .. myLands], [guide, eidolon, .. oppLands],
+            [bolt], pool: ManaPoolDto.Empty with { Blue = 1, Red = 2 });
+        Hovers["90-mock-respond-to-bolt"] = lavaDart.InstanceId;
+        yield return ("90-mock-respond-to-bolt", respond, P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [lavaDart.InstanceId, growth.InstanceId], []),
+        });
+
+        // Attack: Swiftspear sent in, Soul-Scar Mage can attack, Dragon's Rage Channeler came in this turn.
+        var attack = Board(6, "DeclareAttackers", me, 14, 20, [lavaDart, growth, iteration],
+            [swiftspear with { Power = 2, Toughness = 3 }, soulScar, drc with { SummoningSickness = true }, .. myLands.Take(3)],
+            [guide, eidolon with { Tapped = true }, .. oppLands], oppLibrary: 46, oppGrave: 5, myLibrary: 45, myGrave: 4);
+        yield return ("91-mock-attack", attack, P(me, "DeclareAttackersCommand") with
+        {
+            EligibleAttackerIds = [swiftspear.InstanceId, soulScar.InstanceId],
+        });
+
+        // Block: Goblin Guide and Eidolon attack; Soul-Scar Mage blocks Goblin Guide.
+        var blockers = Board(7, "DeclareBlockers", bot, 14, 20, [lavaDart, growth, iteration],
+            [soulScar, swiftspear, .. myLands.Take(3)], [guide with { Tapped = true }, eidolon with { Tapped = true }, .. oppLands],
+            oppLibrary: 45, oppGrave: 5, myLibrary: 45, myGrave: 4);
+        yield return ("92-mock-block", blockers, P(me, "DeclareBlockersCommand") with
+        {
+            AttackerIds = [guide.InstanceId, eidolon.InstanceId],
+            EligibleBlockerIds = [soulScar.InstanceId, swiftspear.InstanceId],
+        });
+
+        // Target: Lava Dart being cast, Goblin Guide under the pointer.
+        var casting = new StackObjectDto(lavaDart.InstanceId, "Spell", me, "Lava Dart") { Targets = [], IsBeingCast = true, SourceCardId = lavaDart.InstanceId };
+        var target = Board(5, "PreCombatMain", me, 17, 20, [growth, iteration, drc with { InstanceId = Guid.NewGuid() }, Land("Mountain", "R")],
+            [swiftspear, soulScar, .. myLands.Take(2)], [guide, eidolon, .. oppLands], [casting], oppGrave: 4, myGrave: 2) with { PriorityPlayerId = null };
+        yield return ("93-mock-target", target, P(me, "ChooseTargetsCommand") with
+        {
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, soulScar],
+            PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 17), new PlayerCandidateDto(me, "You", 20)],
+        });
+
+        // Modal: the opening hand.
+        var opening = new[]
+        {
+            Land("Mountain", "R"), Land("Steam Vents", "UR"), swiftspear with { InstanceId = Guid.NewGuid() }, soulScar with { InstanceId = Guid.NewGuid() },
+            C("Lightning Bolt", "{R}", ["Instant"]), C("Lava Dart", "{R}", ["Instant"]), C("Expressive Iteration", "{U}{R}", ["Sorcery"]),
+        };
+        var mulligan = Board(1, "Untap", me, 20, 20, opening, [], [], oppHand: 7, oppLibrary: 53, myLibrary: 53, oppGrave: 0, myGrave: 0);
+        yield return ("94-mock-mulligan", mulligan, P(me, "MulliganCommand"));
     }
 }

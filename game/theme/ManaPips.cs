@@ -65,11 +65,13 @@ public partial class ManaPips : Control
             on.DrawColoredPolygon(HalfDisc(c, r, -Mathf.Pi * 0.25f), ColourOf(s.Colours[1]));
         }
         else on.DrawCircle(c, r, s.Colours.Length == 1 ? ColourOf(s.Colours[0]) : Tokens.ManaGeneric, true, -1, true);
-        if (s.Label.Length == 0) return;
-        var fontSize = Mathf.RoundToInt(size * (s.Label.Length > 1 ? 0.62f : 0.78f));
-        var w = font.GetStringSize(s.Label, HorizontalAlignment.Left, -1, fontSize);
+        // A coloured pip carries its letter, as in the mockup (.pip: 10 px bold on a 16 px disc).
+        var label = s.Label.Length > 0 ? s.Label : s.Colours.Length == 1 ? s.Colours[0].ToString() : "";
+        if (label.Length == 0) return;
+        var fontSize = Mathf.RoundToInt(size * (label.Length > 1 ? 0.62f : 0.66f));
+        var w = font.GetStringSize(label, HorizontalAlignment.Left, -1, fontSize);
         var baseline = c.Y + (font.GetAscent(fontSize) - font.GetDescent(fontSize)) / 2;
-        on.DrawString(font, new Vector2(c.X - w.X / 2, baseline), s.Label, HorizontalAlignment.Left, -1, fontSize, Tokens.ManaInk);
+        on.DrawString(font, new Vector2(c.X - w.X / 2, baseline), label, HorizontalAlignment.Left, -1, fontSize, Tokens.ManaInk);
     }
 
     private static Vector2[] HalfDisc(Vector2 c, float r, float from)

@@ -16,6 +16,30 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
 {
     public static readonly CardFace Hidden = new("", "", "", "", null, null, null, true);
 
+    /// <summary>How the frame is painted when there is no image (printed colours; a land by its colour identity).</summary>
+    public FrameTint Tint { get; init; } = new(FrameKind.Colourless, "");
+
+    /// <summary>Printed P/T ("2/2"), for showing current values that differ; null for non-creatures.</summary>
+    public string? PrintedPowerToughness { get; init; }
+
+    /// <summary>Printed starting loyalty, else null.</summary>
+    public int? Loyalty { get; init; }
+
+    /// <summary>The type line names a land (display only).</summary>
+    public bool IsLand => TypeLine.Contains("Land", StringComparison.Ordinal);
+
+    /// <summary>The type line names a creature (display only: the P/T plaque).</summary>
+    public bool IsCreature => TypeLine.Contains("Creature", StringComparison.Ordinal);
+
+    private static FrameTint TintOf(CardInfo? info, string typeLine)
+    {
+        var land = typeLine.Contains("Land", StringComparison.Ordinal);
+        return FrameTint.For(land ? info?.ColorIdentity : info?.Colors, land);
+    }
+
+    private static string? Printed(CardInfo? info) =>
+        info?.Power is { } p && info.Toughness is { } t ? $"{p}/{t}" : null;
+
     /// <summary>A face-down permanent (CR 708.2): drawn as a card back with its P/T and counters.</summary>
     public bool IsFaceDown { get; init; }
 
@@ -43,15 +67,21 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             };
         var info = cards.Get(card.Name);
         var pt = card.Power is int p && card.Toughness is int t ? $"{p}/{t}" : null;
+        var type = info?.TypeLine ?? string.Join(' ', card.Types);
         return new CardFace(
             card.Name,
             info?.ManaCost ?? card.ManaCost,
-            info?.TypeLine ?? string.Join(' ', card.Types),
+            type,
             info?.OracleText ?? "",
             pt,
             CountersText(card.Counters),
             card.Name,
-            false);
+            false)
+        {
+            Tint = TintOf(info, type),
+            PrintedPowerToughness = Printed(info),
+            Loyalty = info?.Loyalty,
+        };
     }
 
     /// <summary>A card known only by name (deck lists, modal pickers from snapshots).</summary>
@@ -60,7 +90,12 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
         var info = cards.Get(name);
         var pt = power is int p && toughness is int t ? $"{p}/{t}"
             : info?.Power is { } ip && info.Toughness is { } it ? $"{ip}/{it}" : null;
-        return new CardFace(name, info?.ManaCost ?? "", info?.TypeLine ?? "", info?.OracleText ?? "", pt, null, name, false);
+        return new CardFace(name, info?.ManaCost ?? "", info?.TypeLine ?? "", info?.OracleText ?? "", pt, null, name, false)
+        {
+            Tint = TintOf(info, info?.TypeLine ?? ""),
+            PrintedPowerToughness = Printed(info),
+            Loyalty = info?.Loyalty,
+        };
     }
 
     /// <summary>A stack object: a spell shows its card; an ability shows its description on a plain frame.</summary>

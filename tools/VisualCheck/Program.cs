@@ -31,6 +31,7 @@ public static class Program
                 "golden" => Golden(a),
                 "package" => Package(a),
                 "scenarios" => Scenarios(a),
+                "fidelity" => Fidelity(a),
                 _ => Usage(),
             };
         }
@@ -45,6 +46,42 @@ public static class Program
     {
         Console.Error.WriteLine("usage: golden --baseline dir --actual dir --out dir [--update] | package --artifacts dir [--changed-only]");
         return 2;
+    }
+
+    // ── Nightglass fidelity: mockup (left) and build (right), one image per screen ──
+    // fidelity --mock dir --build dir --out dir --pairs "Mockup=scene,Other=scene"
+    private static int Fidelity(Args a)
+    {
+        var mock = a.Get("mock") ?? throw new ArgumentException("--mock dir");
+        var build = a.Get("build") ?? throw new ArgumentException("--build dir");
+        var output = a.Get("out") ?? throw new ArgumentException("--out dir");
+        Directory.CreateDirectory(output);
+        var made = 0;
+        foreach (var pair in (a.Get("pairs") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var (left, right) = (pair.Split('=')[0], pair.Split('=')[1]);
+            var lp = Path.Combine(mock, left + ".png");
+            var rp = Path.Combine(build, right + ".png");
+            if (!File.Exists(lp) || !File.Exists(rp))
+            {
+                Console.Error.WriteLine($"fidelity: missing {(File.Exists(lp) ? rp : lp)}");
+                continue;
+            }
+            var l = Png.Load(lp);
+            var r = Png.Load(rp);
+            const int label = 34, gap = 16;
+            var h = Math.Max(l.Height, r.Height);
+            var img = new RgbaImage(l.Width + r.Width + gap, h + label);
+            img.Fill(0, 0, img.Width, img.Height, (16, 18, 24, 255));
+            img.Paste(l, 0, label);
+            img.Paste(r, l.Width + gap, label);
+            TinyFont.Draw(img, $"MOCKUP {left}", 10, 9, (255, 226, 170, 255), 3);
+            TinyFont.Draw(img, $"BUILD {right}", l.Width + gap + 10, 9, (127, 227, 255, 255), 3);
+            Png.Save(img, Path.Combine(output, $"{left}.png"));
+            made++;
+        }
+        Console.WriteLine($"fidelity: {made} side-by-side images in {output}");
+        return made > 0 ? 0 : 1;
     }
 
     // ── Layer 3: golden images ───────────────────────────────────────────

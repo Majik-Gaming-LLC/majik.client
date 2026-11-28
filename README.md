@@ -56,7 +56,7 @@ links an existing Godot 4.7.2 .NET folder; without `-From` it downloads the offi
 
 ```powershell
 tools/run.ps1                       # build, then open the game window
-tools/run.ps1 -NoBuild -- --offline # no network: cards show as text frames
+tools/run.ps1 -NoBuild -- --offline # no network: cards show as painted frames
 ```
 
 Keys: Space = the big button (pass, attack, confirm), Esc = cancel / clear / close, L = hide or
@@ -102,16 +102,15 @@ $g = "tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_
 Images come from [Scryfall](https://scryfall.com) on first sight and are cached forever under
 the Godot user folder (`%APPDATA%/Majik/cache/cards` on Windows). Requests carry only the
 card name, a `MajikClient/0.1` User-Agent and an Accept header, at most 10 a second. With no
-network every card shows as a text frame.
+network every card shows as a painted Nightglass frame (colour-identity gradient, name bar
+with pips, art window, P/T plaque).
 
 ### Fonts
 
-The theme uses Inter for UI text and Marcellus / Marcellus SC for titles and life totals when
-they are present, and Godot's default font otherwise. Nothing is downloaded. To use them, put
-these files (SIL Open Font License) in `game/assets/fonts/`:
-
-- `Inter-Regular.ttf`, `Inter-SemiBold.ttf`
-- `Marcellus-Regular.ttf`, `MarcellusSC-Regular.ttf`
+The theme uses Inter for body text and Marcellus / Marcellus SC for names, numbers, life
+totals, headlines and labels. They ship in `game/assets/fonts/` under the SIL Open Font
+License 1.1 (licence texts beside them: `OFL-Inter.txt`, `OFL-Marcellus.txt`,
+`OFL-MarcellusSC.txt`) and are exported with the game.
 
 ### Export
 
@@ -158,7 +157,7 @@ What each layer catches, and what it does not:
    gallery and the scenario tests cover those).
 3. **Golden images** (`--gallery --golden`, `tools/VisualCheck`): every gallery scene at both
    sizes against `tests/golden/<size>/`; a pixel counts as changed when a channel differs by
-   more than 24/255, and a scene fails above 0.1% changed. Golden mode is deterministic (text
+   more than 24/255, and a scene fails above 0.1% changed. Golden mode is deterministic (painted
    frames, no motion, cues frozen, real mouse ignored, a fixed clock, 1440x900 default) and
    refuses `--online`. It catches any visual change, wanted or not; it says nothing about
    whether the new look is right. If the project fonts are absent the default font is used in

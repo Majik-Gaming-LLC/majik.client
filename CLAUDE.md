@@ -74,7 +74,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   mana ability / attack / activation and targets folded into the cast line become minor;
   consecutive mana abilities of one payment are one line ("You tap Steam Vents and Mountain
   for {U}{R}"); the payment right before a cast goes on the cast line ("Bot casts Goblin Guide
-  ({R})"); a permanent spell's resolve and enter are one line; a counter names its source or
+  for {R}"); a permanent spell's resolve and enter are one line; a counter names its source or
   says the targets are gone; masked or unknown names read "a card" / "a permanent", never an
   id. "Enters the battlefield tapped" comes from `CardMoved.tapped`; damage names its source
   (`sourceName`); a creature going battlefield → graveyard "dies"; a cancelled cast (hand →
@@ -110,7 +110,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Match, GameOver.
 - Theme: every colour and size is in `theme/Tokens.cs`; `theme/NightglassTheme.cs` builds the
   one `Theme` (type variations in `NightglassTheme.V`). No per-node colour overrides outside
-  the card scene, plates and arrows. Fonts load from `game/assets/fonts/` when present.
+  the card scene, plates and arrows. Fonts (Inter, Marcellus, Marcellus SC; OFL 1.1) are bundled in `game/assets/fonts/`.
+  Painted surfaces (card frames, art windows, card backs, the primary button, the life sphere,
+  glows) come from `theme/Paints.cs`, rasterised by `Ui/Paint/Painter` (CSS-style gradients,
+  inset rings, Gaussian shadows) and cached; 9-slice textures are painted at 1x.
 - Colour meaning is fixed: gold = playable (including a creature that can attack or block),
   cyan = selectable / target, ember = declared attacker or on the stack, green = assigned
   blocker, dimmed = not actionable (`Ui.Board.CombatGlow` pins the combat cases).
@@ -137,9 +140,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   are gone shows "Fizzled" over the stack column. A card leaving the stack flies to the zone its
   `CardMoved` names (exile for flashback).
 - The opponent's hand is a row of card backs over the top edge (`HiddenHandLayout`, at most
-  seven; land-card size, 42% showing, the count beside them), drawn under the board. The log
+  seven; land-card size, 58 px showing, the count beside them), drawn under the board. The log
   panel is oldest-first and follows new lines unless scrolled up ("New entries" jumps back).
-  A tapped text frame draws its name upright. The log column widens to 252 px at 1440 wide and
+  A tapped painted frame draws its name upright on a pill. With no image a card is the
+  painted frame of `Board/FrameTint` (colours from the engine's printed Colors / ColorIdentity). The log column widens to 252 px at 1440 wide and
   up (stack column 176); below that it stays 188 (stack 214). L hides or shows the log. `HandFanLayout.MinRestVisible`: every hand card
   at rest keeps its top 62% above the window edge. Mana costs are pips from `Tokens.Mana*`
   (`theme/ManaPips`; chips in the log). A covered hand card shows a cost chip, and its name

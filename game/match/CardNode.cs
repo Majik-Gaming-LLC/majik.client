@@ -50,10 +50,17 @@ public partial class CardNode : Control
         StretchMode = TextureRect.StretchModeEnum.Scale,
     };
     private readonly ShaderMaterial _material = new() { Shader = FaceShader };
-    private readonly PanelContainer _frame;
+    // The painted frame of a card without an image (Nightglass board E): body, name bar, art
+    // window, type bar, text box. A hidden card draws its back (_compact) instead.
+    private readonly Control _frame;
+    private readonly TextureRect _body = new() { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
+    private readonly TextureRect _artWin = new() { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
+    private readonly PanelContainer _nameBar, _typeBar, _textBox;
+    private readonly Panel _shadow = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Panel _artRing = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private readonly VBoxContainer _full;
     private readonly CenterContainer _compact;
-    private readonly Label _name, _cost, _type, _text, _framePt, _bigName;
+    private readonly Label _name, _cost, _type, _typePt, _text, _bigName;
     private readonly PanelContainer _ptBadge, _counterBadge, _tagPill, _countPill;
     private readonly Label _pt, _counters, _tag, _count;
     private Tween? _move;
@@ -78,6 +85,9 @@ public partial class CardNode : Control
         MouseFilter = MouseFilterEnum.Stop;
         MouseDefaultCursorShape = CursorShape.PointingHand;
 
+        // Every card sits on a deep soft shadow (mockup: 0 12px 26px, 55-60% black).
+        _shadow.Size = Canonical;
+        AddChild(_shadow);
         AddChild(_glow);
         _glow.Size = Canonical;
 
@@ -85,41 +95,60 @@ public partial class CardNode : Control
         _art.Material = _material;
         _art.Visible = false;
         AddChild(_art);
+        // A brass inner hairline over the image.
+        var hairline = NightglassTheme.Box(new Color(0, 0, 0, 0), Tokens.FrameHairline, 1, Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction));
+        hairline.DrawCenter = false;
+        _artRing.AddThemeStyleboxOverride("panel", hairline);
+        _artRing.Size = Canonical;
 
-        // Name and type wrap at word boundaries only (never mid-word); rules text is cut at
-        // the last whole line that fits, with an ellipsis (the enlarged preview shows it all).
+        // Name bar: the name in Marcellus (up to two lines, cut between words) and the cost pips.
         _name = Label("", V.CardName, wrap: true);
         _name.AutowrapMode = TextServer.AutowrapMode.Word;
         _name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _name.MaxLinesVisible = 2;
+        _name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _cost = Label("", V.CardCost);
-        _type = Label("", V.CardType, wrap: true);
-        _type.AutowrapMode = TextServer.AutowrapMode.Word;
+        _cost.Visible = false; // keeps the text for the font-scale pass; the pips show it
+        _costPips.PipSize = 15;
+        _costPips.SizeFlagsVertical = SizeFlags.ShrinkBegin;
+        _nameBar = Panel(V.FrameBar, HBox(4, _name, _cost, _costPips));
+        _nameBar.MouseFilter = MouseFilterEnum.Ignore;
+        // Type bar: the type line, and on a hand card its P/T (the plaque is below the window edge).
+        _type = Label("", V.CardType);
+        _type.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _type.ClipText = true;
+        _type.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _typePt = Label("", V.CardType, HorizontalAlignment.Right);
+        _typePt.AddThemeColorOverride("font_color", Tokens.FrameInk);
+        _typeBar = Panel(V.FrameBar, HBox(4, _type, _typePt));
+        _typeBar.MouseFilter = MouseFilterEnum.Ignore;
+        // Text box: rules text, cut at the last whole line (the preview shows all of it).
         _text = Label("", V.CardText, wrap: true);
         _text.AutowrapMode = TextServer.AutowrapMode.Word;
         _text.SizeFlagsVertical = SizeFlags.ExpandFill;
         _text.ClipText = true;
         _text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _text.Resized += FitRulesText;
-        _framePt = Label("", V.CardName, HorizontalAlignment.Right);
-        var rule = new ColorRect { Color = Tokens.BrassLine, CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
-        // The cost as pips; the label keeps the text for the font-scale pass and stays hidden.
-        _cost.Visible = false;
-        _costPips.PipSize = 13;
-        _costPips.SizeFlagsVertical = SizeFlags.ShrinkBegin;
-        _full = VBox(4, HBox(4, _name, _cost, _costPips), _type, rule, _text, _framePt);
+        _textBox = Panel(V.FrameText, _text);
+        _textBox.MouseFilter = MouseFilterEnum.Ignore;
+        _artWin.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _artWin.Resized += UpdateArtWindow;
+        _full = VBox(5, _nameBar, _artWin, _typeBar, _textBox);
         _full.MouseFilter = MouseFilterEnum.Ignore;
+        _full.Position = new Vector2(Tokens.FramePad, Tokens.FramePad);
+        _full.Size = Canonical - new Vector2(Tokens.FramePad * 2, Tokens.FramePad * 2);
         _bigName = Label("", V.CardBig, HorizontalAlignment.Center, wrap: true);
         _bigName.CustomMinimumSize = new Vector2(Canonical.X - 20, 0);
         _bigName.AutowrapMode = TextServer.AutowrapMode.Word;
         _compact = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
         _compact.AddChild(_bigName);
-        var stack = new Control { MouseFilter = MouseFilterEnum.Ignore };
-        stack.AddChild(_full.Full());
-        stack.AddChild(_compact.Full());
-        _frame = Panel(V.TextFrame, stack);
-        _frame.MouseFilter = MouseFilterEnum.Ignore;
-        _frame.Size = Canonical;
+        _frame = new Control { MouseFilter = MouseFilterEnum.Ignore, Size = Canonical };
+        _body.Size = Canonical;
+        _frame.AddChild(_body);
+        _frame.AddChild(_full);
+        _frame.AddChild(_compact.Full());
         AddChild(_frame);
+        AddChild(_artRing);
 
         _focusRing.Size = Canonical;
         AddChild(_focusRing);
@@ -158,6 +187,7 @@ public partial class CardNode : Control
         _uprightName.MaxLinesVisible = 2;
         _uprightName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _uprightName.MouseFilter = MouseFilterEnum.Ignore;
+        _uprightName.AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.FrameBar with { A = 0.78f }, Tokens.FrameHairline, 1, 7));
         _uprightName.Visible = false;
         AddChild(_uprightName);
 
@@ -198,10 +228,25 @@ public partial class CardNode : Control
     public BoardZone Zone
     {
         get => _zone;
-        set { _zone = value; UpdateFocusable(); }
+        set
+        {
+            var changed = _zone != value;
+            _zone = value;
+            UpdateFocusable();
+            if (changed) UpdateFrameParts();
+        }
     }
 
     private BoardZone _zone;
+
+    /// <summary>The enlarged preview: the whole rules text, shrunk to fit.</summary>
+    public bool Preview
+    {
+        get => _preview;
+        set { _preview = value; UpdateFrameParts(); }
+    }
+
+    private bool _preview;
 
     /// <summary>Whether Tab / arrow keys may land here; null = automatic (a card in hand, or
     /// any card glowing as actionable). Modal tiles set it from whether they can be clicked.</summary>
@@ -290,7 +335,8 @@ public partial class CardNode : Control
     public void SetStrip(float? visibleWidth)
     {
         _handStrip = visibleWidth;
-        var tab = HandTab.For(visibleWidth, Canonical.X, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden);
+        var tab = HandTab.For(visibleWidth, Canonical.X, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden,
+            _art.Visible ? null : PaintedNameEnd());
         _stripTab.Visible = tab.Any;
         if (!tab.Any) return;
         _stripPips.SetCost(tab.Cost ? Face.ManaCost : null);
@@ -319,6 +365,16 @@ public partial class CardNode : Control
             _stripText.Visible ? room : 0);
         // It hangs over the card's top edge, so the printed name under it stays readable.
         _stripTab.Position = new Vector2(3, -_stripTab.Size.Y + 6);
+    }
+
+    // Where the painted frame's name ends (canonical pixels): its first line, as drawn.
+    private float PaintedNameEnd()
+    {
+        var font = _name.GetThemeFont("font");
+        var size = _name.GetThemeFontSize("font_size");
+        var width = font.GetStringSize(Face.Name, HorizontalAlignment.Left, -1, size).X;
+        var room = Mathf.Max(1, _name.Size.X);
+        return Tokens.FramePad + _nameBar.Position.X + _name.Position.X + 8 + Mathf.Min(width, room) + 4;
     }
 
     /// <summary>Smallest size a strip name shrinks to before it is cut.</summary>
@@ -365,6 +421,7 @@ public partial class CardNode : Control
         _castPulse?.Kill();
         _castPulse = null;
         _art.SelfModulate = casting ? new Color(1, 1, 1, 0.82f) : Colors.White;
+        _artRing.SelfModulate = _art.SelfModulate;
         _frame.SelfModulate = _art.SelfModulate;
         if (casting && !ReduceMotion)
         {
@@ -437,20 +494,102 @@ public partial class CardNode : Control
     private void ApplyTextScale()
     {
         var k = Mathf.Clamp(1f / _scale, 1f, 1.45f);
-        _text.Visible = _scale >= 0.95f;
-        _costPips.PipSize = Mathf.Round(13 * k);
-        foreach (var (label, size) in new[] { (_name, 13), (_cost, 12), (_type, 11), (_framePt, 13) })
+        // The name keeps a readable size even on a land (mockup: 12.5 px on a 72 px card).
+        var kName = Mathf.Clamp(1f / _scale, 1f, 1.9f);
+        _costPips.PipSize = Mathf.Round(15 * k);
+        foreach (var (label, size) in new[] { (_name, 13), (_cost, 12), (_type, 12), (_typePt, 12) })
         {
-            var want = Mathf.RoundToInt(size * k);
+            var want = Mathf.RoundToInt(size * (label == _name ? kName : k));
             if (want == size) label.RemoveThemeFontSizeOverride("font_size");
             else label.AddThemeFontSizeOverride("font_size", want);
+        }
+        UpdateFrameParts();
+    }
+
+    // Which parts of the painted frame show: the name bar and art always; the type bar on a hand
+    // card, a modal tile and the preview; the text box there and on the stack. A battlefield card
+    // is name and art, as in the mockup (its P/T is the plaque).
+    private void UpdateFrameParts()
+    {
+        if (_typeBar == null) return;
+        var printed = Face.Source ?? Face;
+        var roomy = _zone is BoardZone.Hand or BoardZone.Modal || _preview;
+        _typeBar.Visible = roomy && printed.TypeLine.Length > 0;
+        _typePt.Text = _zone == BoardZone.Hand && !_preview ? Face.PowerToughness ?? "" : "";
+        _typePt.Visible = _typePt.Text.Length > 0;
+        _textBox.Visible = (roomy || _zone == BoardZone.Stack) && printed.RulesText.Length > 0;
+        // Art and text share the space; in the hand the type bar stays above the window edge.
+        _artWin.SizeFlagsStretchRatio = _zone == BoardZone.Hand && !_preview ? 0.8f : 1f;
+        _textBox.SizeFlagsVertical = _preview ? SizeFlags.ShrinkEnd : SizeFlags.ExpandFill;
+        _textBox.SizeFlagsStretchRatio = 1.2f;
+        _artWin.CustomMinimumSize = new Vector2(0, _preview ? 40 : 0);
+        _text.ClipText = !_preview;
+        if (_preview) FitPreviewText();
+        else
+        {
+            _text.RemoveThemeFontSizeOverride("font_size");
+            _text.CustomMinimumSize = Vector2.Zero;
+            _text.MaxLinesVisible = -1;
+            FitRulesText();
+        }
+    }
+
+    // The preview shows the whole rules text: the font shrinks until the frame holds it all.
+    private void FitPreviewText()
+    {
+        var text = (Face.Source ?? Face).RulesText;
+        _text.MaxLinesVisible = -1;
+        _text.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
+        var font = _text.GetThemeFont("font");
+        var width = Canonical.X - Tokens.FramePad * 2 - 14;
+        var fixedHeight = Tokens.FramePad * 2 + 5 * 3 + 40 + 12
+            + _nameBar.GetCombinedMinimumSize().Y + (_typeBar.Visible ? _typeBar.GetCombinedMinimumSize().Y : 0);
+        var size = 11;
+        var h = 0f;
+        for (; size > 7; size--)
+        {
+            h = font.GetMultilineStringSize(text, HorizontalAlignment.Left, width, size).Y;
+            if (fixedHeight + h <= Canonical.Y) break;
+        }
+        _text.AddThemeFontSizeOverride("font_size", size);
+        // An autowrapped label reports no height of its own inside a shrinking box: give it the text's.
+        _text.CustomMinimumSize = new Vector2(0, Mathf.Min(h + 2, Canonical.Y - fixedHeight));
+        if (size == 7)
+        {
+            // Last resort: cut with an ellipsis (the text is longer than any card can hold).
+            _text.ClipText = true;
+            _text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         }
     }
 
     private void FitRulesText()
     {
+        if (_preview) return;
+        _text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var line = _text.GetLineHeight() + _text.GetThemeConstant("line_spacing");
         _text.MaxLinesVisible = line <= 0 ? -1 : Math.Max(1, (int)(_text.Size.Y / line));
+    }
+
+    // The art window's painted gradient, at its laid-out size (bucketed so few textures exist).
+    private void UpdateArtWindow()
+    {
+        var size = _artWin.Size;
+        if (size.X < 4 || size.Y < 4 || Face.IsHidden)
+        {
+            _artWin.Texture = null;
+            return;
+        }
+        var bucket = new Vector2(Mathf.Ceil(size.X / 4) * 4, Mathf.Ceil(size.Y / 4) * 4);
+        _artWin.Texture = Paints.Art((Face.Source ?? Face).Tint, bucket);
+    }
+
+    // The drop shadow follows the shape shown (image corners or the painted frame's).
+    private void UpdateShadow()
+    {
+        var radius = _art.Visible ? Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction) : Tokens.FrameRadius;
+        var box = NightglassTheme.Box(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, radius, Tokens.CardShadow, Tokens.CardShadowBlur / 2);
+        box.ShadowOffset = new Vector2(0, Tokens.CardShadowOffset);
+        _shadow.AddThemeStyleboxOverride("panel", box);
     }
 
     private float _badgeRotation = float.NaN;
@@ -494,7 +633,8 @@ public partial class CardNode : Control
         var turned = Mathf.Abs(Mathf.Sin(Rotation)) > 0.7f;
         var show = turned && _frame.Visible && !Face.IsHidden && Face.Name.Length > 0;
         _uprightName.Visible = show;
-        _full.Modulate = _compact.Modulate = show ? Colors.Transparent : Colors.White;
+        // The turned frame keeps its body and art; its sideways name gives way to an upright one.
+        _nameBar.Modulate = _typeBar.Modulate = _textBox.Modulate = show ? Colors.Transparent : Colors.White;
         if (!show) return;
         _uprightName.Text = Face.Name;
         // Lay it out in screen space: the turned card's on-screen width, less a margin.
@@ -550,17 +690,21 @@ public partial class CardNode : Control
         _costPips.SetCost(printed.ManaCost);
         _type.Text = printed.TypeLine;
         _text.Text = printed.RulesText;
-        _framePt.Text = printed.PowerToughness ?? "";
-        _bigName.Text = face.IsHidden ? "Majik" : printed.Name;
+        _bigName.Text = "Majik";
         FitBigName();
-        _full.Visible = !face.IsHidden && _scale * Canonical.X >= 95;
-        _compact.Visible = !_full.Visible;
+        _full.Visible = !face.IsHidden;
+        _compact.Visible = face.IsHidden;
+        _body.Texture = face.IsHidden ? Paints.CardBack(Canonical, Tokens.FrameRadius / Canonical.X) : Paints.FrameBody(printed.Tint, Canonical);
+        UpdateFrameParts();
+        UpdateArtWindow();
         if (_imageName != printed.ImageName)
         {
             _imageName = printed.ImageName;
             _art.Texture = null;
             _art.Visible = false;
+            _artRing.Visible = false;
             _frame.Visible = true;
+            UpdateShadow();
             if (printed.ImageName is { } name && CardImages.Instance?.Get(name, OnImage) is { } tex) ShowArt(tex);
         }
         UpdateBadges();
@@ -575,8 +719,13 @@ public partial class CardNode : Control
     {
         _art.Texture = texture;
         _art.Visible = true;
+        _artRing.Visible = true;
         _frame.Visible = false;
-        UpdateBadges(); // the P/T badge shows over art only
+        UpdateShadow();
+        var glow = GlowKind;
+        _glowKind = (CardGlow)(-2); // redo the glow for the image's corners
+        SetLook(glow, _dim);
+        UpdateBadges();
         if (_handStrip != null) SetStrip(_handStrip);
     }
 
@@ -601,9 +750,11 @@ public partial class CardNode : Control
 
     private void UpdateBadges()
     {
-        var showPt = Face.PowerToughness != null && _art.Visible;
-        _pt.Text = Face.PowerToughness ?? "";
-        _ptBadge.Visible = showPt || (Face.PowerToughness != null && !_full.Visible);
+        // The P/T plaque is always on a creature (image or painted frame, tapped or not); a
+        // planeswalker shows its printed loyalty there (current loyalty is in the counters).
+        var plaque = Face.PowerToughness ?? (Face.Loyalty is int l && Face.Counters == null ? l.ToString() : null);
+        _pt.Text = plaque ?? "";
+        _ptBadge.Visible = plaque != null;
         _counters.Text = Face.Counters ?? "";
         _counterBadge.Visible = Face.Counters != null;
         // Badges keep a readable size when the card is scaled down, and stay upright: each is
@@ -643,6 +794,7 @@ public partial class CardNode : Control
         _material.SetShaderParameter("brightness", dim ? Tokens.DimBrightness : 1f);
         _material.SetShaderParameter("saturation", dim ? Tokens.DimSaturation : 1f);
         _frame.Modulate = dim ? new Color(0.62f, 0.62f, 0.66f) : Colors.White;
+        _artRing.Modulate = _frame.Modulate;
         if (glow == _glowKind) { UpdateFocusable(); return; }
         _glowKind = glow;
         UpdateFocusable();
@@ -664,8 +816,10 @@ public partial class CardNode : Control
         };
         _glowRing = ring;
         var ringWidth = Mathf.Clamp(Mathf.RoundToInt(Tokens.RingWidth / _scale), 3, 6);
-        _glow.AddThemeStyleboxOverride("panel", NightglassTheme.Glow(ring, halo, Canonical.X, ringWidth,
-            glow == CardGlow.Chosen ? Tokens.GlowSize + 10 : Tokens.GlowSize));
+        var radius = _art.Visible ? Canonical.X * Tokens.CardCornerFraction : Tokens.FrameRadius;
+        // A crisp ring and a wide halo (mockup: 0 0 0 3px ring, 0 0 34px 8px halo).
+        _glow.AddThemeStyleboxOverride("panel", Paints.Glow(ring, halo, radius, ringWidth,
+            glow == CardGlow.Chosen ? Tokens.GlowSize + 10 : Tokens.GlowSize, Tokens.GlowSpread));
         _glow.Visible = true;
         if (!ReduceMotion && glow is CardGlow.Playable or CardGlow.Selectable)
         {
@@ -707,8 +861,6 @@ public partial class CardNode : Control
         if (Mathf.IsEqualApprox(s, _scale)) return;
         _scale = s;
         ApplyTextScale();
-        _full.Visible = !Face.IsHidden && s * Canonical.X >= 95;
-        _compact.Visible = !_full.Visible;
         var glow = _glowKind;
         _glowKind = (CardGlow)(-1);
         SetLook(glow == (CardGlow)(-1) ? CardGlow.None : glow, _dim);

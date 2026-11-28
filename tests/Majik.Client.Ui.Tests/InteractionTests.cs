@@ -255,6 +255,33 @@ public class InteractionTests
     }
 
     [Fact]
+    public void PriorityHint_NothingInHandToPlay_NamesTheAbilityInstead()
+    {
+        // Nothing glows in hand: the hint never says "click a glowing card"; it names what can be used.
+        var mire = Make.Card("Bloodstained Mire");
+        var view = Make.View() is var v ? v with { You = v.You with { Lands = [mire] } } : null!;
+        var prompt = Make.Priority(abilities: [new AbilityRefDto(mire.InstanceId, Guid.NewGuid(), "Activated")]);
+        PriorityCopy.Hint(prompt, view).Should().Be("Nothing to play: pass, or use Bloodstained Mire.");
+    }
+
+    [Fact]
+    public void PriorityHint_WithSomethingToPlay_SaysClickAGlowingCard()
+    {
+        PriorityCopy.Hint(Make.Priority(casts: [Guid.NewGuid()]), Make.View()).Should().Be("Click a glowing card to play it, or pass.");
+        PriorityCopy.Hint(Make.Priority(), Make.View()).Should().Be("Pass to move on.");
+    }
+
+    [Fact]
+    public void PriorityHint_OnlyAnAbility_WhileTheirSpellIsOnTheStack()
+    {
+        var mire = Make.Card("Bloodstained Mire");
+        var bolt = new StackItemView(Guid.NewGuid(), "Spell", Make.Bot, "Lightning Bolt", false);
+        var view = Make.View(stack: [bolt]) is var v ? v with { You = v.You with { Lands = [mire] } } : null!;
+        var prompt = Make.Priority(abilities: [new AbilityRefDto(mire.InstanceId, Guid.NewGuid(), "Activated")]);
+        PriorityCopy.Hint(prompt, view).Should().Be("Use Bloodstained Mire to respond, or pass to let it resolve.");
+    }
+
+    [Fact]
     public void PriorityCopy_TheirSpellOnTop_SaysItResolvesIfYouPass_AndTheButtonPasses()
     {
         var bolt = new StackItemView(Guid.NewGuid(), "Spell", Make.Bot, "Lightning Bolt", false);

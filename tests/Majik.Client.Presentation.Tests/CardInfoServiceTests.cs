@@ -29,6 +29,23 @@ public class CardInfoServiceTests
     }
 
     [Fact]
+    public void PrintedColours_AndColourIdentity_AsLetters()
+    {
+        _cards.Get("Lightning Bolt")!.Colors.Should().Be("R");
+        _cards.Get("Expressive Iteration")!.Colors.Should().Be("UR");
+        _cards.Get("Steam Vents")!.Colors.Should().BeEmpty();
+        _cards.Get("Steam Vents")!.ColorIdentity.Should().Be("UR");
+        _cards.Get("Mishra's Bauble")!.Colors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Planeswalker_HasPrintedLoyalty()
+    {
+        _cards.Get("Karn, the Great Creator")!.Loyalty.Should().Be(5);
+        _cards.Get("Lightning Bolt")!.Loyalty.Should().BeNull();
+    }
+
+    [Fact]
     public void UnknownName_IsNull()
     {
         _cards.Get("Definitely Not A Magic Card").Should().BeNull();

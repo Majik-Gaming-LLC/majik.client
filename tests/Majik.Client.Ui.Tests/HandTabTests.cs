@@ -66,4 +66,14 @@ public sealed class HandTabTests
     [Fact]
     public void ManaSymbols_SegmentsKeepTheTextAround() =>
         ManaSymbols.Segments("Add {R}.").Select(s => s.Text ?? $"[{s.Symbol!.Text}]").Should().Equal("Add ", "[R]", ".");
+
+    [Fact]
+    public void PaintedFrame_WithAMeasuredNameEnd_ShowsTheNameOnlyWhenItIsCut()
+    {
+        // The painted frame prints its name on one line from the top left, like a real card.
+        HandTab.For(60, 140, "Lava Dart", "{R}", showsImage: false, hidden: false, printedNameEnd: 58)
+            .Should().Be(new HandTab.Tab(Cost: true, Name: false));
+        HandTab.For(40, 140, "Lava Dart", "{R}", showsImage: false, hidden: false, printedNameEnd: 58)
+            .Should().Be(new HandTab.Tab(Cost: true, Name: true));
+    }
 }

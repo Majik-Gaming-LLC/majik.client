@@ -32,6 +32,7 @@ public partial class PlayerPlate : VBoxContainer
         _life.Pressed += () => { if (_player != null) LifeClicked?.Invoke(_player.Id); };
         _name = Label("", V.Eyebrow);
         _name.AddThemeColorOverride("font_color", Tokens.Text);
+        _name.AddThemeFontSizeOverride("font_size", 15);
         _status = Label("", V.Muted, wrap: true);
         _pips = HBox(3);
         _priority = Label("Has priority", V.Small);
@@ -83,7 +84,8 @@ public partial class PlayerPlate : VBoxContainer
         IsSelectable = selectable;
         _life.Text = player.Life.ToString();
         _life.TooltipText = $"{player.Name}: {player.Life} life";
-        _name.Text = _isYou ? "You" : player.Name;
+        // "Bot · Burn", as the mockup writes it.
+        _name.Text = _isYou ? "You" : player.Name.Replace(" — ", " · ");
         _libraryCount.Text = player.LibraryCount.ToString();
         _grave.Text = $"Grave\n{player.GraveyardCount}";
         _exile.Text = $"Exile\n{player.ExileCount}";
@@ -91,6 +93,9 @@ public partial class PlayerPlate : VBoxContainer
         _exile.Disabled = player.ExileCount == 0;
         _status.Text = statusOverride ?? (_isYou ? "" : $"{player.HandCount} card{(player.HandCount == 1 ? "" : "s")} in hand");
         _status.ThemeTypeVariation = statusOverride != null ? V.Warning : V.Muted;
+        // A selectable player's caption ("Legal target") is cyan, the colour of what can be picked.
+        if (statusOverride != null && selectable) _status.AddThemeColorOverride("font_color", Tokens.TargetCaption);
+        else _status.RemoveThemeColorOverride("font_color");
         _status.Visible = _status.Text.Length > 0;
         RenderPips(player.Mana);
         _life.Disabled = false;
@@ -128,19 +133,17 @@ public partial class PlayerPlate : VBoxContainer
     {
         if (state == _ringState && _life.HasThemeStyleboxOverride("normal")) return;
         _ringState = state;
-        var fill = _isYou ? Tokens.Rgb(0x2b5f73) : Tokens.Rgb(0x5a2a22);
+        // A lit sphere (radial highlight) in a brass ring with a soft outer ring (mockup);
+        // a prompt's colour replaces the ring and adds its glow.
         var (ring, glow, width) = state switch
         {
-            "chosen" => (Tokens.CyanBright, Tokens.CyanGlow with { A = 0.85f }, 4),
+            "chosen" => (Tokens.CyanBright, (Color?)(Tokens.CyanGlow with { A = 0.85f }), 4),
             "target" => (Tokens.Cyan, Tokens.CyanGlow, 3),
             "active" => (Tokens.Gold, Tokens.GoldGlow with { A = 0.5f }, 2),
-            _ => (Tokens.Rgb(0xb8894a), new Color(0.72f, 0.54f, 0.29f, 0.25f), 2),
+            _ => (Tokens.Rgb(0xb8894a), (Color?)null, 2),
         };
         foreach (var s in new[] { "normal", "hover", "pressed", "disabled", "hover_pressed" })
-        {
-            var box = NightglassTheme.Box(s == "hover" ? fill.Lightened(0.1f) : fill, ring, width, 32, glow, s == "hover" ? 26 : 20);
-            _life.AddThemeStyleboxOverride(s, box);
-        }
+            _life.AddThemeStyleboxOverride(s, Paints.Sphere(_isYou, ring, width, glow, hover: s == "hover"));
         _life.AddThemeStyleboxOverride("focus", NightglassTheme.Box(new Color(0, 0, 0, 0), Tokens.Focus, 2, 36));
         _life.MouseDefaultCursorShape = state is "target" or "chosen" ? CursorShape.PointingHand : CursorShape.Arrow;
     }

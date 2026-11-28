@@ -47,13 +47,32 @@ public static class PriorityCopy
         return view.IsYourTurn ? $"Your turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}" : "Your move";
     }
 
-    public static string Hint(PriorityPrompt prompt, MatchView view) =>
-        view.Stack.Count > 0
-            ? HasActions(prompt) ? "Click a glowing card to respond first, or pass." : "Pass to let it resolve."
+    /// <summary>The line under the heading. Built only from the prompt's legal actions: it says
+    /// "click a glowing card" only when a card in hand can be played; when only a permanent's
+    /// ability can be used, it names that permanent.</summary>
+    public static string Hint(PriorityPrompt prompt, MatchView view)
+    {
+        var fromHand = prompt.PlayableLandIds.Count + prompt.CastableCardIds.Count > 0;
+        var sources = AbilitySources(prompt, view);
+        if (view.Stack.Count > 0)
+            return fromHand ? "Click a glowing card to respond first, or pass."
+                : sources.Length > 0 ? $"Use {sources} to respond, or pass to let it resolve."
+                : prompt.Abilities.Any(a => a.Kind != "Mana") ? "Click a glowing card to respond first, or pass."
+                : "Pass to let it resolve.";
+        return fromHand ? "Click a glowing card to play it, or pass."
+            : sources.Length > 0 ? $"Nothing to play: pass, or use {sources}."
             : Hint(prompt);
+    }
 
-    private static bool HasActions(PriorityPrompt prompt) =>
-        prompt.PlayableLandIds.Count + prompt.CastableCardIds.Count + prompt.Abilities.Count(a => a.Kind != "Mana") > 0;
+    // "Bloodstained Mire" or "Bloodstained Mire or Wooded Foothills": the permanents whose
+    // non-mana abilities the prompt offers.
+    private static string AbilitySources(PriorityPrompt prompt, MatchView view)
+    {
+        var names = prompt.Abilities.Where(a => a.Kind != "Mana")
+            .Select(a => view.FindCard(a.PermanentInstanceId)?.Name)
+            .Where(n => !string.IsNullOrEmpty(n)).Distinct().Take(3).ToList();
+        return string.Join(" or ", names);
+    }
 
     public static string Hint(PriorityPrompt prompt) =>
         prompt.PlayableLandIds.Count + prompt.CastableCardIds.Count + prompt.Abilities.Count(a => a.Kind != "Mana") > 0

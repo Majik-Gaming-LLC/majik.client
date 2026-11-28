@@ -54,6 +54,24 @@ public class BoardTests
     }
 
     [Fact]
+    public void CardFace_CarriesItsPaintedFrameTint_AndPrintedStats()
+    {
+        var cards = new Make.Cards(
+            new CardInfo("Goblin Guide", "{R}", "Creature — Goblin Scout", "Haste", "2", "2") { Colors = "R", ColorIdentity = "R" },
+            new CardInfo("Steam Vents", "", "Land — Island Mountain", "", null, null) { ColorIdentity = "UR" },
+            new CardInfo("Karn, the Great Creator", "{4}", "Legendary Planeswalker — Karn", "", null, null) { Loyalty = 5 });
+
+        var guide = CardFace.From(Make.Card("Goblin Guide", land: false, power: 3, toughness: 2), cards);
+        guide.Tint.Should().Be(new FrameTint(FrameKind.Mono, "R"));
+        guide.PrintedPowerToughness.Should().Be("2/2");
+        guide.PowerToughness.Should().Be("3/2");
+
+        CardFace.FromName("Steam Vents", cards).Tint.Should().Be(new FrameTint(FrameKind.Land, "UR"));
+        CardFace.FromName("Karn, the Great Creator", cards).Loyalty.Should().Be(5);
+        CardFace.FromName("Karn, the Great Creator", cards).Tint.Kind.Should().Be(FrameKind.Colourless);
+    }
+
+    [Fact]
     public void CardFace_FaceDown_IsABackWithItsStats_AndNoName()
     {
         // The opponent's DTO: only what CR 708.2 allows. The pool has a card named nothing like it.

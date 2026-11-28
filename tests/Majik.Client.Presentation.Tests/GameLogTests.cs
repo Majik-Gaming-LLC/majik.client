@@ -64,7 +64,7 @@ public class GameLogTests
             ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = Guid.NewGuid(), sourceName = "Mountain", mana = "{R}" }),
             ("SpellCastEvent", new { stackId = stack, controllerId = Me, kind = "Spell", description = "Lava Dart", cardId = Guid.NewGuid(), cardName = "Lava Dart" }),
             ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = Guid.NewGuid(), sourceName = "Steam Vents", mana = "{U}" }))
-            .Should().Equal("You cast Lava Dart ({R})", "You activate Steam Vents for {U}");
+            .Should().Equal("You cast Lava Dart for {R}", "You activate Steam Vents for {U}");
     }
 
     [Fact]
@@ -76,7 +76,7 @@ public class GameLogTests
             ("ManaAbilityActivatedEvent", new { playerId = Bot, sourceId = mountain, sourceName = "Mountain", mana = "{R}" }),
             ("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Goblin Guide", ownerId = Bot, from = "Hand", to = "Stack" }),
             ("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Goblin Guide", cardName = "Goblin Guide" }))
-            .Should().Equal("Bot casts Goblin Guide ({R})");
+            .Should().Equal("Bot casts Goblin Guide for {R}");
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public class GameLogTests
             ("ManaAbilityActivatedEvent", new { playerId = Bot, sourceId = Guid.NewGuid(), sourceName = "Mountain", mana = "{R}" }),
             ("SpellCastEvent", new { stackId = stack, controllerId = Bot, kind = "Spell", description = "Lightning Bolt", cardName = "Lightning Bolt" }),
             ("TargetsChosenEvent", new { stackId = stack, targets = new[] { new { id = Me, kind = "Player" } } }))
-            .Should().Equal("Bot casts Lightning Bolt ({R}) targeting you");
+            .Should().Equal("Bot casts Lightning Bolt for {R} targeting you");
     }
 
     [Fact]

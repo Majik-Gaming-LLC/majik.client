@@ -27,6 +27,15 @@ public sealed class CardInfoService : ICardInfoService
         return _cache.GetOrAdd(cardName, static name =>
             CardPool.Value.GetByName(name) is { } e
                 ? new CardInfo(e.Name, e.ManaCost ?? "", e.TypeLine ?? "", e.OracleText ?? "", e.Power, e.Toughness)
+                {
+                    Colors = Letters(e.Colors),
+                    ColorIdentity = Letters(e.ColorIdentity),
+                    Loyalty = e.Loyalty,
+                }
                 : null);
     }
+
+    // The pool stores colours as a JSON array (["U","R"]); keep the letters in W U B R G order.
+    private static string Letters(string? json) =>
+        new("WUBRG".Where(c => json?.Contains(c, StringComparison.Ordinal) == true).ToArray());
 }

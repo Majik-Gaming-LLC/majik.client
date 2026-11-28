@@ -108,7 +108,7 @@ public partial class LogPanel : PanelContainer
 /// <summary>The enlarged card on hover, at the left.</summary>
 public partial class PreviewPanel : Control
 {
-    private readonly CardNode _card = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+    private readonly CardNode _card = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false, Preview = true };
     private readonly Label _hint;
 
     public PreviewPanel()
@@ -149,6 +149,12 @@ public partial class PreviewPanel : Control
         }
         _card.SetFace(face);
         _card.SetLook(Majik.Client.Ui.Board.CardGlow.None, false);
+        // Current values that differ from the printed card (the plaque shows the current P/T).
+        if (!_note.Visible && face.PrintedPowerToughness is { } printed && face.PowerToughness is { } now && printed != now)
+        {
+            _note.Visible = true;
+            _note.Text = $"Now {now} (printed {printed})";
+        }
         _card.Visible = true;
         _hint.Visible = false;
         Layout();

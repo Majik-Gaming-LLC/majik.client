@@ -105,5 +105,10 @@ public partial class TableInlay : Control
         }
         DrawArc(centre, 150, 0, Mathf.Tau, 96, Tokens.Brass with { A = 0.14f }, 1.5f, true);
         DrawArc(centre, 210, 0, Mathf.Tau, 128, Tokens.Brass with { A = 0.08f }, 1f, true);
+        // The outer ring is dotted (mockup: r 300, 5%, dash 2 gap 10).
+        const float r = 300;
+        var step = 12f / r;
+        for (var a = 0f; a < Mathf.Tau; a += step)
+            DrawArc(centre, r, a, a + 2f / r, 2, Tokens.Brass with { A = 0.05f }, 1f, true);
     }
 }

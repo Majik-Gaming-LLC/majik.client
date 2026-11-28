@@ -31,6 +31,9 @@ public static class Tokens
     public static readonly Color BotName = Rgb(0xf39a6b);
     public static readonly Color Danger = Rgb(0xffb999);
 
+    /// <summary>"Legal target" under a player's name (mockup #9fe6ff, semibold).</summary>
+    public static readonly Color TargetCaption = Rgb(0x9fe6ff);
+
     // ── Brass inlay and surfaces ─────────────────────────────────────────
     public static readonly Color Brass = Rgb(0xffe2aa);
     public static readonly Color BrassLine = new(1f, 0.886f, 0.667f, 0.28f);
@@ -69,6 +72,61 @@ public static class Tokens
     public static readonly Color ManaInk = Rgb(0x17130f);
     public static readonly Color ManaRim = new(0f, 0f, 0f, 0.55f);
 
+    // ── Painted frame (a card without an image, Nightglass board E) ──────
+    /// <summary>One colour's paint: the frame body gradient (160deg, light to dark) and the art
+    /// window (a radial glow: highlight, mid at <see cref="ColourPaint.ArtMidAt"/>, deep).</summary>
+    public sealed record ColourPaint(string BodyLight, string BodyDark, string ArtHigh, string ArtMid, string ArtDeep,
+        float ArtCx, float ArtCy, float ArtMidAt = 0.42f, string LandHigh = "", string LandMid = "");
+
+    // Red and green are the mockup's values; the others are the same family.
+    public static readonly ColourPaint PaintW = new("#d6c793", "#6b5c36", "#fffaf0", "#dcc98f", "#3e331c", 0.5f, 0.28f, 0.42f, "#fff3d1", "#bca56a");
+    public static readonly ColourPaint PaintU = new("#3d78c4", "#163364", "#cfe8ff", "#3d78c4", "#081428", 0.65f, 0.3f, 0.42f, "#a9d4ff", "#2f5f9e");
+    public static readonly ColourPaint PaintB = new("#5b4a63", "#1b141f", "#c9b3d6", "#4a3456", "#0b070e", 0.35f, 0.65f, 0.42f, "#c3b0cf", "#4a3a55");
+    public static readonly ColourPaint PaintR = new("#c9512f", "#6d1d12", "#ffd08a", "#d8572a", "#2b0b08", 0.28f, 0.3f, 0.42f, "#f2b56b", "#a8502a");
+    public static readonly ColourPaint PaintG = new("#3f9a5b", "#17472b", "#9ff0c0", "#237a48", "#06190f", 0.4f, 0.7f, 0.45f, "#b8efc4", "#3c7d4c");
+    public static readonly ColourPaint PaintGold = new("#d9a441", "#6b4612", "#fff0b8", "#d29a2e", "#2a1a05", 0.5f, 0.35f);
+    public static readonly ColourPaint PaintColourless = new("#8c8478", "#3a352e", "#ece6dc", "#8a8070", "#1a1714", 0.45f, 0.35f, 0.45f, "#d9cdb8", "#7a6b55");
+
+    /// <summary>A land's body (mockup <c>.lnd</c>) and the lower stops of its art (<c>.a5</c>).</summary>
+    public const string LandLight = "#8d7650", LandDark = "#3f3220", LandArtLow = "#3a2a25", LandArtFloor = "#17110f";
+
+    public static ColourPaint PaintOf(char colour) => colour switch
+    {
+        'W' => PaintW,
+        'U' => PaintU,
+        'B' => PaintB,
+        'R' => PaintR,
+        'G' => PaintG,
+        _ => PaintColourless,
+    };
+
+    /// <summary>Name bar, type bar and text box: dark glass on the frame (mockup <c>.nm</c>).</summary>
+    public static readonly Color FrameBar = new(8 / 255f, 10 / 255f, 16 / 255f, 0.55f);
+    public static readonly Color FrameInk = Rgb(0xfff6e6);
+    public static readonly Color FrameHairline = new(1f, 0.886f, 0.667f, 0.35f);
+
+    /// <summary>Painted frame corner radius and padding at the canonical card size (mockup 10 px / 5 px at 116 wide).</summary>
+    public const int FrameRadius = 12;
+    public const int FramePad = 6;
+
+    /// <summary>Every card's drop shadow (mockup <c>0 12px 26px rgba(0,0,0,.55-.6)</c>).</summary>
+    public static readonly Color CardShadow = new(0, 0, 0, 0.58f);
+    public const int CardShadowOffset = 12;
+    public const int CardShadowBlur = 26;
+
+    // ── Primary buttons (mockup: gradient, inset pale ring, dark lip, coloured glow) ──
+    public sealed record ButtonPaint(string Top, string Mid, string Bottom, string Ring, string Lip, Color Glow);
+
+    public static readonly ButtonPaint PrimaryGold = new("#ffe09a", "#f0a13c", "#c9731c", "#fff0c8", "#7a4410", new Color(240 / 255f, 140 / 255f, 40 / 255f, 0.45f));
+    public static readonly ButtonPaint PrimaryEmber = new("#ffc49a", "#f0703c", "#b9431c", "#ffe0cc", "#6a2410", new Color(240 / 255f, 100 / 255f, 40 / 255f, 0.45f));
+    public static readonly ButtonPaint PrimaryGreen = new("#c6f3d4", "#5fbf85", "#2f8a55", "#e4fbec", "#17502f", new Color(80 / 255f, 200 / 255f, 130 / 255f, 0.4f));
+
+    // ── Life sphere (mockup: radial highlight at 35% 30%, a 2 px ring, a soft outer ring) ──
+    public const string SphereYouLight = "#2b5f73", SphereYouDark = "#0a1a24";
+    public const string SphereBotLight = "#5a2a22", SphereBotDark = "#1a0c0c";
+    public const string SphereRing = "#b8894a";
+    public static readonly Color SphereOuterRing = new(184 / 255f, 137 / 255f, 74 / 255f, 0.25f);
+
     /// <summary>Brightness of a card that is not actionable right now.</summary>
     public const float DimBrightness = 0.6f;
 
@@ -90,7 +148,7 @@ public static class Tokens
     public static readonly Vector2 CardBattlefield = new(116, 162);
     public static readonly Vector2 CardLand = new(72, 100);
     public static readonly Vector2 CardHand = new(140, 195);
-    public static readonly Vector2 CardStack = new(120, 167);
+    public static readonly Vector2 CardStack = new(140, 195); // mockup: the stack card is large
     public static readonly Vector2 CardPreview = new(220, 307);
     public static readonly Vector2 CardModal = new(150, 209);
     public static readonly Vector2 CardModalSmall = new(104, 145);
@@ -119,8 +177,11 @@ public static class Tokens
     public const int FontLife = 28;
 
     public const int PillHeight = 44;
-    public const int PrimaryHeight = 72;
-    public const int GlowSize = 28;
+    public const int PrimaryHeight = 76;
+    public const int GlowSize = 34;
+
+    /// <summary>How far the soft halo spreads past the card before it blurs (mockup 8 px).</summary>
+    public const int GlowSpread = 8;
     public const int RingWidth = 3;
 
     /// <summary>Card move between zones (seconds).</summary>

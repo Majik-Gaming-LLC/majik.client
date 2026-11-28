@@ -165,13 +165,14 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         if (!minor) _fromStack = type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") == "Battlefield"
             && Str(p, "cardName") is { Length: > 0 } moved ? (index, moved) : null;
         // A spell cast right after its payment: the mana goes on the cast line,
-        // "Bot casts Goblin Guide ({R})" (CR 601.2g-h: mana is paid while casting).
+        // "Bot casts Goblin Guide for {R}" (CR 601.2g-h: mana is paid while casting); no
+        // parentheses, which would hug the pip chip.
         if (type == "SpellCastEvent" && _mana is { } paid && paid.Player == Id(p, "controllerId")
             && Enumerable.Range(paid.Index + 1, _entries.Count - paid.Index - 1)
                 .All(i => _entries[i].IsMinor && !_entries[i].EventType.StartsWith("Priority", StringComparison.Ordinal)))
         {
             _entries[paid.Index] = _entries[paid.Index] with { IsMinor = true };
-            text = $"{text} ({string.Concat(paid.Mana)})";
+            text = $"{text} for {string.Concat(paid.Mana)}";
         }
         _resolved = !minor ? (type == "StackObjectResolvedEvent" && Str(p, "kind") == "Spell" && Str(p, "description") is { Length: > 0 } d
             ? (index, d) : null) : _resolved;

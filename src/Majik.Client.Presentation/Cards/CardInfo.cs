@@ -9,7 +9,17 @@ namespace Majik.Client.Presentation.Cards;
 /// <param name="Power">Printed power (may be <c>*</c>); null for non-creatures.</param>
 /// <param name="Toughness">Printed toughness (may be <c>*</c>); null for non-creatures.</param>
 public sealed record CardInfo(string Name, string ManaCost, string TypeLine, string OracleText,
-                              string? Power, string? Toughness);
+                              string? Power, string? Toughness)
+{
+    /// <summary>Printed colours as letters in W U B R G order ("UR"); empty for colourless.</summary>
+    public string Colors { get; init; } = "";
+
+    /// <summary>Printed colour identity as letters ("UR" for Steam Vents); tints a land's frame.</summary>
+    public string ColorIdentity { get; init; } = "";
+
+    /// <summary>Printed starting loyalty (planeswalkers), else null.</summary>
+    public int? Loyalty { get; init; }
+}
 
 /// <summary>Resolves printed card text by name. Thread-safe.</summary>
 public interface ICardInfoService

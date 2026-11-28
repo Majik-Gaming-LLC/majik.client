@@ -55,6 +55,8 @@ public static class NightglassTheme
         public const string BadgePanel = "BadgePanel";
         public const string TextFrame = "TextFramePanel";
         public const string Pill = "PillPanel";
+        public const string FrameBar = "FrameBarPanel";
+        public const string FrameText = "FrameTextPanel";
     }
 
     /// <summary>Optional font files (SIL OFL) looked for under <c>res://assets/fonts/</c>.</summary>
@@ -88,10 +90,11 @@ public static class NightglassTheme
         Label(t, V.Warning, Danger, FontUi, uiBold);
         Label(t, V.Life, Text, FontLife, serif);
         Label(t, V.Badge, Rgb(0xfff6e6), 16, serif);
-        Label(t, V.CardName, Text, 13, uiBold);
+        // The painted frame (mockup .nm): Marcellus name, Inter type line and rules text.
+        Label(t, V.CardName, FrameInk, 13, serif);
         Label(t, V.CardCost, Brass, 12, uiBold);
-        Label(t, V.CardType, TextMuted, 11, null);
-        Label(t, V.CardText, TextSoft, 11, null);
+        Label(t, V.CardType, TextSoft, 12, null);
+        Label(t, V.CardText, FrameInk, 11, null);
         Label(t, V.CardBig, Text, 22, serif);
         Label(t, V.Tag, Rgb(0x2a0f06), 13, caps);
 
@@ -131,9 +134,10 @@ public static class NightglassTheme
         t.SetColor("font_pressed_color", V.Tile, Text);
         t.SetColor("font_hover_pressed_color", V.Tile, Text);
 
-        Primary(t, V.Primary, GoldDeep, GoldLight, Rgb(0x7a4410), TextOnGold, GoldGlow, caps);
-        Primary(t, V.Attack, EmberDeep, Rgb(0xffc49a), Rgb(0x6a2410), TextOnEmber, EmberGlow, caps);
-        Primary(t, V.Block, GreenDeep, Rgb(0xc6f3d4), Rgb(0x17502f), TextOnGreen, GreenGlow, caps);
+        Font? buttonCaps = serifSc == null ? null : new FontVariation { BaseFont = serifSc, SpacingGlyph = 2 };
+        Primary(t, V.Primary, PrimaryGold, TextOnGold, buttonCaps);
+        Primary(t, V.Attack, PrimaryEmber, TextOnEmber, buttonCaps);
+        Primary(t, V.Block, PrimaryGreen, TextOnGreen, buttonCaps);
 
         // ── Panels ───────────────────────────────────────────────────────
         t.SetStylebox("panel", "PanelContainer", new StyleBoxEmpty());
@@ -144,6 +148,9 @@ public static class NightglassTheme
         Panel(t, V.BadgePanel, Box(CardBack, new Color(1f, 0.886f, 0.667f, 0.7f), 1, 8, new Color(0, 0, 0, 0.6f), 6), 1, 8);
         Panel(t, V.TextFrame, Box(Rgb(0x111925), new Color(1f, 0.886f, 0.667f, 0.55f), 2, 7), 7);
         Panel(t, V.Pill, Box(Brass, Brass, 0, 99), 1, 8);
+        var bar = Box(FrameBar, FrameBar, 0, 7);
+        Panel(t, V.FrameBar, bar, 4, 8);
+        Panel(t, V.FrameText, Box(FrameBar with { A = 0.62f }, FrameBar, 0, 6), 5, 7);
 
         // ── Inputs ───────────────────────────────────────────────────────
         var field = Box(ButtonSurface, BrassLine, 1, 22);
@@ -267,21 +274,14 @@ public static class NightglassTheme
         if (font != null) t.SetFont("font", type, font);
     }
 
-    private static void Primary(GTheme t, string type, Color fill, Color light, Color under, Color fg, Color glow, Font? font)
+    private static void Primary(GTheme t, string type, ButtonPaint paint, Color fg, Font? font)
     {
         t.SetTypeVariation(type, "Button");
-        StyleBoxFlat Make(Color f, float glowAlpha)
-        {
-            var s = Box(f, light, 2, PrimaryHeight / 2, glow with { A = glowAlpha }, 18);
-            s.ShadowOffset = new Vector2(0, 6);
-            s.ContentMarginLeft = s.ContentMarginRight = 28;
-            s.ContentMarginTop = s.ContentMarginBottom = 10;
-            return s;
-        }
-        t.SetStylebox("normal", type, WithUnder(Make(fill, 0.45f), under));
-        t.SetStylebox("hover", type, WithUnder(Make(fill.Lightened(0.12f), 0.65f), under));
-        t.SetStylebox("pressed", type, WithUnder(Make(fill.Darkened(0.12f), 0.3f), under));
-        t.SetStylebox("hover_pressed", type, WithUnder(Make(fill.Darkened(0.12f), 0.3f), under));
+        // A lit object (mockup): vertical gradient, pale inset ring, dark lip, coloured glow.
+        t.SetStylebox("normal", type, Paints.PrimaryButton(paint, "normal", PrimaryHeight));
+        t.SetStylebox("hover", type, Paints.PrimaryButton(paint, "hover", PrimaryHeight));
+        t.SetStylebox("pressed", type, Paints.PrimaryButton(paint, "pressed", PrimaryHeight));
+        t.SetStylebox("hover_pressed", type, Paints.PrimaryButton(paint, "pressed", PrimaryHeight));
         var disabled = Box(ButtonSurface, BrassLine, 1, PrimaryHeight / 2);
         disabled.ContentMarginLeft = disabled.ContentMarginRight = 28;
         t.SetStylebox("disabled", type, disabled);
@@ -291,16 +291,6 @@ public static class NightglassTheme
         t.SetColor("font_disabled_color", type, TextMuted);
         t.SetFontSize("font_size", type, FontPrimary);
         if (font != null) t.SetFont("font", type, font);
-    }
-
-    // A darker 5 px lip under the pill, like a pressed key.
-    private static StyleBoxFlat WithUnder(StyleBoxFlat s, Color under)
-    {
-        s.BorderColor = under;
-        s.BorderWidthTop = 0;
-        s.BorderWidthLeft = s.BorderWidthRight = 0;
-        s.BorderWidthBottom = 5;
-        return s;
     }
 
     private static Font? LoadFont(string file)

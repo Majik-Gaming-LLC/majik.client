@@ -9,8 +9,8 @@ namespace Majik.Client.Game.Table;
 /// covers the opponent's permanents.</summary>
 public partial class OppHandRow : Control
 {
-    // The board's small-card size (Tokens.CardLand), 42% of it showing: enough to read as cards.
-    public const float CardW = 72, CardH = 100, Peek = 42;
+    // The board's small-card size (Tokens.CardLand), 58% of it showing: clearly cards, not a sliver.
+    public const float CardW = 72, CardH = 100, Peek = 58;
     private int _count;
     private readonly Label _more;
 
@@ -31,25 +31,18 @@ public partial class OppHandRow : Control
     public override void _Draw()
     {
         var r = HiddenHandLayout.Layout(_count, Size.X, CardW, CardH, Peek);
-        var back = new StyleBoxFlat
-        {
-            BgColor = Tokens.CardBack,
-            BorderColor = Tokens.BrassLineStrong,
-            ShadowColor = new Color(0, 0, 0, 0.45f),
-            ShadowSize = 4,
-        };
-        back.SetBorderWidthAll(1);
-        back.SetCornerRadiusAll(Mathf.RoundToInt(CardW * Tokens.CardCornerFraction) + 2);
+        // The painted card back (the same one a hidden card shows), with its drop shadow.
+        var tex = Paints.CardBack(new Vector2(CardW, CardH), Tokens.FrameRadius / Tokens.CardHand.X);
+        var shadow = NightglassTheme.Box(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 8, Tokens.CardShadow, 8);
+        shadow.ShadowOffset = new Vector2(0, 6);
         foreach (var b in r.Backs)
         {
             var rect = new Rect2(b.X, b.Y, b.Width, b.Height);
-            DrawStyleBox(back, rect);
-            // A small brass lozenge, the only mark on the back.
-            // An inner brass frame and a lozenge in the part that shows.
-            var inner = rect.Grow(-5);
-            DrawRect(inner, Tokens.BrassLine with { A = 0.35f }, false, 1);
-            var c = new Vector2(rect.GetCenter().X, Peek / 2 + 2);
-            DrawColoredPolygon([c + new Vector2(0, -8), c + new Vector2(6, 0), c + new Vector2(0, 8), c + new Vector2(-6, 0)], Tokens.BrassLine);
+            DrawStyleBox(shadow, rect);
+            DrawTextureRect(tex, rect, false);
+            // A brass lozenge in the part that shows.
+            var c = new Vector2(rect.GetCenter().X, rect.End.Y - Peek / 2);
+            DrawColoredPolygon([c + new Vector2(0, -9), c + new Vector2(7, 0), c + new Vector2(0, 9), c + new Vector2(-7, 0)], Tokens.BrassLineStrong);
         }
         // The count, always: "6 cards" (more than seven backs are not drawn).
         _more.Visible = _count > 0 && r.Backs.Count > 0;
