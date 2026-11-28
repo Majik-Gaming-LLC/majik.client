@@ -20,7 +20,15 @@ public static class LayoutAudit
     /// colour, the worst case for light text.</summary>
     public static readonly Color TableBase = Tokens.TableCentre;
 
-    public static IReadOnlyList<AuditFinding> Run(SceneTree tree, string scene) => LayoutAuditRules.Check(Collect(tree, scene));
+    public static IReadOnlyList<AuditFinding> Run(SceneTree tree, string scene)
+    {
+        var frame = Collect(tree, scene);
+        // #28: how many painted buttons the outline check measured, and the worst ring offset.
+        var skins = frame.Nodes.Where(n => n.Area == LayoutAuditRules.ButtonSkinArea).ToList();
+        if (skins.Count > 0)
+            GD.Print($"[outline] {scene}: {skins.Count} button(s), worst ring offset {skins.Max(n => n.OutlineError):0.00} px");
+        return LayoutAuditRules.Check(frame);
+    }
 
     public static AuditFrame Collect(SceneTree tree, string scene)
     {
@@ -145,6 +153,7 @@ public static class LayoutAudit
             else if (!ctx.OnCard)
             {
                 if (node is BaseButton b) o.Add(Clipped(ButtonOf(b, ctx), ctx));
+            if (node is Button skinned && SkinOf(skinned, ctx) is { } skin) o.Add(skin);
                 else if (node is Label or RichTextLabel)
                     o.Add(Clipped(TextOf(c, ctx), ctx) with { BannerIn = BannerOf(c), Area = ctx.Area });
             }
@@ -221,6 +230,56 @@ public static class LayoutAudit
     {
         var o = board.GetGlobalRect().Position;
         return new Box(r.X + o.X, r.Y + o.Y, r.Width, r.Height);
+    }
+
+    // #28: a painted button as drawn: its shape inside the hit area, the ring's distance from the
+    // shape's edge (OutlineCheck at this size, device scale and sub-pixel position) and where its
+    // label's capitals are (Godot centres the line box in the content rect).
+    private static AuditNode? SkinOf(Button b, Ctx ctx)
+    {
+        if (!b.IsVisibleInTree() || b.Modulate.A <= 0) return null;
+        var mode = b.GetDrawMode();
+        var name = b.Disabled ? "disabled" : mode switch
+        {
+            BaseButton.DrawMode.Pressed or BaseButton.DrawMode.HoverPressed => "pressed",
+            BaseButton.DrawMode.Hover => "hover",
+            _ => "normal",
+        };
+        if (b.GetThemeStylebox(name) is not ButtonBox box) return null;
+        var k = Scale(b);
+        var r = BoxOf(b);
+        var device = k * ctx.Stretch;
+        var shape = box.ShapeRect(new Rect2(0, 0, b.Size.X, b.Size.Y));
+        var g = Majik.Client.Ui.Paint.ButtonSkin.Geometry(box.Look, box.State, b.Size.X, b.Size.Y, 1);
+        var origin = b.GetGlobalTransformWithCanvas().Origin * ctx.Stretch;
+        var error = Majik.Client.Ui.Paint.OutlineCheck.Measure(box.Look, box.State, b.Size.X, b.Size.Y, device,
+            origin.X - Mathf.Floor(origin.X), origin.Y - Mathf.Floor(origin.Y)).MaxError;
+        Box? caps = null;
+        if (b.Text.Length > 0)
+        {
+            var font = b.GetThemeFont("font");
+            var size = b.GetThemeFontSize("font_size");
+            var w = font.GetStringSize(b.Text, HorizontalAlignment.Left, -1, size).X;
+            var left = box.ContentMarginLeft;
+            var top = box.ContentMarginTop;
+            var cw = b.Size.X - left - box.ContentMarginRight;
+            var ch = b.Size.Y - top - box.ContentMarginBottom;
+            var line = font.GetAscent(size) + font.GetDescent(size);
+            var baseline = top + (ch - line) / 2 + font.GetAscent(size);
+            var cap = size * (font.ResourcePath.Contains("Marcellus") || (font is FontVariation fv && fv.BaseFont?.ResourcePath.Contains("Marcellus") == true)
+                ? Tokens.CapHeightMarcellus : Tokens.CapHeightInter);
+            var x = b.Alignment == HorizontalAlignment.Left ? left : left + (cw - w) / 2;
+            caps = new Box(r.X + x * k, r.Y + (baseline - cap) * k, w * k, cap * k);
+        }
+        return new AuditNode(PathOf(b) + "/#skin", AuditRole.Other, r)
+        {
+            Area = LayoutAuditRules.ButtonSkinArea, Text = b.Text, InModal = ctx.InModal, InScroll = ctx.InScroll,
+            // Clickable, not Interactive: the button's own node is the one the overlap rules judge.
+            Clickable = b.MouseFilter != Control.MouseFilterEnum.Ignore || b.FocusMode != Control.FocusModeEnum.None,
+            ButtonShape = new Box(r.X + shape.Position.X * k, r.Y + shape.Position.Y * k, shape.Size.X * k, shape.Size.Y * k),
+            ButtonFace = new Box(r.X + g.Face.X * k, r.Y + g.Face.Y * k, g.Face.W * k, (g.Outer.Y + g.Outer.H - g.LipHeight - g.Face.Y) * k),
+            RingWidth = box.Look.RingWidth * k, OutlineError = error, LabelCaps = caps,
+        };
     }
 
     private static AuditNode ButtonOf(BaseButton b, Ctx ctx)
@@ -346,6 +405,8 @@ public static class LayoutAudit
         return new Rgba(t.R, t.G, t.B, Mathf.Clamp(t.A, 0, 1));
     }
 
+    private static Color Rgb(Majik.Client.Ui.Paint.Rgba c) => new(c.R, c.G, c.B, c.A);
+
     /// <summary>The panels under the node (theme style boxes, colour rects), composited over the table.</summary>
     private static Rgba Background(Control c, bool includeSelf)
     {
@@ -355,6 +416,8 @@ public static class LayoutAudit
             if (n is not Control p || !p.Visible) continue;
             Color? fill = p switch
             {
+                BaseButton b when b.GetThemeStylebox(b.Disabled ? "disabled" : b.ButtonPressed ? "pressed" : "normal") is ButtonBox bb
+                    => Rgb(Majik.Client.Ui.Paint.ButtonSkin.FaceColour(bb.Look, bb.State)),
                 BaseButton b => (b.GetThemeStylebox(b.Disabled ? "disabled" : "normal") as StyleBoxFlat) is { DrawCenter: true } f ? f.BgColor : null,
                 PanelContainer or Panel => (p.GetThemeStylebox("panel") as StyleBoxFlat) is { DrawCenter: true } f ? f.BgColor : null,
                 Label => (p.GetThemeStylebox("normal") as StyleBoxFlat) is { DrawCenter: true } f ? f.BgColor : null,

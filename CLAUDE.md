@@ -115,9 +115,27 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Theme: every colour and size is in `theme/Tokens.cs`; `theme/NightglassTheme.cs` builds the
   one `Theme` (type variations in `NightglassTheme.V`). No per-node colour overrides outside
   the card scene, plates and arrows. Fonts (Inter, Marcellus, Marcellus SC; OFL 1.1) are bundled in `game/assets/fonts/`.
-  Painted surfaces (card frames, art windows, card backs, the primary button, the life sphere,
-  glows) come from `theme/Paints.cs`, rasterised by `Ui/Paint/Painter` (CSS-style gradients,
-  inset rings, Gaussian shadows) and cached; 9-slice textures are painted at 1x.
+  Painted surfaces (card frames, art windows, card backs, glows) come from `theme/Paints.cs`,
+  rasterised by `Ui/Paint/Painter` (CSS-style gradients, inset rings, Gaussian shadows) and
+  cached; 9-slice textures are painted at 1x.
+- Buttons (#28): one component, `theme/ButtonBox` (a StyleBox), for every button variant
+  (primary gold / combat ember / block green, secondary glass, destructive, off, phase stop and
+  the current stop, chip, small chip, icon, zone, row, tile, the life sphere). Each variant is a
+  `Ui.Paint.ButtonLook` in `Tokens.Buttons`; `Ui.Paint.ButtonSkin` paints it per state (rest,
+  hover, pressed, disabled, on) at the button's exact device size (never 9-slice: a slice painted
+  at one height squashed the pill's ends at another). Fill, lip and ring come from one outline
+  (rect + radius, pill = half the height, the same for every layer); the ring is inset, so its
+  outer edge is the button's edge; the lip is a band inside the outline (never a shadow below
+  it); the glow is never offset; ring widths are whole device pixels. Pressed: the lip collapses
+  to 1 px and the face drops 1 px. Disabled: flat, hatched, paler ring, no lip or glow. Focus: a
+  ring of the same shape, 2 px outside. Godot's "pressed" box is On for toggles (stops, chips,
+  tiles) and Pressed otherwise. `NightglassTheme.Skin` sets content margins so the hit area is at
+  least 44 px and the label's caps sit on the face's centre (`LabelMargins`, cap heights in
+  Tokens). Audit rules (pure, tested): `outline-flush` (`Ui.Paint.OutlineCheck`: body and ring
+  masks' outer boundaries within 0.5 device px on every side and corner, at the button's real
+  size, scale and sub-pixel position), `button-text-clear`, `label-centred`, `button-hit`. Gallery
+  85-buttons / 85b-buttons-small show every variant in every state; `--button-sheets=dir` writes
+  400% crops of each variant's ends.
 - Colour meaning is fixed: gold = playable (including a creature that can attack or block),
   cyan = selectable / target, ember = declared attacker or on the stack, green = assigned
   blocker, dimmed = not actionable (`Ui.Board.CombatGlow` pins the combat cases). A tapped

@@ -160,6 +160,57 @@ public class LayoutAuditRulesTests
         Check(info, heading with { Rect = new Box(1000, 640, 280, 26) }).Should().BeEmpty();
     }
 
+    // #28: a painted button's ring is flush with its edge, its label clears the ring and sits on
+    // the face's optical centre, and its hit area is at least 44 px tall and not much bigger.
+    private static AuditNode Skin(Box hit, Box shape, Box? caps = null, float error = 0, bool interactive = true) =>
+        new("menu/Play", AuditRole.Other, hit)
+        {
+            Area = LayoutAuditRules.ButtonSkinArea, ButtonShape = shape, RingWidth = 2,
+            ButtonFace = shape with { Height = shape.Height - 4 },
+            OutlineError = error, LabelCaps = caps, Clickable = interactive, Text = "Play",
+        };
+
+    [Fact]
+    public void ButtonSkin_AGoodButton_HasNoFindings()
+    {
+        // Face 600..654 (lip 4): centre 627; caps 618..636.
+        Check(Skin(new Box(100, 600, 260, 58), new Box(100, 600, 260, 58), new Box(200, 618, 60, 18))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ButtonSkin_ARingNotFlush_IsAHardFinding()
+    {
+        Check(Skin(new Box(100, 600, 260, 58), new Box(100, 600, 260, 58), error: 0.9f))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.OutlineFlush && f.Severity == Severity.Hard);
+    }
+
+    [Fact]
+    public void ButtonSkin_LabelTooCloseToTheRing_IsAHardFinding()
+    {
+        // 2 px ring + 6 px clearance: the label may start at 108.
+        Check(Skin(new Box(100, 600, 260, 58), new Box(100, 600, 260, 58), new Box(105, 618, 60, 18)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.ButtonTextClear);
+    }
+
+    [Fact]
+    public void ButtonSkin_LabelOffTheOpticalCentre_IsAHardFinding()
+    {
+        Check(Skin(new Box(100, 600, 260, 58), new Box(100, 600, 260, 58), new Box(200, 622, 60, 18)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.LabelCentred);
+    }
+
+    [Fact]
+    public void ButtonSkin_HitArea_AtLeast44_AndNotMuchBiggerThanTheShape()
+    {
+        Check(Skin(new Box(100, 600, 60, 40), new Box(100, 600, 60, 40)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.ButtonHit);
+        Check(Skin(new Box(100, 600, 60, 70), new Box(100, 620, 60, 30)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.ButtonHit);
+        Check(Skin(new Box(100, 600, 60, 44), new Box(100, 608, 60, 28))).Should().BeEmpty();
+        // A swatch that cannot be clicked (the gallery) is not held to the hit rule.
+        Check(Skin(new Box(100, 600, 60, 30), new Box(100, 600, 60, 30), interactive: false)).Should().BeEmpty();
+    }
+
     // #23: a button's label never runs into its keycap.
     [Fact]
     public void ButtonLabel_IntoItsKeycap_IsAHardFinding()

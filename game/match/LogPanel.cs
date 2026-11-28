@@ -44,7 +44,7 @@ public partial class LogPanel : PanelContainer
         _text.MetaHoverEnded += _ => LinkHovered?.Invoke(null);
         _text.SizeFlagsVertical = SizeFlags.ExpandFill;
         _text.AddThemeConstantOverride("line_separation", Tokens.LogLineGap);
-        _newEntries = Button("New entries ↓", V.Chip, JumpToEnd, 30);
+        _newEntries = Button("New entries ↓", V.ChipSmall, JumpToEnd);
         _newEntries.Visible = false;
         _newEntries.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         var bar = _text.GetVScrollBar();
@@ -60,7 +60,7 @@ public partial class LogPanel : PanelContainer
             if (e is InputEventMouseButton { ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } or InputEventKey or InputEventPanGesture)
                 Callable.From(() => _following = AtEnd).CallDeferred();
         };
-        _widen = Button("‹›", V.Chip, () => WidthToggled?.Invoke(), 24);
+        _widen = Button("‹›", V.Icon, () => WidthToggled?.Invoke());
         _widen.TooltipText = "Widen the log";
         _widen.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         var title = Label("Log", V.Eyebrow);

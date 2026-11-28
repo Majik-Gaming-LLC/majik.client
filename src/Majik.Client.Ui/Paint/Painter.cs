@@ -123,7 +123,11 @@ public enum LayerKind
 
 /// <summary>One painted layer, composited over the ones before it.</summary>
 public sealed record Layer(Shape Shape, Fill Fill, LayerKind Kind = LayerKind.Fill, float Width = 0, float Blur = 0,
-    float Spread = 0, float Dx = 0, float Dy = 0);
+    float Spread = 0, float Dx = 0, float Dy = 0)
+{
+    /// <summary>Shapes the layer is cut to (it shows only inside all of them).</summary>
+    public IReadOnlyList<Shape>? Clips { get; init; }
+}
 
 /// <summary>
 /// A tiny CPU painter for the Nightglass surfaces CSS draws and Godot's StyleBoxFlat cannot
@@ -172,7 +176,15 @@ public static class Painter
 
     private static byte Byte(float v) => (byte)Math.Clamp((int)MathF.Round(v * 255f), 0, 255);
 
-    private static float Coverage(Layer l, float px, float py)
+    internal static float Coverage(Layer l, float px, float py)
+    {
+        var c = Unclipped(l, px, py);
+        if (l.Clips is { } clips && c > 0)
+            foreach (var s in clips) c = Math.Min(c, Clamp01(0.5f - s.Distance(px, py)));
+        return c;
+    }
+
+    private static float Unclipped(Layer l, float px, float py)
     {
         switch (l.Kind)
         {

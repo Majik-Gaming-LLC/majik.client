@@ -136,6 +136,79 @@ public static class Tokens
     public static readonly ButtonPaint PrimaryEmber = new("#ffc49a", "#f0703c", "#b9431c", "#ffe0cc", "#6a2410", new Color(240 / 255f, 100 / 255f, 40 / 255f, 0.45f));
     public static readonly ButtonPaint PrimaryGreen = new("#c6f3d4", "#5fbf85", "#2f8a55", "#e4fbec", "#17502f", new Color(80 / 255f, 200 / 255f, 130 / 255f, 0.4f));
 
+    // ── Buttons (#28): one component (ButtonBox), one outline per variant ──────────
+    // Every variant is a ButtonLook: fill, lip and ring all derive from the button's rect and
+    // radius (Pill = half the height); the ring is inset, so its outer edge is the button's edge;
+    // the glow is never offset. States (Ui.Paint.ButtonSkin): hover lightens the face 8% and
+    // brightens the ring; pressed collapses the lip to 1 px and moves the face 1 px down; disabled
+    // is flat and hatched (no lip, glow or highlight) with a paler ring; on (a toggle that is on)
+    // uses OnRing / OnGlow. Focus: a ring 2 px wide, 2 px outside, same shape. Hit area: at least
+    // ButtonHitMin tall (content margins enforce it); a smaller VisualHeight is centred in it, and
+    // the hit area reaches at most ButtonSkin.HitSlop (10) past the shape. A label keeps
+    // ButtonSkin.TextClearance (6) inside the ring. The audit checks all of it (outline-flush,
+    // button-text-clear, label-centred, button-hit).
+    public const int ButtonHitMin = (int)Majik.Client.Ui.Paint.ButtonSkin.HitMin;
+    /// <summary>Cap height as a fraction of the font size (labels centre on it, not on the line box).</summary>
+    public const float CapHeightInter = 0.727f, CapHeightMarcellus = 0.68f;
+
+    public static class Buttons
+    {
+        private static Majik.Client.Ui.Paint.Rgba R(Color c) => new(c.R, c.G, c.B, c.A);
+        private static Majik.Client.Ui.Paint.Rgba H(string hex, float a = 1) => Majik.Client.Ui.Paint.Rgba.Hex(hex, a);
+        private const float Pill = Majik.Client.Ui.Paint.ButtonLook.Pill;
+
+        private static Majik.Client.Ui.Paint.ButtonLook Lit(ButtonPaint p) => new(
+            Face: new Majik.Client.Ui.Paint.LinearFill(180, [new(0, H(p.Top)), new(0.55f, H(p.Mid)), new(1, H(p.Bottom))]),
+            Ring: H(p.Ring, 0.95f), RingWidth: 2, Radius: Pill,
+            Lip: H(p.Lip), LipHeight: 4, Highlight: new(1, 1, 1, 0.55f),
+            Glow: R(p.Glow), GlowBlur: 22);
+
+        // Glass: the secondary family (mockup .btn-secondary): a dark glass face lit from above,
+        // a brass ring, a 2 px dark lip and a faint top highlight.
+        private static Majik.Client.Ui.Paint.ButtonLook Glass(float radius, Color ring, float ringWidth = 1) => new(
+            Face: new Majik.Client.Ui.Paint.LinearFill(180, [new(0, H("#1b2838", 0.94f)), new(1, H("#0a111b", 0.94f))]),
+            Ring: R(ring), RingWidth: ringWidth, Radius: radius,
+            Lip: H("#000000", 0.55f), LipHeight: 2, Highlight: new(1, 0.95f, 0.85f, 0.14f))
+        {
+            HoverRing = R(Brass),
+            OnRing = R(Text),
+        };
+
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Primary = Lit(PrimaryGold);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Combat = Lit(PrimaryEmber);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Block = Lit(PrimaryGreen);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Secondary = Glass(Pill, BrassLineStrong);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Small = Glass(Pill, BrassLine);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Destructive = Glass(Pill, new Color(1f, 0.6f, 0.42f, 0.42f)) with { HoverRing = R(Ember) };
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Off = Glass(Pill, new Color(1f, 0.886f, 0.667f, 0.18f)) with
+        {
+            Face = new Majik.Client.Ui.Paint.SolidFill(H("#0a111b", 0.3f)), LipHeight = 0, Highlight = default,
+        };
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Stop = Glass(Pill, BrassLine);
+        /// <summary>The current phase: gold on your turn, ember on the bot's.</summary>
+        public static readonly Majik.Client.Ui.Paint.ButtonLook StopNowYours = Glass(Pill, Gold, 2) with { Glow = R(GoldGlow with { A = 0.45f }), GlowBlur = 10, HoverRing = R(Gold), OnRing = R(Gold), OnRingWidth = 2 };
+        public static readonly Majik.Client.Ui.Paint.ButtonLook StopNowTheirs = Glass(Pill, Ember, 2) with { Glow = R(EmberGlow with { A = 0.45f }), GlowBlur = 10, HoverRing = R(Ember), OnRing = R(Ember), OnRingWidth = 2 };
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Chip = Glass(Pill, BrassLine);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook ChipSmall = Chip with { VisualHeight = 30 };
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Icon = Chip with { VisualHeight = 28 };
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Zone = Glass(8, BrassLine);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Row = Glass(14, BrassLine);
+        public static readonly Majik.Client.Ui.Paint.ButtonLook Tile = Glass(14, new Color(1f, 0.886f, 0.667f, 0.25f)) with
+        {
+            OnRing = R(Gold), OnRingWidth = 2, OnGlow = R(GoldGlow with { A = 0.4f }), GlowBlur = 22,
+            OnFace = new Majik.Client.Ui.Paint.LinearFill(180, [new(0, H("#2a2414", 0.85f)), new(1, H("#16120a", 0.85f))]),
+        };
+
+        /// <summary>The life sphere as a button: radial light, the ring inside its edge, a prompt's glow round it.</summary>
+        public static Majik.Client.Ui.Paint.ButtonLook Life(bool you, Color ring, int ringWidth, Color? glow) => new(
+            Face: new Majik.Client.Ui.Paint.RadialFill(0.35f, 0.3f, [new(0, H(you ? SphereYouLight : SphereBotLight)), new(1, H(you ? SphereYouDark : SphereBotDark))]),
+            Ring: R(ring), RingWidth: ringWidth, Radius: Pill,
+            Glow: R(glow ?? SphereOuterRing), GlowBlur: glow != null ? 20 : 8)
+        {
+            HoverRing = R(ring), OnRing = R(ring),
+        };
+    }
+
     // ── Life sphere (mockup: radial highlight at 35% 30%, a 2 px ring, a soft outer ring) ──
     public const string SphereYouLight = "#2b5f73", SphereYouDark = "#0a1a24";
     public const string SphereBotLight = "#5a2a22", SphereBotDark = "#1a0c0c";

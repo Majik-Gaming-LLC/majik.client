@@ -71,7 +71,7 @@ public partial class ActionCluster : VBoxContainer
         _primaryKey = new Keycap();
         _primary.AddChild(_primaryKey);
         _secondary = HBox(8);
-        _concede = Button("Concede", null, ArmConcede, Tokens.PillHeight);
+        _concede = Button("Concede", V.Destructive, ArmConcede, Tokens.PillHeight);
         _concede.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
         AddChild(_heading);
@@ -177,23 +177,8 @@ public partial class ActionCluster : VBoxContainer
         var current = PhaseTrack.SegmentOf(phase);
         for (var i = 0; i < _stops.Length; i++)
         {
-            var on = i == current;
-            _stops[i].ThemeTypeVariation = V.Stop;
-            if (on)
-            {
-                _stops[i].AddThemeColorOverride("font_color", yourTurn ? Tokens.Gold : Tokens.Ember);
-                _stops[i].AddThemeColorOverride("font_pressed_color", yourTurn ? Tokens.Gold : Tokens.Ember);
-                _stops[i].AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.ButtonSurface, yourTurn ? Tokens.Gold : Tokens.Ember, 2, 22,
-                    (yourTurn ? Tokens.GoldGlow : Tokens.EmberGlow) with { A = 0.45f }, 12));
-                _stops[i].AddThemeStyleboxOverride("pressed", _stops[i].GetThemeStylebox("normal"));
-            }
-            else
-            {
-                _stops[i].RemoveThemeColorOverride("font_color");
-                _stops[i].RemoveThemeColorOverride("font_pressed_color");
-                _stops[i].RemoveThemeStyleboxOverride("normal");
-                _stops[i].RemoveThemeStyleboxOverride("pressed");
-            }
+            // The current phase is its own variant of the stop pill (#28): gold on your turn, ember on the bot's.
+            _stops[i].ThemeTypeVariation = i != current ? V.Stop : yourTurn ? V.StopNowYours : V.StopNowTheirs;
         }
     }
 

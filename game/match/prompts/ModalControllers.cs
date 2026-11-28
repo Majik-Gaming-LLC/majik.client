@@ -276,7 +276,7 @@ public sealed class PilesController : ModalController
                 t.SetLook(first ? CardGlow.Selectable : CardGlow.None, false, first && Prompt is not ChoicePrompt ? (i == 0 ? "Top" : $"{i + 1}") : null);
                 var box = VBox(4, t);
                 if (first && i > 0 && Prompt is not ChoicePrompt)
-                    box.AddChild(Tagged(Button("Earlier", V.Chip, () => { _sort.Earlier(id); Rebuild(); }, 30).Tip($"Put {face.Name} above the card before it"), $"earlier:{id}"));
+                    box.AddChild(Tagged(Button("Earlier", V.ChipSmall, () => { _sort.Earlier(id); Rebuild(); }).Tip($"Put {face.Name} above the card before it"), $"earlier:{id}"));
                 return (Control)box;
             }).ToList();
             var row = new HFlowContainer { CustomMinimumSize = new Vector2(440, 200) };
@@ -359,8 +359,8 @@ public sealed class ListController : ModalController
                     var row = HBox(8,
                         Label($"{i + 1}.", V.Heading).MinSize(34, 0),
                         Label(LabelOf(_order.Items[i]), null, wrap: true).Expand(true, false),
-                        Tagged(Button("Up", V.Chip, () => { _order.MoveUp(index); Rebuild(); }, 36), $"up:{i}"),
-                        Button("Down", V.Chip, () => { _order.MoveDown(index); Rebuild(); }, 36));
+                        Tagged(Button("Up", V.ChipSmall, () => { _order.MoveUp(index); Rebuild(); }), $"up:{i}"),
+                        Button("Down", V.ChipSmall, () => { _order.MoveDown(index); Rebuild(); }));
                     ((Button)row.GetChild(2)).Disabled = i == 0;
                     ((Button)row.GetChild(3)).Disabled = i == _order.Items.Count - 1;
                     list.AddChild(Panel(V.Info, row));

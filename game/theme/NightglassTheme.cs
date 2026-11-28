@@ -51,6 +51,11 @@ public static class NightglassTheme
         public const string Row = "RowButton";
         public const string Tile = "TileButton";
         public const string Chip = "ChipButton";
+        public const string ChipSmall = "ChipSmallButton";
+        public const string Destructive = "DestructiveButton";
+        public const string Icon = "IconButton";
+        public const string StopNowYours = "StopNowYoursToggle";
+        public const string StopNowTheirs = "StopNowTheirsToggle";
         public const string LifeRing = "LifeRingButton";
 
         public const string Glass = "GlassPanel";
@@ -119,47 +124,35 @@ public static class NightglassTheme
         t.SetFontSize("bold_font_size", "RichTextLabel", FontBodyMin);
         if (uiBold != null) t.SetFont("bold_font", "RichTextLabel", uiBold);
 
-        // ── Buttons ──────────────────────────────────────────────────────
-        // Default Button = the secondary pill.
-        Pill(t, "Button", ButtonSurface, BrassLine, TextSoft, 12, PillHeight / 2, null);
-        t.SetTypeVariation(V.Secondary, "Button");
-        Pill(t, V.Secondary, ButtonSurface, BrassLineStrong, Text, 15, 26, null);
-        Pill(t, V.Off, new Color(0, 0, 0, 0), new Color(1f, 0.886f, 0.667f, 0.18f), TextFaint, 15, 26, null);
-        Pill(t, V.Stop, ButtonSurface, BrassLine, TextMuted, 11, 22, null);
-        Pill(t, V.Zone, ButtonSurface, BrassLine, TextSoft, 11, 8, null);
-        Pill(t, V.Row, ButtonSurface, BrassLine, Text, 14, 14, null, align: true);
-        Pill(t, V.Tile, new Color(0.03f, 0.055f, 0.094f, 0.7f), new Color(1f, 0.886f, 0.667f, 0.25f), Text, 20, 14, serif, align: true);
-        Pill(t, V.Chip, ButtonSurface, BrassLine, TextSoft, 13, 22, null);
-        Pill(t, V.LifeRing, TableMid, Brass, Text, FontLife, 32, serif);
-        t.SetColor("font_hover_color", V.LifeRing, Text);
-        t.SetColor("font_pressed_color", V.LifeRing, Text);
-        t.SetColor("font_disabled_color", V.LifeRing, Text);
-        // Toggled-on stop / chip / tile: bright border.
-        foreach (var type in new[] { V.Stop, V.Chip })
+        // ── Buttons (#28): every variant is one ButtonBox look (Tokens.Buttons) ──
+        Font? buttonCaps = serifSc == null ? null : new FontVariation { BaseFont = serifSc, SpacingGlyph = 2 };
+        // Default Button = the small glass pill (Cancel, Back and the other quiet actions).
+        Skin(t, "Button", Tokens.Buttons.Small, TextSoft, 12, 16, ui, CapHeightInter);
+        Skin(t, V.Destructive, Tokens.Buttons.Destructive, TextSoft, 12, 16, ui, CapHeightInter);
+        Skin(t, V.Secondary, Tokens.Buttons.Secondary, Text, 15, 22, ui, CapHeightInter);
+        Skin(t, V.Off, Tokens.Buttons.Off, TextFaint, 15, 22, ui, CapHeightInter);
+        Skin(t, V.Stop, Tokens.Buttons.Stop, TextMuted, 11, 12, ui, CapHeightInter, toggle: true);
+        Skin(t, V.StopNowYours, Tokens.Buttons.StopNowYours, Gold, 11, 12, ui, CapHeightInter, toggle: true);
+        Skin(t, V.StopNowTheirs, Tokens.Buttons.StopNowTheirs, Ember, 11, 12, ui, CapHeightInter, toggle: true);
+        Skin(t, V.Zone, Tokens.Buttons.Zone, TextSoft, 11, 10, ui, CapHeightInter);
+        Skin(t, V.Row, Tokens.Buttons.Row, Text, 14, 18, ui, CapHeightInter, padV: 12);
+        Skin(t, V.Tile, Tokens.Buttons.Tile, Text, 20, 16, serif, CapHeightMarcellus, padV: 16, toggle: true);
+        Skin(t, V.Chip, Tokens.Buttons.Chip, TextSoft, 13, 16, ui, CapHeightInter, toggle: true);
+        Skin(t, V.ChipSmall, Tokens.Buttons.ChipSmall, TextSoft, 12, 12, ui, CapHeightInter);
+        Skin(t, V.Icon, Tokens.Buttons.Icon, TextSoft, 12, 10, ui, CapHeightInter);
+        Skin(t, V.Primary, Tokens.Buttons.Primary, TextOnGold, FontPrimary, 28, buttonCaps, CapHeightMarcellus, lit: true);
+        Skin(t, V.Attack, Tokens.Buttons.Combat, TextOnEmber, FontPrimary, 28, buttonCaps, CapHeightMarcellus, lit: true);
+        Skin(t, V.Block, Tokens.Buttons.Block, TextOnGreen, FontPrimary, 28, buttonCaps, CapHeightMarcellus, lit: true);
+        // The life sphere: PlayerPlate gives it its look (its ring and glow follow the prompt).
+        Skin(t, V.LifeRing, Tokens.Buttons.Life(true, Rgb(0xb8894a), 2, null), Text, FontLife, 0, serif, CapHeightMarcellus);
+        foreach (var c in new[] { "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color" })
+            t.SetColor(c, V.LifeRing, Text);
+        // Toggles that are on keep their label bright.
+        foreach (var type in new[] { V.Stop, V.Chip, V.ChipSmall, V.Tile })
         {
-            var on = Box(ButtonSurface, Text, 1, 22);
-            // The same padding as the chip at rest, so pressing it never narrows it.
-            on.ContentMarginLeft = on.ContentMarginRight = 16;
-            on.ContentMarginTop = on.ContentMarginBottom = 6;
-            on.ContentMarginLeft = on.ContentMarginRight = 16;
-            on.ContentMarginTop = on.ContentMarginBottom = 6;
-            t.SetStylebox("pressed", type, on);
-            t.SetStylebox("hover_pressed", type, on);
             t.SetColor("font_pressed_color", type, Text);
             t.SetColor("font_hover_pressed_color", type, Text);
         }
-        var tileOn = Box(new Color(0.118f, 0.102f, 0.055f, 0.75f), Gold, 2, 14, GoldGlow with { A = 0.4f }, 24);
-        tileOn.SetContentMarginAll(16);
-        t.SetStylebox("pressed", V.Tile, tileOn);
-        t.SetStylebox("hover_pressed", V.Tile, tileOn);
-        t.SetColor("font_pressed_color", V.Tile, Text);
-        t.SetColor("font_hover_pressed_color", V.Tile, Text);
-
-        Font? buttonCaps = serifSc == null ? null : new FontVariation { BaseFont = serifSc, SpacingGlyph = 2 };
-        Primary(t, V.Primary, PrimaryGold, TextOnGold, buttonCaps);
-        Primary(t, V.Attack, PrimaryEmber, TextOnEmber, buttonCaps);
-        Primary(t, V.Block, PrimaryGreen, TextOnGreen, buttonCaps);
-
         // ── Panels ───────────────────────────────────────────────────────
         t.SetStylebox("panel", "PanelContainer", new StyleBoxEmpty());
         Panel(t, V.Glass, Box(SurfaceStrong, new Color(1f, 0.886f, 0.667f, 0.3f), 1, 20, new Color(0, 0, 0, 0.7f), 40), 28);
@@ -269,51 +262,58 @@ public static class NightglassTheme
         t.SetStylebox("panel", name, box);
     }
 
-    private static void Pill(GTheme t, string type, Color bg, Color border, Color fg, int size, int radius, Font? font, bool align = false)
+    /// <summary>One button variant on the component (#28): its look in every state, the focus ring
+    /// of the same shape, and content margins that keep the hit area at least
+    /// <see cref="Tokens.ButtonHitMin"/> tall and centre the label on its cap height.</summary>
+    private static void Skin(GTheme t, string type, Majik.Client.Ui.Paint.ButtonLook look, Color fg, int size, int padH, Font? font,
+        float capHeight, int padV = 0, bool lit = false, bool toggle = false)
     {
         if (type != "Button") t.SetTypeVariation(type, "Button");
-        StyleBoxFlat Make(Color b, Color edge)
+        ButtonBox Box(Majik.Client.Ui.Paint.ButtonState s, bool focus = false)
         {
-            var s = Box(b, edge, 1, radius);
-            s.ContentMarginLeft = s.ContentMarginRight = align ? 18 : 16;
-            s.ContentMarginTop = s.ContentMarginBottom = align ? 12 : 6;
-            return s;
+            // The label centres on this state's face: a pressed face drops and its lip collapses.
+            var g = Majik.Client.Ui.Paint.ButtonSkin.Geometry(look, s, 200, ButtonHitMin + look.LipHeight, 1);
+            var (top, bottom) = LabelMargins(font, size, capHeight, padV, g.LipHeight - (g.Face.Y - g.Outer.Y));
+            var b = new ButtonBox(look, s, type, focus);
+            b.ContentMarginLeft = b.ContentMarginRight = padH;
+            b.ContentMarginTop = top;
+            b.ContentMarginBottom = bottom;
+            return b;
         }
-        t.SetStylebox("normal", type, Make(bg, border));
-        t.SetStylebox("hover", type, Make(ButtonSurfaceHover, Brass));
-        t.SetStylebox("pressed", type, Make(ButtonSurfaceHover, Gold));
-        t.SetStylebox("hover_pressed", type, Make(ButtonSurfaceHover, Gold));
-        t.SetStylebox("disabled", type, Make(new Color(bg, bg.A * 0.5f), new Color(border, border.A * 0.6f)));
-        t.SetStylebox("focus", type, FocusRing(radius));
+        t.SetStylebox("normal", type, Box(Majik.Client.Ui.Paint.ButtonState.Rest));
+        t.SetStylebox("hover", type, Box(Majik.Client.Ui.Paint.ButtonState.Hover));
+        // A toggle that is on draws "pressed" (Godot's name for on): the On look. Anything else presses.
+        var pressed = Box(toggle ? Majik.Client.Ui.Paint.ButtonState.On : Majik.Client.Ui.Paint.ButtonState.Pressed);
+        t.SetStylebox("pressed", type, pressed);
+        t.SetStylebox("hover_pressed", type, pressed);
+        t.SetStylebox("disabled", type, Box(Majik.Client.Ui.Paint.ButtonState.Disabled));
+        t.SetStylebox("focus", type, Box(Majik.Client.Ui.Paint.ButtonState.Rest, focus: true));
         t.SetColor("font_color", type, fg);
-        t.SetColor("font_hover_color", type, Text);
-        t.SetColor("font_pressed_color", type, Gold);
-        t.SetColor("font_hover_pressed_color", type, Gold);
-        t.SetColor("font_focus_color", type, Text);
-        t.SetColor("font_disabled_color", type, TextFaint);
+        t.SetColor("font_hover_color", type, lit ? fg : Text);
+        t.SetColor("font_pressed_color", type, lit ? fg : Gold);
+        t.SetColor("font_hover_pressed_color", type, lit ? fg : Gold);
+        t.SetColor("font_focus_color", type, lit ? fg : Text);
+        t.SetColor("font_disabled_color", type, TextMuted);
         t.SetFontSize("font_size", type, size);
         if (font != null) t.SetFont("font", type, font);
     }
 
-    private static void Primary(GTheme t, string type, ButtonPaint paint, Color fg, Font? font)
+    /// <summary>Top and bottom content margins: at least the hit area, the label's cap height on the
+    /// face's centre (<paramref name="lip"/>: how far the face's centre is above the button's, times
+    /// two), never under <paramref name="padV"/>.</summary>
+    public static (int Top, int Bottom) LabelMargins(Font? font, int size, float capHeight, int padV, float lip)
     {
-        t.SetTypeVariation(type, "Button");
-        // A lit object (mockup): vertical gradient, pale inset ring, dark lip, coloured glow.
-        t.SetStylebox("normal", type, Paints.PrimaryButton(paint, "normal", PrimaryHeight));
-        t.SetStylebox("hover", type, Paints.PrimaryButton(paint, "hover", PrimaryHeight));
-        t.SetStylebox("pressed", type, Paints.PrimaryButton(paint, "pressed", PrimaryHeight));
-        t.SetStylebox("hover_pressed", type, Paints.PrimaryButton(paint, "pressed", PrimaryHeight));
-        var disabled = Box(ButtonSurface, BrassLine, 1, PrimaryHeight / 2);
-        disabled.ContentMarginLeft = disabled.ContentMarginRight = 28;
-        t.SetStylebox("disabled", type, disabled);
-        t.SetStylebox("focus", type, FocusRing(PrimaryHeight / 2));
-        foreach (var c in new[] { "font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color" })
-            t.SetColor(c, type, fg);
-        t.SetColor("font_disabled_color", type, TextMuted);
-        t.SetFontSize("font_size", type, FontPrimary);
-        if (font != null) t.SetFont("font", type, font);
+        var ascent = font?.GetAscent(size) ?? size * 0.95f;
+        var descent = font?.GetDescent(size) ?? size * 0.25f;
+        var line = ascent + descent;
+        var total = Math.Max(padV * 2, ButtonHitMin - line);
+        // Godot centres the line box (shifted up by `shift` here); the caps' centre is
+        // (ascent - descent - cap) / 2 below the line box's centre, and the face's centre is lip / 2
+        // above the button's.
+        var shift = (ascent - descent - capHeight * size) / 2 + lip / 2;
+        var top = Mathf.RoundToInt(total / 2 - shift);
+        return (Math.Max(0, top), Math.Max(0, Mathf.RoundToInt(total) - Math.Max(0, top)));
     }
-
     private static Font? LoadFont(string file)
     {
         var path = $"res://assets/fonts/{file}";

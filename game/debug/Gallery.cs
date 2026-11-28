@@ -171,6 +171,9 @@ public partial class Gallery : Node
                 v => v with { TurnNumber = 4, Opponent = v.Opponent with { Life = 14 }, You = v.You with { Life = 9 } },
                 DemoGames.Defeat(me, bot).Take(6), concede: true), null));
         _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), null));
+        // Every button variant in every state (#28), over the main menu.
+        _ends.Add(("85-buttons", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new ButtonGallery())));
+        _ends.Add(("85b-buttons-small", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new ButtonGallery { Part = 1 })));
         _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect), null));
         _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
             n => ((Scenes.DeckSelect)n).FilterBy(Majik.Client.Presentation.Decks.DeckArchetype.Combo)));

@@ -1,6 +1,7 @@
 using Godot;
 using Majik.Client.Game.Theme;
 using Majik.Client.Presentation.Match;
+using Majik.Client.Ui.Paint;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
@@ -142,9 +143,12 @@ public partial class PlayerPlate : VBoxContainer
             "active" => (Tokens.Gold, Tokens.GoldGlow with { A = 0.5f }, 2),
             _ => (Tokens.Rgb(0xb8894a), (Color?)null, 2),
         };
-        foreach (var s in new[] { "normal", "hover", "pressed", "disabled", "hover_pressed" })
-            _life.AddThemeStyleboxOverride(s, Paints.Sphere(_isYou, ring, width, glow, hover: s == "hover"));
-        _life.AddThemeStyleboxOverride("focus", NightglassTheme.Box(new Color(0, 0, 0, 0), Tokens.Focus, 2, 36));
+        // The button component (#28): the ring inside the sphere's edge, the glow round it.
+        var look = Tokens.Buttons.Life(_isYou, ring, width, glow);
+        var name = $"life:{_isYou}:{state}";
+        foreach (var (s, b) in new[] { ("normal", ButtonState.Rest), ("hover", ButtonState.Hover), ("pressed", ButtonState.On), ("hover_pressed", ButtonState.On), ("disabled", ButtonState.Rest) })
+            _life.AddThemeStyleboxOverride(s, new ButtonBox(look, b, name));
+        _life.AddThemeStyleboxOverride("focus", new ButtonBox(look, ButtonState.Rest, name, focus: true));
         _life.MouseDefaultCursorShape = state is "target" or "chosen" ? CursorShape.PointingHand : CursorShape.Arrow;
     }
 }

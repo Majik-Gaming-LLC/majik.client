@@ -61,6 +61,20 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
     public bool Clickable { get; init; }
     public bool Moving { get; init; }
 
+    // ── Painted buttons (#28), on a node with Area = ButtonSkinArea whose Rect is the hit area ──
+    /// <summary>The drawn shape (the outline's outer edge).</summary>
+    public Box? ButtonShape { get; init; }
+    public float RingWidth { get; init; }
+
+    /// <summary>The visible face: the shape less the lip below it (and less the step down when pressed).</summary>
+    public Box? ButtonFace { get; init; }
+
+    /// <summary>How far the ring's outer edge is from the shape's edge (device px, <c>OutlineCheck</c>).</summary>
+    public float OutlineError { get; init; }
+
+    /// <summary>The label's capital letters: its text width by its cap height, where it is drawn.</summary>
+    public Box? LabelCaps { get; init; }
+
     /// <summary>The node is not where its layout put it (position differs from its target).</summary>
     public bool OffTarget { get; init; }
 
@@ -130,13 +144,20 @@ public static class LayoutAuditRules
     public const string TextApart = "text-apart";
     public const string KeycapClear = "keycap-clear";
     public const string BadgeClear = "badge-clear";
+    public const string OutlineFlush = "outline-flush";
+    public const string ButtonTextClear = "button-text-clear";
+    public const string LabelCentred = "label-centred";
+    public const string ButtonHit = "button-hit";
+
+    /// <summary><see cref="AuditNode.Area"/> of a painted button (#28).</summary>
+    public const string ButtonSkinArea = "button-skin";
 
     /// <summary><see cref="AuditNode.Area"/> of a drawn keycap, of a button's label (its text
     /// extent), of a card's P/T plaque and of a card's rules text box.</summary>
     public const string KeycapArea = "keycap", ButtonLabelArea = "button-label", PlaqueArea = "pt-plaque", RulesArea = "rules-text";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -164,6 +185,7 @@ public static class LayoutAuditRules
         CheckRealGame(frame, findings);
         CheckTextApart(frame, findings);
         CheckKeycapsAndPlaques(frame, findings);
+        CheckButtons(frame, findings);
         return findings;
     }
 
@@ -217,6 +239,45 @@ public static class LayoutAuditRules
             if (IsAncestor(a.Path, b.Path) || IsAncestor(b.Path, a.Path)) continue;
             if (OverlapArea(a.Rect, b.Rect, Tolerance) > 0)
                 o.Add(Hard(f, TextApart, a, $"\"{Short(a.Text)}\" runs into \"{Short(b.Text)}\""));
+        }
+    }
+
+    // ── Painted buttons (#28) ───────────────────────────────────────────
+    // The ring's outer edge is the shape's edge (OutlineCheck, within half a device pixel); the
+    // label's caps keep ButtonSkin.TextClearance inside the ring and sit on the face's centre (the
+    // face is the shape above the lip) within LabelCentreTolerance; a button that can be clicked
+    // or focused is at least ButtonSkin.HitMin tall and its hit area is no more than
+    // ButtonSkin.HitSlop past the shape on any side.
+    public const float LabelCentreTolerance = 1.5f;
+
+    private static void CheckButtons(AuditFrame f, List<AuditFinding> o)
+    {
+        foreach (var b in f.Nodes.Where(n => n.Area == ButtonSkinArea && n.ButtonShape != null))
+        {
+            var s = b.ButtonShape!.Value;
+            if (b.OutlineError > Paint.OutlineCheck.Tolerance)
+                o.Add(Hard(f, OutlineFlush, b, $"the ring of \"{Short(b.Text)}\" is {b.OutlineError:0.##} px off the button's edge"));
+            if (b.LabelCaps is { } caps)
+            {
+                var face = b.ButtonFace ?? s;
+                var inset = b.RingWidth + Paint.ButtonSkin.TextClearance;
+                var room = Math.Min(Math.Min(caps.X - s.X, s.X + s.Width - (caps.X + caps.Width)), Math.Min(caps.Y - s.Y, face.Bottom - (caps.Y + caps.Height)));
+                if (room < inset - 0.5f)
+                    o.Add(Hard(f, ButtonTextClear, b, $"the label \"{Short(b.Text)}\" is {room:0.#} px from the edge (at least {inset:0.#})"));
+                var centre = face.Y + face.Height / 2;
+                var mid = caps.Y + caps.Height / 2;
+                if (Math.Abs(mid - centre) > LabelCentreTolerance)
+                    o.Add(Hard(f, LabelCentred, b, $"the label \"{Short(b.Text)}\" sits {mid - centre:+0.#;-0.#} px off the face's centre"));
+            }
+            if (b.Clickable)
+            {
+                var r = b.Rect;
+                var slop = Math.Max(Math.Max(s.X - r.X, r.X + r.Width - (s.X + s.Width)), Math.Max(s.Y - r.Y, r.Y + r.Height - (s.Y + s.Height)));
+                if (r.Height < Paint.ButtonSkin.HitMin - 0.5f)
+                    o.Add(Hard(f, ButtonHit, b, $"\"{Short(b.Text)}\" can be hit only {r.Height:0.#} px tall (at least {Paint.ButtonSkin.HitMin})"));
+                else if (slop > Paint.ButtonSkin.HitSlop + 0.5f)
+                    o.Add(Hard(f, ButtonHit, b, $"\"{Short(b.Text)}\" can be hit {slop:0.#} px past its shape (at most {Paint.ButtonSkin.HitSlop})"));
+            }
         }
     }
 
