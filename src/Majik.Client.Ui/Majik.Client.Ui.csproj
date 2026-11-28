@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Godot-free UI logic for the desktop client: layout math (rows, hand fan, stack),
+       what each prompt looks like on screen, the in-progress selections that become Intents,
+       deck summaries and scripted demo sessions. No Godot reference and no rules logic:
+       every legal id comes from the prompt models. -->
+  <PropertyGroup>
+    <RootNamespace>Majik.Client.Ui</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Majik.Client.Presentation\Majik.Client.Presentation.csproj" />
+  </ItemGroup>
+
+</Project>

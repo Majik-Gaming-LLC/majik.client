@@ -1,0 +1,91 @@
+using Godot;
+using Majik.Client.Game.Theme;
+using static Majik.Client.Game.Theme.UiKit;
+using V = Majik.Client.Game.Theme.NightglassTheme.V;
+
+namespace Majik.Client.Game.Ui;
+
+/// <summary>
+/// The modal shell: a scrim over the screen and one glass panel holding an eyebrow, a title,
+/// a sub line, a body and a row of buttons (Modal.dc.html). Used for choices over hidden or
+/// off-board cards and for settings, the deck list and the log. Clicks never fall through.
+/// </summary>
+public partial class ModalShell : Control
+{
+    private readonly Label _eyebrow;
+    private readonly Label _title;
+    private readonly Label _sub;
+    private readonly HBoxContainer _buttons;
+    private readonly PanelContainer _panel;
+
+    public ModalShell()
+    {
+        this.Full();
+        MouseFilter = MouseFilterEnum.Stop;
+        var scrim = new ColorRect { Color = Tokens.Scrim, MouseFilter = MouseFilterEnum.Ignore }.Full();
+        AddChild(scrim);
+
+        Body = VBox(12);
+        _eyebrow = Label("", V.Eyebrow);
+        _title = Label("", V.ModalTitle, wrap: true);
+        _sub = Label("", V.Sub, wrap: true);
+        _buttons = HBox(12);
+        _buttons.Alignment = BoxContainer.AlignmentMode.Center;
+        var content = VBox(8, _eyebrow, _title, _sub, Body, _buttons);
+        content.GetChild<Control>(4).SizeFlagsVertical = SizeFlags.ShrinkEnd;
+        Body.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _panel = Panel(V.Glass, content);
+
+        var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
+        center.AddChild(_panel);
+        AddChild(center);
+    }
+
+    /// <summary>Where the modal's own content goes.</summary>
+    public VBoxContainer Body { get; }
+
+    /// <summary>The panel's width (its height follows its content).</summary>
+    public float PanelWidth
+    {
+        get => _panel.CustomMinimumSize.X;
+        set => _panel.CustomMinimumSize = new Vector2(value, _panel.CustomMinimumSize.Y);
+    }
+
+    public ModalShell Set(string eyebrow, string title, string sub = "")
+    {
+        _eyebrow.Text = eyebrow;
+        _eyebrow.Visible = eyebrow.Length > 0;
+        _title.Text = title;
+        _sub.Text = sub;
+        _sub.Visible = sub.Length > 0;
+        return this;
+    }
+
+    public void ClearButtons()
+    {
+        foreach (var child in _buttons.GetChildren()) child.QueueFree();
+    }
+
+    public Button AddButton(string text, string variation, Action onPressed)
+    {
+        var b = Button(text, variation, onPressed, variation == V.Primary ? 56 : 52);
+        _buttons.AddChild(b);
+        return b;
+    }
+
+    public void ClearBody()
+    {
+        foreach (var child in Body.GetChildren()) child.QueueFree();
+    }
+
+    /// <summary>Focus the first button so Enter answers the modal.</summary>
+    public void FocusFirstButton()
+    {
+        foreach (var child in _buttons.GetChildren())
+            if (child is Button { Disabled: false } b && !b.IsQueuedForDeletion())
+            {
+                b.CallDeferred(Control.MethodName.GrabFocus);
+                return;
+            }
+    }
+}

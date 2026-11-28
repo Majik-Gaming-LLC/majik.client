@@ -1,0 +1,27 @@
+; Majik desktop client. Hand-written; never opened in the editor GUI.
+config_version=5
+
+[application]
+config/name="Majik"
+config/description="Desktop client for the Majik rules engine"
+run/main_scene="res://scenes/MainMenu.tscn"
+config/features=PackedStringArray("4.7", "C#")
+config/use_custom_user_dir=true
+config/custom_user_dir_name="Majik"
+
+[autoload]
+SessionHost="*res://autoload/SessionHost.tscn"
+
+[display]
+window/size/viewport_width=1440
+window/size/viewport_height=900
+window/size/resizable=true
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[dotnet]
+project/assembly_name="Majik.Client.Game"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

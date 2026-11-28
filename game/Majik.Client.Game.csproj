@@ -1,0 +1,18 @@
+<Project Sdk="Godot.NET.Sdk/4.7.2">
+
+  <!-- The Godot project: renders view state and raises intents. Main thread only.
+       No rules logic; no Majik.Core type other than Majik.Core.Api DTOs/commands. -->
+  <PropertyGroup>
+    <RootNamespace>Majik.Client.Game</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- The Godot SDK adds its own versioned PackageReferences. -->
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\src\Majik.Client.Session\Majik.Client.Session.csproj" />
+    <ProjectReference Include="..\src\Majik.Client.Presentation\Majik.Client.Presentation.csproj" />
+    <ProjectReference Include="..\src\Majik.Client.Ui\Majik.Client.Ui.csproj" />
+  </ItemGroup>
+
+</Project>

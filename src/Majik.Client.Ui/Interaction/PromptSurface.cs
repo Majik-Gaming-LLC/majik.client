@@ -1,0 +1,71 @@
+using Majik.Client.Presentation.Prompts;
+
+namespace Majik.Client.Ui.Interaction;
+
+/// <summary>Where a prompt is answered on screen.</summary>
+public enum PromptSurface
+{
+    /// <summary>On the board itself: click highlighted cards, players or stack objects;
+    /// the action cluster carries the buttons (priority, targets, attackers, blockers, mana).</summary>
+    Board,
+
+    /// <summary>Modal pattern 1: a row of cards plus buttons (mulligan, bottom cards, library
+    /// search, reveal-and-choose, card choices).</summary>
+    ModalRow,
+
+    /// <summary>Modal pattern 2: sort cards into two piles (scry, surveil, split into piles).</summary>
+    ModalPiles,
+
+    /// <summary>Modal pattern 3: an ordered or selectable list (modes, trigger order, ordered
+    /// picks, non-card choices).</summary>
+    ModalList,
+
+    /// <summary>Number entry: X, or damage divided among targets.</summary>
+    Number,
+
+    /// <summary>A yes/no question.</summary>
+    Question,
+
+    /// <summary>A prompt the client cannot answer (unknown shape, or a required pick with
+    /// nothing offered): shows its text, logs it and offers Concede.</summary>
+    Unknown,
+}
+
+public static class PromptSurfaces
+{
+    public static PromptSurface For(PromptModel prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        // A targets prompt with no candidates stays on the board (free selection, the engine
+        // validates); every other empty required pick is a dead end the player can only concede.
+        if (prompt.IsEmptyRequired && prompt is not TargetsPrompt) return PromptSurface.Unknown;
+        return prompt switch
+        {
+            PriorityPrompt or TargetsPrompt or AttackersPrompt or BlockersPrompt or PayManaPrompt => PromptSurface.Board,
+            MulliganPrompt or BottomCardsPrompt or LibraryPickPrompt or RevealPrompt => PromptSurface.ModalRow,
+            ScryPrompt or SurveilPrompt => PromptSurface.ModalPiles,
+            ModePrompt or OrderTriggersPrompt => PromptSurface.ModalList,
+            ChooseXPrompt or DamageDivisionPrompt => PromptSurface.Number,
+            YesNoPrompt => PromptSurface.Question,
+            ChoicePrompt c => ForChoice(c),
+            _ => PromptSurface.Unknown,
+        };
+    }
+
+    private static PromptSurface ForChoice(ChoicePrompt c)
+    {
+        if (c.IsYesNo) return PromptSurface.Question;
+        if (Is(c, "SplitIntoPiles")) return PromptSurface.ModalPiles;
+        if (c.IsOrderAll || Is(c, "OrderedPickN")) return PromptSurface.ModalList;
+        // Card options show as cards; anything else (players, piles, values) as a list.
+        return c.Cards.Count > 0 && c.Options.All(o => c.Cards.Any(card => card.InstanceId == o.Id))
+            ? PromptSurface.ModalRow
+            : PromptSurface.ModalList;
+    }
+
+    private static bool Is(ChoicePrompt c, string kind) => string.Equals(c.Kind, kind, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The engine offers a cancel at this prompt (only alongside pay-mana today).</summary>
+    public static bool CanCancelCast(PromptModel prompt) =>
+        prompt.Raw.ExpectedKinds.Contains("CancelCastCommand");
+}

@@ -1,0 +1,73 @@
+using Majik.Client.Presentation.Cards;
+using Majik.Client.Presentation.Match;
+
+namespace Majik.Client.Ui.Board;
+
+/// <summary>
+/// What the text-only card frame prints (the fallback while no image is cached) and the name
+/// the image cache is asked for. Printed text comes from <see cref="ICardInfoService"/>; the
+/// current power/toughness and counters come from the snapshot (<see cref="CardView"/>).
+/// </summary>
+/// <param name="ImageName">Name to look up an image by; null when no image exists (hidden cards, abilities).</param>
+/// <param name="PowerToughness">Current P/T ("3/2") for creatures, else null.</param>
+/// <param name="Counters">"+1/+1 ×2 · Charge ×1", or null.</param>
+public sealed record CardFace(string Name, string ManaCost, string TypeLine, string RulesText,
+    string? PowerToughness, string? Counters, string? ImageName, bool IsHidden)
+{
+    public static readonly CardFace Hidden = new("", "", "", "", null, null, null, true);
+
+    public static CardFace From(CardView card, ICardInfoService cards)
+    {
+        ArgumentNullException.ThrowIfNull(card);
+        ArgumentNullException.ThrowIfNull(cards);
+        if (card.IsHidden) return Hidden;
+        var info = cards.Get(card.Name);
+        var pt = card.Power is int p && card.Toughness is int t ? $"{p}/{t}" : null;
+        return new CardFace(
+            card.Name,
+            info?.ManaCost ?? card.ManaCost,
+            info?.TypeLine ?? string.Join(' ', card.Types),
+            info?.OracleText ?? "",
+            pt,
+            CountersText(card.Counters),
+            card.Name,
+            false);
+    }
+
+    /// <summary>A card known only by name (deck lists, modal pickers from snapshots).</summary>
+    public static CardFace FromName(string name, ICardInfoService cards, int? power = null, int? toughness = null)
+    {
+        var info = cards.Get(name);
+        var pt = power is int p && toughness is int t ? $"{p}/{t}"
+            : info?.Power is { } ip && info.Toughness is { } it ? $"{ip}/{it}" : null;
+        return new CardFace(name, info?.ManaCost ?? "", info?.TypeLine ?? "", info?.OracleText ?? "", pt, null, name, false);
+    }
+
+    /// <summary>A stack object: a spell shows its card; an ability shows its description on a plain frame.</summary>
+    public static CardFace ForStackItem(StackItemView item, ICardInfoService cards)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        var info = cards.Get(item.Description);
+        if (info != null && item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase))
+            return FromName(item.Description, cards);
+        return new CardFace(Humanize(item.Kind), "", "", item.Description, null, null, null, false);
+    }
+
+    public static string? CountersText(IReadOnlyDictionary<string, int> counters) =>
+        counters.Count == 0 ? null
+            : string.Join(" · ", counters.Where(c => c.Value != 0).OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => $"{c.Key} ×{c.Value}"));
+
+    /// <summary>"TriggeredAbility" → "Triggered ability".</summary>
+    public static string Humanize(string pascal)
+    {
+        if (string.IsNullOrEmpty(pascal)) return pascal;
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < pascal.Length; i++)
+        {
+            var c = pascal[i];
+            if (i > 0 && char.IsUpper(c) && !char.IsUpper(pascal[i - 1])) sb.Append(' ').Append(char.ToLowerInvariant(c));
+            else sb.Append(c);
+        }
+        return sb.ToString();
+    }
+}

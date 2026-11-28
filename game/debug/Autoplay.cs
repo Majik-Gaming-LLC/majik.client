@@ -1,0 +1,183 @@
+using Godot;
+using Majik.Client.Game.Autoload;
+using Majik.Client.Game.Scenes;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Session;
+using Majik.Client.Session.Scripting;
+
+namespace Majik.Client.Game.Debug;
+
+/// <summary>
+/// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
+/// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90]</c>.
+/// Walks the real flow (menu, deck select, loading, match, game over), answers every prompt with
+/// <see cref="SimplePromptAnswerer"/> through the real <see cref="MatchViewModel"/> while the real
+/// scenes render, and exits 0. Exit codes: 1 exception, 2 unanswerable or unknown prompt,
+/// 3 engine fault, 4 no progress, 5 refused too often.
+/// </summary>
+public partial class Autoplay : Node
+{
+    private SimplePromptAnswerer _answerer = null!;
+    private int _gamesWanted;
+    private int _gamesDone;
+    private double _delay;
+    private double _sinceAnswer;
+    private double _sinceProgress;
+    private double _timeout;
+    private double _sceneTime;
+    private Node? _scene;
+    private MatchViewModel? _watched;
+    private PromptModel? _answered;
+    private int _rejections;
+    private bool _done;
+    private Screenshots? _shots;
+    private readonly HashSet<string> _prompted = new();
+
+    public static bool Active { get; private set; }
+
+    public override void _Ready()
+    {
+        Active = true;
+        var a = SessionHost.Instance.Args;
+        _answerer = new SimplePromptAnswerer(a.Get("policy") == "passive" ? AnswerPolicy.Passive : AnswerPolicy.Active);
+        _gamesWanted = a.GetInt("games", 1);
+        _delay = a.GetInt("delay-ms", 40) / 1000.0;
+        _timeout = a.GetInt("timeout-s", 90);
+        if (a.Get("shots") is { Length: > 0 } dir) _shots = new Screenshots(dir);
+        if (_shots != null) AddChild(_shots);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(1, $"unhandled exception: {e.ExceptionObject}");
+        Log($"autoplay: policy={_answerer.Policy} games={_gamesWanted} seed={a.GetInt("seed", 1)}");
+    }
+
+    private static void Log(string line) => GD.Print($"[autoplay] {line}");
+
+    private void Fail(int code, string why)
+    {
+        if (_done) return;
+        _done = true;
+        GD.PrintErr($"[autoplay] FAILED ({code}): {why}");
+        SessionHost.Instance.Quit(code);
+    }
+
+    private void Succeed()
+    {
+        if (_done) return;
+        _done = true;
+        Log("done: exit 0");
+        SessionHost.Instance.Quit(0);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_done || _shots is { Busy: true }) return;
+        var host = SessionHost.Instance;
+        var scene = GetTree().CurrentScene;
+        if (scene != _scene)
+        {
+            _scene = scene;
+            _sceneTime = 0;
+        }
+        _sceneTime += delta;
+        _sinceProgress += delta;
+        if (_sinceProgress > _timeout) { Fail(4, $"no progress for {_timeout} s on {scene?.Name}"); return; }
+
+        try
+        {
+            switch (scene)
+            {
+                case MainMenu when _sceneTime > 0.6:
+                    if (Shot("01-main-menu")) return;
+                    Progress();
+                    host.GoTo(Screens.DeckSelect);
+                    _scene = null;
+                    break;
+                case DeckSelect deck when _sceneTime > 0.8:
+                    var a = host.Args;
+                    deck.Choose(a.Get("deck") ?? "Prowess");
+                    deck.SetBotDeck(a.Get("bot") ?? "Burn");
+                    if (Shot("02-deck-select")) return;
+                    Progress();
+                    deck.StartGame(a.GetInt("seed", 1));
+                    _scene = null;
+                    break;
+                case Match:
+                    DriveMatch(host, delta);
+                    break;
+                case GameOver over when _sceneTime > 0.8:
+                    var r = host.LastResult!;
+                    Log($"game {_gamesDone + 1} over: {r.Ended.Outcome} turn {r.FinalView.TurnNumber} seed {r.Options.Seed}");
+                    if (r.Ended.Outcome == GameOutcome.Faulted) { Fail(3, $"engine fault: {r.Ended.FaultText}"); return; }
+                    if (Shot($"90-game-over-{_gamesDone + 1}")) return;
+                    _gamesDone++;
+                    Progress();
+                    if (_gamesDone >= _gamesWanted) Succeed();
+                    else
+                    {
+                        over.PlayAgain();
+                        _scene = null;
+                    }
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Fail(1, ex.ToString());
+        }
+    }
+
+    private void Progress() => _sinceProgress = 0;
+
+    /// <summary>Queue a screenshot (once per name); true while it is being taken.</summary>
+    private bool Shot(string name) => _shots?.Take(name) ?? false;
+
+    private void DriveMatch(SessionHost host, double delta)
+    {
+        var vm = host.ViewModel;
+        if (vm == null) return;
+        if (vm != _watched)
+        {
+            _watched = vm;
+            _answered = null;
+            vm.Changed += Progress;
+        }
+        if (vm.Ended != null || vm.IsSubmitting) return;
+        var prompt = vm.CurrentPrompt;
+        if (prompt == null) return;
+        if (prompt is UnknownPrompt u) { Fail(2, $"unknown prompt: {u.Reason}"); return; }
+        if (prompt.IsEmptyRequired && prompt is not TargetsPrompt) { Fail(2, $"required pick with nothing offered: {prompt.Text}"); return; }
+
+        if (ReferenceEquals(prompt, _answered))
+        {
+            // Same prompt still up: either it was refused (try again) or the reply is in flight.
+            if (vm.LastRejection == null) return;
+            if (++_rejections > 50) { Fail(5, $"refused {_rejections} times; last: {vm.LastRejection}"); return; }
+            Log($"refused: {vm.LastRejection}");
+        }
+
+        _sinceAnswer += delta;
+        if (_sinceAnswer < _delay) return;
+        if (GetTree().CurrentScene is Match match && match.TryDebugShot(prompt, _shots, _prompted)) return;
+
+        var state = host.Session?.GetState();
+        if (state == null) return;
+        GameCommandAnswer(vm, prompt, state);
+    }
+
+    private void GameCommandAnswer(MatchViewModel vm, PromptModel prompt, Majik.Core.Api.Dtos.GameStateDto state)
+    {
+        Majik.Core.Api.Commands.GameCommand command;
+        try
+        {
+            command = _answerer.Answer(prompt.Raw, state);
+        }
+        catch (UnanswerablePromptException ex)
+        {
+            Fail(2, $"unanswerable: {ex.Message}");
+            return;
+        }
+        _answered = prompt;
+        _sinceAnswer = 0;
+        _ = vm.Submit(command);
+    }
+}

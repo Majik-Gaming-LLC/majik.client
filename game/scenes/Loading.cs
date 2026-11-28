@@ -1,0 +1,50 @@
+using Godot;
+using Majik.Client.Game.Autoload;
+using Majik.Client.Game.Theme;
+using static Majik.Client.Game.Theme.UiKit;
+using V = Majik.Client.Game.Theme.NightglassTheme.V;
+
+namespace Majik.Client.Game.Scenes;
+
+/// <summary>Shown while the engine starts on a background task (card pool, decks, opening hands).</summary>
+public partial class Loading : Control
+{
+    private Label _title = null!;
+    private Label _sub = null!;
+    private Button _back = null!;
+    private double _t;
+
+    public override void _Ready()
+    {
+        AddChild(new TableBackground().Full());
+        var o = SessionHost.Instance.Options;
+        _title = Label("Shuffling up", V.Title, HorizontalAlignment.Center);
+        _sub = Label(o == null ? "" : $"{o.PlayerDeck} against {o.BotDeck}. Loading the card pool and dealing opening hands.",
+            V.Sub, HorizontalAlignment.Center, wrap: true).MinSize(560, 0);
+        _back = Button("Back to deck select", V.Secondary, Back, 52);
+        _back.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
+        var box = VBox(18, Label("Play against the bot", V.Eyebrow, HorizontalAlignment.Center), _title, _sub, _back);
+        var centre = new CenterContainer().Full();
+        centre.AddChild(box);
+        AddChild(centre);
+    }
+
+    public override void _Process(double delta)
+    {
+        var host = SessionHost.Instance;
+        if (host.StartError is { } error)
+        {
+            _title.Text = "The game could not start";
+            _sub.Text = error;
+            return;
+        }
+        _t += delta;
+        _title.Text = "Shuffling up" + new string('.', 1 + (int)(_t * 2) % 3);
+    }
+
+    private void Back()
+    {
+        SessionHost.Instance.AbandonStart();
+        SessionHost.Instance.GoTo(Screens.DeckSelect);
+    }
+}
