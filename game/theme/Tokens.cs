@@ -14,7 +14,7 @@ public static class Tokens
     public static readonly Color TableMid = Rgb(0x143246);
     public static readonly Color TableOuter = Rgb(0x0a1826);
     public static readonly Color TableEdge = Rgb(0x05090f);
-    public static readonly Color VictoryCentre = Rgb(0x5a4a1c);
+    public static readonly Color VictoryCentre = Rgb(0x7a5a1c); // mockup End: a warm amber glow behind the result
     public static readonly Color DefeatCentre = Rgb(0x1d3a5a);
     public static readonly Color DrawCentre = Rgb(0x3a3f46);
 

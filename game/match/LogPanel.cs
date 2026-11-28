@@ -136,6 +136,7 @@ public partial class PreviewPanel : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         AddChild(_card);
+        _card.FrameHeightChanged += () => Callable.From(Layout).CallDeferred();
         _hint = Label("Hover any card to enlarge it", V.Muted, HorizontalAlignment.Center, wrap: true);
         AddChild(_hint);
         _note.Visible = false;

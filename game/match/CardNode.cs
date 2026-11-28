@@ -253,6 +253,9 @@ public partial class CardNode : Control
     /// preview, which grows downward to show the whole rules text before its type shrinks.</summary>
     public float FrameHeight { get; private set; } = Canonical.Y;
 
+    /// <summary>The frame grew or shrank (the preview re-lays itself out; an image arriving resets it).</summary>
+    public event Action? FrameHeightChanged;
+
     /// <summary>Preview: the tallest frame its panel has room for (canonical pixels).</summary>
     public float PreviewMaxHeight { get; set; } = Canonical.Y;
 
@@ -261,6 +264,7 @@ public partial class CardNode : Control
         height = Mathf.Round(height);
         if (Mathf.IsEqualApprox(height, FrameHeight)) return;
         FrameHeight = height;
+        FrameHeightChanged?.Invoke();
         var size = new Vector2(Canonical.X, height);
         _frame.Size = _body.Size = _shadow.Size = _glow.Size = size;
         _full.Size = size - new Vector2(Tokens.FramePad * 2, Tokens.FramePad * 2);
@@ -572,7 +576,8 @@ public partial class CardNode : Control
         _textBox.SizeFlagsStretchRatio = 1.2f;
         _artWin.CustomMinimumSize = new Vector2(0, _preview ? Tokens.PreviewArtMin : 0);
         _text.ClipText = true;
-        if (_preview) FitPreviewText();
+        if (_preview && !_art.Visible) FitPreviewText();
+        else if (_preview) SetFrameHeight(Canonical.Y);
         else
         {
             SetFrameHeight(Canonical.Y);
@@ -755,6 +760,7 @@ public partial class CardNode : Control
             _imageName = printed.ImageName;
             _art.Texture = null;
             _art.Visible = false;
+            if (_preview) UpdateFrameParts();
             _artRing.Visible = false;
             _frame.Visible = true;
             UpdateShadow();
@@ -772,6 +778,7 @@ public partial class CardNode : Control
     {
         _art.Texture = texture;
         _art.Visible = true;
+        SetFrameHeight(Canonical.Y); // an image is the card as printed: no grown frame
         _artRing.Visible = true;
         _frame.Visible = false;
         UpdateShadow();
