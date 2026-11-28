@@ -54,7 +54,8 @@ public abstract class ModalController : PromptController
     {
         Shell = new ModalShell();
         Screen.ModalLayer.AddChild(Shell);
-        Cluster.Set(Prompt.Text, "Answer in the window above the table.");
+        // The question lives only in the modal; the status area stays short and neutral.
+        Cluster.Set("Answer the question", "");
         Cluster.SetPrimary("Answer above", null);
         Cluster.SetSecondary();
         Rebuild();

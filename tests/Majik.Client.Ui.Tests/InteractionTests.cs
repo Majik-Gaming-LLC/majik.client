@@ -255,13 +255,35 @@ public class InteractionTests
     }
 
     [Fact]
-    public void PriorityCopy_StackDecidesTheWords()
+    public void PriorityCopy_TheirSpellOnTop_SaysItResolvesIfYouPass_AndTheButtonPasses()
     {
         var bolt = new StackItemView(Guid.NewGuid(), "Spell", Make.Bot, "Lightning Bolt", false);
-        PriorityCopy.Heading(Make.Priority(), Make.View(stack: [bolt])).Should().Be("Respond to Lightning Bolt?");
-        PriorityCopy.Primary(Make.View(stack: [bolt])).Should().Be("Resolve");
-        PriorityCopy.Primary(Make.View()).Should().Be("Pass");
+        var view = Make.View(stack: [bolt]);
+        PriorityCopy.Heading(Make.Priority(), view).Should().Be("Bot's Lightning Bolt will resolve if you pass");
+        PriorityCopy.Primary(view).Should().Be("Pass");
     }
+
+    [Fact]
+    public void PriorityCopy_TheirTriggerOnTop_NamesIt()
+    {
+        var trigger = new StackItemView(Guid.NewGuid(), "TriggeredAbility", Make.Bot, "Thundering Falls trigger", false);
+        var view = Make.View(stack: [trigger]);
+        PriorityCopy.Heading(Make.Priority(), view).Should().Be("Bot's Thundering Falls trigger will resolve if you pass");
+        PriorityCopy.Primary(view).Should().Be("Pass");
+    }
+
+    [Fact]
+    public void PriorityCopy_YourSpellOnTop_ResolvesWhenBothPass()
+    {
+        var dart = new StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Lava Dart", false);
+        var view = Make.View(stack: [dart]);
+        PriorityCopy.Heading(Make.Priority(), view).Should().Be("Your Lava Dart resolves if Bot passes too");
+        PriorityCopy.Primary(view).Should().Be("Resolve");
+    }
+
+    [Fact]
+    public void PriorityCopy_EmptyStack_KeepsPass_TheDataDoesNotSayWhatComesNext() =>
+        PriorityCopy.Primary(Make.View()).Should().Be("Pass");
 }
 
 public class RejectionTextTests

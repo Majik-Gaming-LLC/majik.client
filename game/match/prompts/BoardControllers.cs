@@ -32,7 +32,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 
     private void Show()
     {
-        Cluster.Set(PriorityCopy.Heading(prompt, View), PriorityCopy.Hint(prompt));
+        Cluster.Set(PriorityCopy.Heading(prompt, View), PriorityCopy.Hint(prompt, View));
         Cluster.SetPrimary(PriorityCopy.Primary(View) + "  ·  Space", () => Submit(Intents.Pass()));
         Cluster.SetSecondary(FullControlToggle(Screen));
         Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
