@@ -4,6 +4,9 @@
        No rules logic; no Majik.Core type other than Majik.Core.Api DTOs/commands. -->
   <PropertyGroup>
     <RootNamespace>Majik.Client.Game</RootNamespace>
+    <!-- Stated here (not only in Directory.Build.props) so Godot's editor-mode project
+         upgrade, which runs on export, does not insert its own default framework. -->
+    <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <!-- The Godot SDK adds its own versioned PackageReferences. -->
     <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>

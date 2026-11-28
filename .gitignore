@@ -37,6 +37,9 @@ packages/
 .mono/
 *.import
 export_presets.cfg.bak
+# Script UIDs Godot writes in editor mode (exports); scenes reference scripts by path.
+*.cs.uid
+*.csproj.old
 
 # Local tool downloads (Godot binaries/export templates fetched by tools/get-godot.ps1)
 tools/godot/
