@@ -167,7 +167,9 @@ public partial class BoardView : Control
         var hand = view.You.Hand.Where(c => !c.IsHidden).ToList();
         var lifted = hand.Select(c => c.Highlight is CardHighlight.Playable or CardHighlight.Selectable).ToList();
         var hover = _hoverKey is Guid hk ? hand.FindIndex(c => c.InstanceId == hk) : -1;
-        var fan = HandFanLayout.Arrange(hand.Count, BoxOf(HandBand), Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover);
+        // The window's bottom edge, in board coordinates: the fan keeps the top of each card above it.
+        var fan = HandFanLayout.Arrange(hand.Count, BoxOf(HandBand), Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover,
+            visibleBottom: GetViewportRect().Size.Y - GetGlobalRect().Position.Y);
         for (var i = 0; i < hand.Count; i++)
             wants.Add(new Want(hand[i].InstanceId, hand[i], null, BoardZone.Hand, fan[i], 6000 + fan[i].Z, true, 0));
         // How much of each covered hand card's left edge stays in view (canonical pixels).

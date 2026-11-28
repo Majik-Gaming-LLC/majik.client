@@ -280,7 +280,7 @@ public partial class Match : Control
         _inlay.SetLine((a.End.Y + b.Position.Y) / 2 - o.Y, c.Position.X - o.X, c.End.X - o.X, combat);
         // The opponent's hand over the top edge, across the battlefield column.
         _oppHand.Position = new Vector2(c.Position.X - o.X, 0);
-        _oppHand.Size = new Vector2(c.Size.X, 40);
+        _oppHand.Size = new Vector2(c.Size.X, OppHandRow.Peek + 4);
         _oppHand.SetCount(Vm.View.Opponent.HandCount);
     }
 

@@ -19,6 +19,23 @@ public static class HandFanLayout
 
     public const float MinCardScale = 0.75f;
 
+    /// <summary>At rest, at least this much of every card (from its top, measured at its lowest
+    /// corner) stays above the window's bottom edge: the name line, the art and the type line.</summary>
+    public const float MinRestVisible = 0.62f;
+
+    /// <summary>How much of the card, measured down from its top edge, is above
+    /// <paramref name="visibleBottom"/>. A tilted card (rotated about its centre) is measured at
+    /// the corner that hangs lowest.</summary>
+    public static float VisibleFraction(Placement p, float visibleBottom)
+    {
+        var a = MathF.Abs(p.RotationDegrees) * MathF.PI / 180f;
+        var r = p.Rect;
+        var centreY = r.Y + r.Height / 2;
+        // A point a fraction f down the card, at its lower side: centre + (f - 0.5) h cos a + (w / 2) sin a.
+        var f = ((visibleBottom - centreY - r.Width / 2 * MathF.Sin(a)) / (r.Height * MathF.Cos(a))) + 0.5f;
+        return Math.Clamp(f, 0f, 1f);
+    }
+
     /// <param name="count">Cards in hand.</param>
     /// <param name="region">The hand's band; cards are centred in it and their tops start at its top.</param>
     /// <param name="cardWidth">Base card width.</param>
@@ -27,7 +44,7 @@ public static class HandFanLayout
     /// <param name="hoverIndex">The hovered card, or -1.</param>
     /// <param name="minOverlap">Cards always overlap by at least this much.</param>
     public static IReadOnlyList<Placement> Arrange(int count, Box region, float cardWidth, float cardHeight,
-        IReadOnlyList<bool>? lifted = null, int hoverIndex = -1, float minOverlap = 24f)
+        IReadOnlyList<bool>? lifted = null, int hoverIndex = -1, float minOverlap = 24f, float? visibleBottom = null)
     {
         if (count <= 0) return [];
         // Step between card origins: overlap at least minOverlap, more when the hand is wide.
@@ -62,6 +79,24 @@ public static class HandFanLayout
                 z = count + 1;
             }
             result[i] = new Placement(new Box(left + step * i, y, cardWidth, cardHeight), tilt, z);
+        }
+        if (visibleBottom is { } bottom)
+        {
+            // Raise the whole fan (all but a hovered card, which is already up) until every card
+            // shows at least MinRestVisible.
+            var raise = 0f;
+            for (var i = 0; i < count; i++)
+                if (i != hoverIndex && VisibleFraction(result[i], bottom) < MinRestVisible)
+                {
+                    var a = MathF.Abs(result[i].RotationDegrees) * MathF.PI / 180f;
+                    var r = result[i].Rect;
+                    var need = r.Y + r.Height / 2 + r.Width / 2 * MathF.Sin(a) + (MinRestVisible - 0.5f) * r.Height * MathF.Cos(a) - bottom;
+                    raise = Math.Max(raise, need);
+                }
+            if (raise > 0)
+                for (var i = 0; i < count; i++)
+                    if (i != hoverIndex)
+                        result[i] = result[i] with { Rect = result[i].Rect with { Y = result[i].Rect.Y - raise } };
         }
         return result;
     }

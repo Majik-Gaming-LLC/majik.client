@@ -9,7 +9,8 @@ namespace Majik.Client.Game.Table;
 /// covers the opponent's permanents.</summary>
 public partial class OppHandRow : Control
 {
-    private const float CardW = 40, CardH = 56, Peek = 28;
+    // The board's small-card size (Tokens.CardLand), 42% of it showing: enough to read as cards.
+    public const float CardW = 72, CardH = 100, Peek = 42;
     private int _count;
     private readonly Label _more;
 
@@ -44,15 +45,19 @@ public partial class OppHandRow : Control
             var rect = new Rect2(b.X, b.Y, b.Width, b.Height);
             DrawStyleBox(back, rect);
             // A small brass lozenge, the only mark on the back.
-            var c = rect.GetCenter() + new Vector2(0, CardH * 0.25f);
-            DrawColoredPolygon([c + new Vector2(0, -5), c + new Vector2(4, 0), c + new Vector2(0, 5), c + new Vector2(-4, 0)], Tokens.BrassLine);
+            // An inner brass frame and a lozenge in the part that shows.
+            var inner = rect.Grow(-5);
+            DrawRect(inner, Tokens.BrassLine with { A = 0.35f }, false, 1);
+            var c = new Vector2(rect.GetCenter().X, Peek / 2 + 2);
+            DrawColoredPolygon([c + new Vector2(0, -8), c + new Vector2(6, 0), c + new Vector2(0, 8), c + new Vector2(-6, 0)], Tokens.BrassLine);
         }
-        _more.Visible = r.Overflow > 0;
-        if (r.Overflow > 0 && r.Backs.Count > 0)
+        // The count, always: "6 cards" (more than seven backs are not drawn).
+        _more.Visible = _count > 0 && r.Backs.Count > 0;
+        if (_more.Visible)
         {
-            _more.Text = $"+{r.Overflow}";
+            _more.Text = _count == 1 ? "1 card" : $"{_count} cards";
             _more.ResetSize();
-            _more.Position = new Vector2(r.Backs[0].X - _more.Size.X - 6, Mathf.Max(0, Peek - _more.Size.Y));
+            _more.Position = new Vector2(r.Backs[0].X - _more.Size.X - 8, (Peek - _more.Size.Y) / 2);
         }
     }
 }

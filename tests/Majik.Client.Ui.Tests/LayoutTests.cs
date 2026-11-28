@@ -129,6 +129,32 @@ public class LayoutTests
         p.Max(x => x.Rect.Right).Should().BeLessThanOrEqualTo(band.Right + 0.01f);
     }
 
+    // The match's hand band: 166 px tall, the window's bottom edge 14 px below it (1440x900 base;
+    // 1280x720 keeps the height and widens the band). Also a band squeezed to 100 px.
+    [Theory]
+    [InlineData(1, 680, 180)] [InlineData(4, 680, 180)] [InlineData(7, 680, 180)] [InlineData(10, 680, 180)]
+    [InlineData(1, 840, 180)] [InlineData(4, 840, 180)] [InlineData(7, 840, 180)] [InlineData(10, 840, 180)]
+    [InlineData(10, 680, 100)] [InlineData(4, 840, 100)]
+    public void Hand_AtRest_ShowsTheTopOfEveryCard_NameArtAndTypeLine(int count, float bandWidth, float toBottom)
+    {
+        var band = new Box(0, 700, bandWidth, 166);
+        var bottom = band.Y + toBottom;
+        var p = HandFanLayout.Arrange(count, band, 140, 195, visibleBottom: bottom);
+
+        foreach (var card in p)
+            HandFanLayout.VisibleFraction(card, bottom).Should().BeGreaterThanOrEqualTo(HandFanLayout.MinRestVisible - 0.001f);
+    }
+
+    [Fact]
+    public void VisibleFraction_MeasuresDownTheCardAtItsLowestCorner()
+    {
+        var upright = new Placement(new Box(0, 0, 100, 200), 0, 0);
+        HandFanLayout.VisibleFraction(upright, 120).Should().BeApproximately(0.6f, 0.001f);
+        HandFanLayout.VisibleFraction(upright, 500).Should().Be(1f);
+        var tilted = upright with { RotationDegrees = 6 };
+        HandFanLayout.VisibleFraction(tilted, 120).Should().BeLessThan(0.6f);
+    }
+
     [Fact]
     public void Stack_ManyObjects_CompressIntoTheColumn()
     {
