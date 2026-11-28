@@ -166,8 +166,12 @@ public sealed record CardView(
 /// <param name="SourceCardId">The card it comes from (the spell's card, an ability's source),
 /// the instance id the viewer saw in a hand or on the battlefield; null when there is none or
 /// it is in a zone hidden from the viewer.</param>
+/// <param name="RulesText">An ability's text (CR 113.1); null for spells and when hidden.</param>
+/// <param name="AbilityId">The ability it comes from; <c>TriggeredAbilityTriggeredPayload.AbilityId</c>
+/// names the same id.</param>
 public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, string Description, bool IsSelectable,
-    IReadOnlyList<StackTargetView> Targets, bool IsBeingCast = false, Guid? SourceCardId = null)
+    IReadOnlyList<StackTargetView> Targets, bool IsBeingCast = false, Guid? SourceCardId = null,
+    string? RulesText = null, Guid? AbilityId = null)
 {
     public StackItemView(Guid id, string kind, Guid? controllerId, string description, bool isSelectable)
         : this(id, kind, controllerId, description, isSelectable, []) { }

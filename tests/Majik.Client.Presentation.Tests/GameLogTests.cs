@@ -143,42 +143,50 @@ public class GameLogTests
     }
 
     [Fact]
-    public void ALandThatEntersTapped_IsOneLine()
-    {
-        var vents = Guid.NewGuid();
-        Visible(
-            ("CardMovedEvent", new { cardId = vents, cardName = "Steam Vents", ownerId = Me, from = "Hand", to = "Battlefield" }),
-            ("PermanentTappedEvent", new { permanentId = vents, permanentName = "Steam Vents", controllerId = Me, causedById = Me }))
+    public void ALandThatEntersTapped_SaysSo_FromTheMovePayload() =>
+        Visible(("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Steam Vents", ownerId = Me, from = "Hand", to = "Battlefield", tapped = true }))
             .Should().Equal("Steam Vents enters the battlefield tapped");
-    }
 
     [Fact]
-    public void ALandThatEntersTapped_WithAnEtbTrigger_IsStillOneLine()
-    {
-        var parlor = Guid.NewGuid();
-        Visible(
-            ("CardMovedEvent", new { cardId = parlor, cardName = "Elegant Parlor", ownerId = Me, from = "Hand", to = "Battlefield" }),
-            ("TriggeredAbilityTriggeredEvent", new { sourceId = parlor, sourceName = "Elegant Parlor", controllerId = Me }),
-            ("PermanentTappedEvent", new { permanentId = parlor, permanentName = "Elegant Parlor", controllerId = Me, causedById = Me }))
-            .Should().Equal("Elegant Parlor enters the battlefield tapped", "Elegant Parlor's ability triggers");
-    }
-
-    [Fact]
-    public void ATapAfterAPriorityWindow_IsNotEnteringTapped()
+    public void ATapAfterEntering_IsATap_NotEnteringTapped()
     {
         var mountain = Guid.NewGuid();
         Visible(
-            ("CardMovedEvent", new { cardId = mountain, cardName = "Mountain", ownerId = Me, from = "Hand", to = "Battlefield" }),
-            ("PriorityReceivedEvent", new { playerId = Me }),
+            ("CardMovedEvent", new { cardId = mountain, cardName = "Mountain", ownerId = Me, from = "Hand", to = "Battlefield", tapped = false }),
             ("PermanentTappedEvent", new { permanentId = mountain, permanentName = "Mountain", controllerId = Me, causedById = Me }),
-            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = mountain, sourceName = "Mountain", mana = "R" }))
+            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = mountain, sourceName = "Mountain", mana = "{R}" }))
             .Should().Equal("Mountain enters the battlefield", "You tap Mountain for {R}");
     }
 
     [Fact]
-    public void ACancelledCast_ReturnsToItsOwnersHand() =>
-        Line("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Solitude", ownerId = Bot, from = "Stack", to = "Hand" })
-            .Should().Be("Solitude returns to Bot's hand");
+    public void ACancelledCast_PrintsNothing()
+    {
+        var solitude = Guid.NewGuid();
+        var plains = Guid.NewGuid();
+        Visible(
+            ("CardMovedEvent", new { cardId = solitude, cardName = "Solitude", ownerId = Bot, from = "Hand", to = "Stack" }),
+            ("PermanentTappedEvent", new { permanentId = plains, permanentName = "Plains", controllerId = Bot, causedById = Bot }),
+            ("ManaAbilityActivatedEvent", new { playerId = Bot, sourceId = plains, sourceName = "Plains", mana = "{W}" }),
+            ("CardMovedEvent", new { cardId = solitude, cardName = "Solitude", ownerId = Bot, from = "Stack", to = "Hand" }))
+            .Should().BeEmpty();
+        _vm.Log.Should().Contain(l => l.IsMinor && l.Text.Contains("cancelled", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASpellBouncedFromTheStack_AfterItWasCast_IsStillSaid()
+    {
+        var bolt = Guid.NewGuid();
+        Visible(
+            ("CardMovedEvent", new { cardId = bolt, cardName = "Lightning Bolt", ownerId = Bot, from = "Hand", to = "Stack" }),
+            ("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Lightning Bolt", cardId = bolt, cardName = "Lightning Bolt" }),
+            ("CardMovedEvent", new { cardId = bolt, cardName = "Lightning Bolt", ownerId = Bot, from = "Stack", to = "Hand" }))
+            .Should().Equal("Bot casts Lightning Bolt", "Lightning Bolt returns to Bot's hand");
+    }
+
+    [Fact]
+    public void Damage_NamesItsSource_FromThePayload() =>
+        Line("DamageDealtEvent", new { sourceInstanceId = Guid.NewGuid(), sourceName = "Lava Dart", amount = 1, targetInstanceId = _guide.InstanceId, targetIsPlayer = false })
+            .Should().Be("Lava Dart deals 1 damage to Goblin Guide");
 
     [Fact]
     public void APlayerAsDamageSource_AgreesWithYou() =>
@@ -254,8 +262,10 @@ public class GameLogTests
     [Fact]
     public void TriggeredAbilityTriggered_AndItsMaskedShape()
     {
-        Line("TriggeredAbilityTriggeredEvent", new { abilityId = Guid.NewGuid(), controllerId = Bot, sourceId = Guid.NewGuid(), sourceName = "Eidolon of the Great Revel", text = "..." })
-            .Should().Be("Eidolon of the Great Revel's ability triggers");
+        var ability = Guid.NewGuid();
+        Line("TriggeredAbilityTriggeredEvent", new { abilityId = ability, controllerId = Bot, sourceId = Guid.NewGuid(), sourceName = "Eidolon of the Great Revel", text = "..." })
+            .Should().Be("Eidolon of the Great Revel triggers");
+        _vm.Log.Last(l => l.EventType == "TriggeredAbilityTriggeredEvent").Link.Should().Be(ability, "the line links to the stack entry with this AbilityId");
         Line("TriggeredAbilityTriggeredEvent", new { abilityId = Guid.NewGuid(), controllerId = Bot, hidden = true })
             .Should().Be("An ability of a hidden card triggers");
     }

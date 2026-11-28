@@ -103,6 +103,12 @@ public partial class Match : Control
         _stackInfo = Label("", V.Small, wrap: true);
         var stackCol = VBox(10, _stackCaption, stackRegion, _stackInfo).MinSize(214, 0);
         _log = new LogPanel().Expand(true, true);
+        // Hovering a trigger's log line shows its stack entry (by AbilityId) like hovering it.
+        _log.LinkHovered += ability =>
+        {
+            var entry = ability is Guid a ? Vm.View.Stack.FirstOrDefault(s => s.AbilityId == a) : null;
+            OnBoardHover(entry != null ? Board.NodeOf(entry.Id) : null);
+        };
         var upper = HBox(14, stackCol, _log).Expand(true, true);
         Cluster = new ActionCluster();
         var right = VBox(14, upper, Cluster).MinSize(416, 0);
@@ -211,8 +217,12 @@ public partial class Match : Control
                 case "SpellCounteredEvent" when IdOf(e, "stackId") is Guid stack:
                     Board.MarkCountered(stack);
                     break;
-                case "TriggeredAbilityTriggeredEvent" when IdOf(e, "sourceId") is Guid source:
-                    Board.Pulse(source);
+                // The trigger's source pulses, and its stack entry when it is already there
+                // (linked by AbilityId; the event comes before the push).
+                case "TriggeredAbilityTriggeredEvent":
+                    if (IdOf(e, "sourceId") is Guid source) Board.Pulse(source);
+                    if (IdOf(e, "abilityId") is Guid ability && Vm.View.Stack.FirstOrDefault(s => s.AbilityId == ability) is { } entry)
+                        Board.Pulse(entry.Id);
                     break;
             }
         }

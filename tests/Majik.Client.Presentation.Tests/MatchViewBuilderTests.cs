@@ -195,6 +195,16 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void StackAbility_CarriesItsTextAndAbilityId()
+    {
+        var ability = Guid.NewGuid();
+        var trigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", Bot, "Thundering Falls trigger", RulesText: "When this land enters, surveil 1.", AbilityId: ability);
+        var item = MatchViewBuilder.Build(State(Me, Player(Me, "Me"), Player(Bot, "Bot"), stack: [trigger]), Me, null).Stack.Single();
+        item.RulesText.Should().Be("When this land enters, surveil 1.");
+        item.AbilityId.Should().Be(ability);
+    }
+
+    [Fact]
     public void PayMana_WithItsPaymentView_SaysWhatItPaysFor()
     {
         var bolt = Guid.NewGuid();

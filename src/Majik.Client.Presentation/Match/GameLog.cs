@@ -10,7 +10,9 @@ namespace Majik.Client.Presentation.Match;
 /// <param name="IsMinor">A line a UI may hide by default: bookkeeping (steps, phases, priority,
 /// costs, layer effects), events whose payload carries nothing to say, and lines another line
 /// already says (a tap folded into its mana ability or attack, targets folded into the cast).</param>
-public sealed record LogEntry(long Seq, string EventType, string Text, bool IsMinor);
+/// <param name="Link">A triggered ability's id (<see cref="StackItemView.AbilityId"/>): the line
+/// stands for that stack entry.</param>
+public sealed record LogEntry(long Seq, string EventType, string Text, bool IsMinor, Guid? Link = null);
 
 /// <summary>
 /// Events become log lines, formatted only from the event payloads plus names seen in earlier
@@ -84,7 +86,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             "StackObjectResolvedEvent" => Resolved(p),
             "AbilityActivatedEvent" => $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "activate")} {(Str(p, "sourceName") is { Length: > 0 } s ? s : "an ability")}",
             // The source can be a player id (the engine names the controller for some spells).
-            "DamageDealtEvent" => $"{(IsYou(Id(p, "sourceInstanceId")) ? "You deal" : Card(p, "sourceInstanceId", null, "A source") + " deals")} {Int(p, "amount")} damage to {Target(p, "targetInstanceId", Bool(p, "targetIsPlayer"))}",
+            "DamageDealtEvent" => $"{(IsYou(Id(p, "sourceInstanceId")) ? "You deal" : Card(p, "sourceInstanceId", "sourceName", "A source") + " deals")} {Int(p, "amount")} damage to {Target(p, "targetInstanceId", Bool(p, "targetIsPlayer"))}",
             "CounterAddedEvent" => $"{Card(p, "targetInstanceId", null, "A permanent")} gets {Int(p, "amount")} {Str(p, "counterType")} counter{(Int(p, "amount") == 1 ? "" : "s")}",
             "ContinuousEffectAddedEvent" => $"{Str(p, "sourceName")}: {Str(p, "description")}",
             "ContinuousEffectRemovedEvent" => $"{Str(p, "sourceName")}: {Str(p, "description")} ends",
@@ -92,7 +94,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             "ManaAbilityActivatedEvent" => ManaAbility(p),
             "TriggeredAbilityTriggeredEvent" => Bool(p, "hidden")
                 ? "An ability of a hidden card triggers"
-                : $"{Card(p, "sourceId", "sourceName", "A permanent")}'s ability triggers",
+                : $"{Card(p, "sourceId", "sourceName", "A permanent")} triggers",
             "AttackersDeclaredEvent" => $"{Subject(p, "attackingPlayerId")} {Verb(p, "attackingPlayerId", "declare")} attackers",
             "BlockersDeclaredEvent" => $"{Subject(p, "defendingPlayerId")} {Verb(p, "defendingPlayerId", "declare")} blockers",
             "CreatureAttacksEvent" => $"{Card(p, "attackerId", "attackerName", "A creature")} attacks {Defender(p)}",
@@ -126,21 +128,21 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             Fold(type, p, _entries.Count - 1);
             return;
         }
-        // A tap waits to be folded into the next mana ability, so it does not end a mana line.
-        // A permanent that enters tapped (a tap right after it enters; only its ETB triggers between):
-        // one line, "Steam Vents enters the battlefield tapped".
-        if (type == "PermanentTappedEvent" && _entered is { } en && en.Id == Id(p, "permanentId")
-            // Nothing in between but bookkeeping, and no priority window (a tap after one is a
-            // player tapping it, e.g. for mana).
-            && Enumerable.Range(en.Index + 1, _entries.Count - en.Index - 1)
-                .All(i => (_entries[i].IsMinor || _entries[i].EventType == "TriggeredAbilityTriggeredEvent")
-                          && !_entries[i].EventType.StartsWith("Priority", StringComparison.Ordinal)))
+        // A cancelled cast (CR 601.2 / 732): the card went hand -> stack, and comes back with no
+        // SpellCast in between. Nothing happened; the lines of that attempt become minor.
+        if (type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") == "Hand"
+            && Id(p, "cardId") is Guid back && _castStarts.Remove(back, out var started))
         {
-            _entries[en.Index] = _entries[en.Index] with { Text = _entries[en.Index].Text + " tapped" };
-            _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
-            _entered = null;
+            for (var i = started; i < _entries.Count; i++)
+                if (_entries[i].EventType is "ManaAbilityActivatedEvent" or "PermanentTappedEvent" or "CardMovedEvent")
+                    _entries[i] = _entries[i] with { IsMinor = true };
+            _entries.Add(new LogEntry(e.Seq, e.Type, $"{text} (a cancelled cast)", IsMinor: true));
+            _mana = null;
             return;
         }
+        if (type == "CardMovedEvent" && Str(p, "from") == "Hand" && Str(p, "to") == "Stack" && Id(p, "cardId") is Guid casting)
+            _castStarts[casting] = index;
+        if (type == "SpellCastEvent" && Id(p, "cardId") is Guid cast) _castStarts.Remove(cast);
         // A permanent spell resolving then entering: one line, "Goblin Guide enters the battlefield".
         if (type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") == "Battlefield"
             && _resolved is { } rs && Str(p, "cardName") is { Length: > 0 } entering && rs.Name == entering
@@ -149,7 +151,6 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             _entries[rs.Index] = _entries[rs.Index] with { Text = text };
             _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
             _resolved = null;
-            _entered = Id(p, "cardId") is Guid id ? (rs.Index, id) : null;
             return;
         }
         // The engine may move the card before reporting the resolution: the enters line already says it.
@@ -174,10 +175,9 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         }
         _resolved = !minor ? (type == "StackObjectResolvedEvent" && Str(p, "kind") == "Spell" && Str(p, "description") is { Length: > 0 } d
             ? (index, d) : null) : _resolved;
-        if (!minor && type != "TriggeredAbilityTriggeredEvent") _entered = type == "CardMovedEvent" && Str(p, "to") == "Battlefield" && Id(p, "cardId") is Guid entered
-            ? (index, entered) : null;
         if (!minor && type != "PermanentTappedEvent") _mana = null;
-        _entries.Add(new LogEntry(e.Seq, e.Type, text, minor));
+        _entries.Add(new LogEntry(e.Seq, e.Type, text, minor,
+            type == "TriggeredAbilityTriggeredEvent" ? Id(p, "abilityId") : null));
         if (type == "ManaAbilityActivatedEvent") _mana = new ManaLine(index, Id(p, "playerId"), [ManaSource(p)], [ManaOf(p)], ManaVerb(p));
         Fold(type, p, index);
     }
@@ -210,14 +210,13 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 
     private string ManaSource(JsonElement p) => Card(p, "sourceId", "sourceName", "a permanent");
 
-    private (int Index, Guid Id)? _entered;
+    // Cards moved hand -> stack whose SpellCast has not come yet: where that attempt's lines start.
+    private readonly Dictionary<Guid, int> _castStarts = new();
     private (int Index, string Name)? _resolved;
     private (int Index, string Name)? _fromStack;
 
-    // Mana in cost notation; a bare "GC" (some payloads) becomes "{G}{C}".
-    private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m
-        ? m.Contains('{') ? m : string.Concat(m.Where(char.IsLetterOrDigit).Select(c => $"{{{c}}}"))
-        : "mana";
+    // Mana in cost notation; every mana string on the wire is braced (CR 107.4).
+    private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m ? m : "mana";
 
     private string ManaVerb(JsonElement p) => Id(p, "sourceId") is Guid s && _openTaps.ContainsKey(s) ? "tap" : "activate";
 
@@ -358,7 +357,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         var card = Card(p, "cardId", "cardName");
         return to switch
         {
-            "Battlefield" => $"{card} enters the battlefield",
+            "Battlefield" => Bool(p, "tapped") ? $"{card} enters the battlefield tapped" : $"{card} enters the battlefield",
             "Graveyard" when from == "Stack" => $"{card} goes to {Owner(p)} graveyard",
             "Graveyard" => $"{card} is put into {Owner(p)} graveyard from {Zone(from)}",
             "Exile" => $"{card} is exiled from {Zone(from)}",

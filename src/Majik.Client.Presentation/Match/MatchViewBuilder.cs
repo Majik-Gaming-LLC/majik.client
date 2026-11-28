@@ -35,7 +35,8 @@ public static class MatchViewBuilder
             // array); the view is top first (CR 405.2: the last object put on resolves first).
             Stack: state.Stack.Reverse()
                 .Select(s => new StackItemView(s.Id, s.Kind, s.ControllerId, s.Description, marks.Selectable.Contains(s.Id),
-                    (s.Targets ?? []).Select(t => new StackTargetView(t.Id, t.Kind)).ToList(), s.IsBeingCast, s.SourceCardId))
+                    (s.Targets ?? []).Select(t => new StackTargetView(t.Id, t.Kind)).ToList(), s.IsBeingCast, s.SourceCardId,
+                    s.RulesText, s.AbilityId))
                 .ToList(),
             Seq: state.Seq);
     }

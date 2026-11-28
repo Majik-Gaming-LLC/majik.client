@@ -73,7 +73,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             return FromName(item.Description, cards);
         // The description is the title (it stays when the small frame drops its rules text);
         // the kind is the type line.
-        return new CardFace(item.Description, "", Humanize(item.Kind), "", null, null, null, false)
+        return new CardFace(item.Description, "", Humanize(item.Kind), item.RulesText ?? "", null, null, null, false)
         {
             Source = source is { IsHidden: false, IsFaceDown: false } ? From(source, cards) with { Counters = null, PowerToughness = null } : null,
         };

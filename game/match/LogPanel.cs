@@ -15,13 +15,18 @@ public partial class LogPanel : PanelContainer
     private readonly RichTextLabel _text;
     private readonly Button _newEntries;
     private int _count = -1;
+
+    /// <summary>The pointer is over a linked line (a trigger's AbilityId), or left it (null).</summary>
+    public event Action<Guid?>? LinkHovered;
     // False only after the player scrolls away from the newest line (wheel, drag, keys).
     private bool _following = true;
 
     public LogPanel()
     {
         ThemeTypeVariation = V.Log;
-        _text = new RichTextLabel { BbcodeEnabled = true, SelectionEnabled = false, ScrollActive = true, ScrollFollowing = true };
+        _text = new RichTextLabel { BbcodeEnabled = true, SelectionEnabled = false, ScrollActive = true, ScrollFollowing = true, MetaUnderlined = false };
+        _text.MetaHoverStarted += meta => LinkHovered?.Invoke(Guid.TryParse(meta.AsString(), out var id) ? id : null);
+        _text.MetaHoverEnded += _ => LinkHovered?.Invoke(null);
         _text.SizeFlagsVertical = SizeFlags.ExpandFill;
         _text.AddThemeConstantOverride("line_separation", 6);
         _newEntries = Button("New entries ↓", V.Chip, JumpToEnd, 30);
@@ -79,7 +84,8 @@ public partial class LogPanel : PanelContainer
                 if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
                 text = Colour(text, bot, Tokens.BotName);
                 text = Colour(text, you, Tokens.YouName);
-                lines.Add(ManaBbcode.Pips(text));
+                text = ManaBbcode.Pips(text);
+                lines.Add(e.Link is Guid link ? $"[url={link}]{text}[/url]" : text);
             }
         }
         _text.Text = string.Join('\n', lines);
@@ -125,11 +131,14 @@ public partial class PreviewPanel : Control
         if (face?.Peek is { } peek) face = peek;
         // An ability on the stack: its source card in full (the stack entry carries no ability
         // text of its own), and what is on the stack under it.
+        // An ability on the stack: with its text, the ability itself over its card (all of the
+        // text); without, its source card in full.
+        _card.AbilityTextLines = 12;
         if (face?.Source is { } source)
         {
             _note.Visible = true;
             _note.Text = $"On the stack: {face.Name} ({face.TypeLine.ToLowerInvariant()})";
-            face = source;
+            if (face.RulesText.Length == 0) face = source;
         }
         if (face == null || (face.IsHidden && !face.IsFaceDown))
         {

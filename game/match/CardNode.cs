@@ -172,7 +172,12 @@ public partial class CardNode : Control
         _abilityTitle.MaxLinesVisible = 3;
         _abilityTitle.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _abilityKind = Label("", V.Small, HorizontalAlignment.Center);
-        _abilityPanel = Panel(V.BadgePanel, VBox(2, _abilityTitle, _abilityKind));
+        // The ability's own text (StackObjectDto.RulesText), cut with an ellipsis on the board;
+        // the enlarged preview shows it whole.
+        _abilityText = Label("", V.CardText, HorizontalAlignment.Left, wrap: true);
+        _abilityText.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _abilityText.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _abilityPanel = Panel(V.BadgePanel, VBox(2, _abilityTitle, _abilityKind, _abilityText));
         _abilityPanel.MouseFilter = MouseFilterEnum.Ignore;
         _abilityPanel.Visible = false;
         AddChild(_abilityPanel);
@@ -424,7 +429,10 @@ public partial class CardNode : Control
     private readonly Label _uprightName;
     private readonly Panel _abilityScrim;
     private readonly PanelContainer _abilityPanel;
-    private readonly Label _abilityTitle, _abilityKind;
+    private readonly Label _abilityTitle, _abilityKind, _abilityText;
+
+    /// <summary>Lines of ability text shown on the stack card (more in the preview).</summary>
+    public int AbilityTextLines { get; set; } = 4;
     private bool _bottomStrip;
 
     private void UpdateAbilityPanel(float k)
@@ -436,6 +444,9 @@ public partial class CardNode : Control
         if (!show) return;
         _abilityTitle.Text = Face.Name;
         _abilityKind.Text = Face.TypeLine;
+        _abilityText.Text = Face.RulesText;
+        _abilityText.Visible = Face.RulesText.Length > 0;
+        _abilityText.MaxLinesVisible = AbilityTextLines;
         // Readable at any card scale: laid out at on-screen size, across the card's lower half.
         var width = (Canonical.X - 12) / k;
         _abilityPanel.Scale = new Vector2(k, k);
@@ -443,7 +454,9 @@ public partial class CardNode : Control
         _abilityPanel.ResetSize();
         var size = _abilityPanel.GetCombinedMinimumSize();
         _abilityPanel.Size = size;
-        _abilityPanel.Position = new Vector2(6, Canonical.Y * 0.58f - size.Y * k / 2);
+        // Centred low on the card, kept inside it.
+        var y = Mathf.Clamp(Canonical.Y * 0.6f - size.Y * k / 2, 6, Canonical.Y - size.Y * k - 6);
+        _abilityPanel.Position = new Vector2(6, Mathf.Max(6, y));
     }
 
     // A turned text frame (tapped, about 90 degrees) shows its name upright instead of sideways.
