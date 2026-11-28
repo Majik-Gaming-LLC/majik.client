@@ -16,18 +16,18 @@ public sealed class HandTabTests
         HandTab.For(60, W, "Opt", "{U}", true, false).Should().Be(new HandTab.Tab(Cost: true, Name: false));
 
     [Fact]
-    public void ACoveredImageCard_WhoseNameIsCut_ShowsCostAndName() =>
-        HandTab.For(60, W, "Expressive Iteration", "{U}{R}", true, false).Should().Be(new HandTab.Tab(true, true));
+    public void ACoveredImageCard_ShowsOnlyItsCost_NeverAName() =>
+        HandTab.For(60, W, "Expressive Iteration", "{U}{R}", true, false).Should().Be(new HandTab.Tab(true, false));
 
     [Fact]
     public void ATextFrame_ShowsTheName() =>
         HandTab.For(60, W, "Opt", "{U}", false, false).Should().Be(new HandTab.Tab(true, true));
 
     [Fact]
-    public void ALand_HasNoCostChip_AndNoTabWhileItsNameShows()
+    public void ALand_WithAnImage_HasNoTab()
     {
         HandTab.For(80, W, "Mountain", "", true, false).Any.Should().BeFalse();
-        HandTab.For(40, W, "Mountain", "", true, false).Should().Be(new HandTab.Tab(false, true));
+        HandTab.For(40, W, "Mountain", "", true, false).Any.Should().BeFalse(); // an image card never gets a name tab
     }
 
     [Fact]

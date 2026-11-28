@@ -60,13 +60,13 @@ if ($DesignReview) {
     $worst = 0
     foreach ($size in '1440x900', '1280x720') {
         $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
-        & $godot --path $game -- @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery") + $only) *> "$dr\gallery-$size.log"
+        & $godot --path $game -- @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery", "--audit=$dr\audit\gallery-$size", "--audit-layer=gallery-$size") + $only) *> "$dr\gallery-$size.log"
         Write-Host "   gallery $size exit $LASTEXITCODE"
         $worst = [math]::Max($worst, $LASTEXITCODE)
         foreach ($p in $plays) {
             $run = "play-$($p[0])-vs-$($p[1])-s$($p[2])".ToLower()
             & $godot --path $game -- '--autoplay' '--via-ui=mouse' '--online' '--await-images' "--resolution=$size" "--seed=$($p[2])" `
-                "--deck=$($p[0])" "--bot=$($p[1])" "--live=$dr\$size\$run" '--turns=12' '--timeout-s=120' *> "$dr\$run-$size.log"
+                "--deck=$($p[0])" "--bot=$($p[1])" "--live=$dr\$size\$run" '--turns=12' '--timeout-s=120' "--audit=$dr\audit\$run-$size" "--audit-layer=$run-$size" *> "$dr\$run-$size.log"
             Write-Host "   $run $size exit $LASTEXITCODE"
             $worst = [math]::Max($worst, $LASTEXITCODE)
         }

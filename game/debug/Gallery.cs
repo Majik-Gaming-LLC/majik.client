@@ -537,6 +537,22 @@ public static class DemoBoards
             LegalActions = new LegalActionsDto([bigHand[4].InstanceId], bigHand.Where((_, i) => i % 5 != 4).Take(6).Select(c => c.InstanceId).ToList(), []),
         });
 
+        // Real-game regressions (round 3): ten different opponent lands and a full hidden hand (the
+        // land row must stop before the card backs and their count); and the bot attacking when
+        // nothing can block, with a card previewed (no line across the preview; the hint says
+        // what happens next).
+        var tenLands = new[] { "Sacred Foundry", "Mountain", "Arid Mesa", "Inspiring Vantage", "Plains", "Sunbaked Canyon",
+            "Battlefield Forge", "Rugged Prairie", "Clifftop Retreat", "Sundown Pass" }.Select(n => Land(n, "RW")).ToList();
+        yield return ("50b-stress-opp-lands-hidden-hand", State(oppField: tenLands, oppHand: 7), P(me, "PassPriorityCommand"));
+        var loneAttacker = guide with { Tapped = true };
+        var noBlocks = State(myField: [.. myLands], oppField: [loneAttacker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        Hovers["54-no-blockers-bot-attacks"] = myLands[0].InstanceId;
+        yield return ("54-no-blockers-bot-attacks", noBlocks, P(me, "DeclareBlockersCommand") with
+        {
+            AttackerIds = [loneAttacker.InstanceId],
+            EligibleBlockerIds = [],
+        });
+
         // Declare blockers on the bot's turn: Goblin Guide and Eidolon attack.
         var attackingGuide = guide with { Tapped = true };
         var attackingEidolon = eidolon with { Tapped = true };

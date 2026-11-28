@@ -28,6 +28,24 @@ public partial class OppHandRow : Control
         QueueRedraw();
     }
 
+    /// <summary>Left edge (local x) of what the row shows for <paramref name="count"/> cards in a row
+    /// <paramref name="width"/> wide: the count label left of the backs. Null with no cards.</summary>
+    public float? LeftEdge(int count, float width)
+    {
+        var r = HiddenHandLayout.Layout(count, width, CardW, CardH, Peek);
+        if (r.Backs.Count == 0) return null;
+        var font = _more.GetThemeFont("font");
+        var size = _more.GetThemeFontSize("font_size");
+        var label = font.GetStringSize(count == 1 ? "1 card" : $"{count} cards", HorizontalAlignment.Left, -1, size).X;
+        return r.Backs[0].X - label - 8;
+    }
+
+    /// <summary>The part of the row that shows (the backs' visible strip and the count), local.</summary>
+    public Rect2? Occupied { get; private set; }
+
+    /// <summary>The same in global coordinates (the layout audit's "hidden-hand" area).</summary>
+    public Rect2? OccupiedGlobal => Occupied is { } o && Visible ? new Rect2(GetGlobalRect().Position + o.Position, o.Size) : null;
+
     public override void _Draw()
     {
         var r = HiddenHandLayout.Layout(_count, Size.X, CardW, CardH, Peek);
@@ -44,6 +62,8 @@ public partial class OppHandRow : Control
             var c = new Vector2(rect.GetCenter().X, rect.End.Y - Peek / 2);
             DrawColoredPolygon([c + new Vector2(0, -9), c + new Vector2(7, 0), c + new Vector2(0, 9), c + new Vector2(-7, 0)], Tokens.BrassLineStrong);
         }
+        Occupied = r.Backs.Count == 0 ? null
+            : new Rect2(r.Backs[0].X, 0, r.Backs[^1].X + r.Backs[^1].Width - r.Backs[0].X, Peek);
         // The count, always: "6 cards" (more than seven backs are not drawn).
         _more.Visible = _count > 0 && r.Backs.Count > 0;
         if (_more.Visible)
@@ -51,6 +71,7 @@ public partial class OppHandRow : Control
             _more.Text = _count == 1 ? "1 card" : $"{_count} cards";
             _more.ResetSize();
             _more.Position = new Vector2(r.Backs[0].X - _more.Size.X - 8, (Peek - _more.Size.Y) / 2);
+            Occupied = Occupied!.Value.Merge(new Rect2(_more.Position, _more.Size));
         }
     }
 }

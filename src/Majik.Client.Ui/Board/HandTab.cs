@@ -58,7 +58,9 @@ public static class HandTab
     {
         if (hidden || visibleWidth is not float v || v >= cardWidth - 12 || string.IsNullOrEmpty(name)) return default;
         var hasCost = !string.IsNullOrEmpty(manaCost) && costCovered;
-        var nameCut = printedNameEnd is float end ? v < end : !showsImage || v < PrintedNameEnd(name, cardWidth);
+        // With an image the visible strip already shows the printed name (or is too narrow to read,
+        // when only the cost helps): never a name tab over a real card.
+        var nameCut = !showsImage && (printedNameEnd is float end ? v < end : true);
         return new Tab(hasCost, nameCut);
     }
 }

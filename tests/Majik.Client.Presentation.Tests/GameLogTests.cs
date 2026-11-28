@@ -120,6 +120,161 @@ public class GameLogTests
         Visible(("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "Spell", description = "Lightning Bolt" }))
             .Should().Equal("Lightning Bolt resolves");
 
+    // The engine runs an object's effects, then reports it resolved (StackResolver), all after
+    // the last pass (CR 117.4, 608.2).
+    [Fact]
+    public void AnAbilityResolvingAfterItsEffects_IsNotSaidAgain()
+    {
+        var mountain = Guid.NewGuid();
+        Visible(
+            ("PriorityPassedEvent", new { playerId = Me }),
+            ("AllPlayersPassedEvent", new { }),
+            ("CardRevealedEvent", new { cardId = mountain, cardName = "Mountain", playerId = Me, from = "Library", reason = "Goblin Guide" }),
+            ("CardMovedEvent", new { cardId = mountain, cardName = "Mountain", ownerId = Me, from = "Library", to = "Hand" }),
+            ("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "TriggeredAbility", description = "Goblin Guide trigger" }))
+            .Should().Equal("You reveal Mountain", "Mountain is put into your hand from library");
+        _vm.Log.Should().Contain(l => l.IsMinor && l.Text == "Goblin Guide's trigger resolves", "kept, folded");
+    }
+
+    [Fact]
+    public void AnAbilityResolvingWithNothingToShow_StillSaysSo() =>
+        Visible(
+            ("AllPlayersPassedEvent", new { }),
+            ("ContinuousEffectAddedEvent", new { sourceInstanceId = Guid.NewGuid(), sourceName = "", layer = "PowerToughness", description = "continuous effect" }),
+            ("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "TriggeredAbility", description = "Slickshot Show-Off trigger" }))
+            .Should().Equal("Slickshot Show-Off's trigger resolves");
+
+    [Fact]
+    public void LinesBeforeTheLastPass_AreNotAResolutionsEffects() =>
+        Visible(
+            ("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Mountain", ownerId = Bot, from = "Hand", to = "Battlefield" }),
+            ("PriorityPassedEvent", new { playerId = Bot }),
+            ("AllPlayersPassedEvent", new { }),
+            ("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "TriggeredAbility", description = "Thundering Falls trigger" }))
+            .Should().Equal("Mountain enters the battlefield", "Thundering Falls' trigger resolves");
+
+    [Fact]
+    public void ASacrifice_AndItsMoveToTheGraveyard_AreOneLine()
+    {
+        var bauble = Guid.NewGuid();
+        Visible(
+            ("CardMovedEvent", new { cardId = bauble, cardName = "Mishra's Bauble", ownerId = Me, from = "Battlefield", to = "Graveyard", types = new[] { "Artifact" } }),
+            ("PermanentSacrificedEvent", new { playerId = Me, cardId = bauble, cardName = "Mishra's Bauble", wasToken = false }))
+            .Should().Equal("You sacrifice Mishra's Bauble");
+        var guide = Guid.NewGuid();
+        Visible(
+            ("PermanentSacrificedEvent", new { playerId = Bot, cardId = guide, cardName = "Goblin Guide", wasToken = false }),
+            ("CardMovedEvent", new { cardId = guide, cardName = "Goblin Guide", ownerId = Bot, from = "Battlefield", to = "Graveyard", types = new[] { "Creature" } }))
+            .Should().Equal("Bot sacrifices Goblin Guide");
+    }
+
+    [Fact]
+    public void AnotherCardGoingToTheGraveyard_IsNotFoldedIntoASacrifice() =>
+        Visible(
+            ("CardMovedEvent", new { cardId = Guid.NewGuid(), cardName = "Goblin Guide", ownerId = Bot, from = "Battlefield", to = "Graveyard", types = new[] { "Creature" } }),
+            ("PermanentSacrificedEvent", new { playerId = Me, cardId = Guid.NewGuid(), cardName = "Mishra's Bauble", wasToken = false }))
+            .Should().Equal("Goblin Guide dies", "You sacrifice Mishra's Bauble");
+
+    /// <summary>A fetch land as the engine reports it (seed-2 Prowess mirror): the costs
+    /// (CR 602.2h), the activation, the passes, then the search's lines and the resolution.</summary>
+    private (string, object)[] Crack(Guid player, Guid? fetched, string fetchedName, int? life = 1, bool tapped = false,
+        string[]? fetchedTypes = null, (string, object)[]? response = null)
+    {
+        var mesa = Guid.NewGuid();
+        var stack = Guid.NewGuid();
+        const string ability = "Arid Mesa: search library for Mountain or Plains and put onto battlefield";
+        var events = new List<(string, object)>
+        {
+            ("PermanentTappedEvent", new { permanentId = mesa, permanentName = "Arid Mesa", controllerId = player, causedById = player }),
+        };
+        if (life is int n) events.Add(("LifePaidEvent", new { playerId = player, amount = n, wasCost = true }));
+        events.AddRange(new (string, object)[]
+        {
+            ("CardMovedEvent", new { cardId = mesa, cardName = "Arid Mesa", ownerId = player, from = "Battlefield", to = "Graveyard", types = new[] { "Land" } }),
+            ("PermanentSacrificedEvent", new { playerId = player, cardId = mesa, cardName = "Arid Mesa", wasToken = false }),
+            ("StackObjectAddedEvent", new { stackId = stack, controllerId = player, kind = "ActivatedAbility", description = ability }),
+            ("AbilityActivatedEvent", new { controllerId = player, sourceInstanceId = mesa, sourceName = "Arid Mesa" }),
+            ("CostsPaidEvent", new { stackId = stack, controllerId = player, costs = new[] { "Tap Arid Mesa", "Pay 1 life", "Sacrifice Arid Mesa" } }),
+            ("PriorityPassedEvent", new { playerId = player }),
+        });
+        if (response != null) events.AddRange(response);
+        events.AddRange(new (string, object)[]
+        {
+            ("AllPlayersPassedEvent", new { }),
+            ("CardMovedEvent", new { cardId = fetched, cardName = fetchedName, ownerId = player, from = "Library", to = "Battlefield", tapped, types = fetchedTypes ?? new[] { "Land" } }),
+            ("LibraryShuffledEvent", new { playerId = player, cardCount = 40, reason = "fetch-land" }),
+            ("StackObjectResolvedEvent", new { stackId = stack, controllerId = player, kind = "ActivatedAbility", description = ability }),
+        });
+        return events.ToArray();
+    }
+
+    [Fact]
+    public void CrackingAFetchLand_IsOneLine()
+    {
+        Visible(Crack(Bot, Guid.NewGuid(), "Mountain"))
+            .Should().Equal("Bot cracks Arid Mesa for Mountain (pays 1 life)", "Bot shuffles their library");
+        _vm.Log.Should().Contain(l => l.IsMinor && l.Text == "Bot sacrifices Arid Mesa", "the folded lines are kept, minor");
+        _vm.Log.Should().Contain(l => l.IsMinor && l.Text == "Mountain enters the battlefield");
+        _vm.Log.Should().Contain(l => l.IsMinor && l.Text.EndsWith(" resolves", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CrackingAFetchLand_ForAShockLand_KeepsTheShockPayment()
+    {
+        var events = Crack(Me, Guid.NewGuid(), "Steam Vents").ToList();
+        // CR 614.12: the shock land's "pay 2 life" is paid as it enters.
+        events.Insert(events.FindIndex(e => e.Item1 == "AllPlayersPassedEvent") + 1,
+            ("LifePaidEvent", new { playerId = Me, amount = 2, wasCost = true }));
+        Visible(events.ToArray())
+            .Should().Equal("You crack Arid Mesa for Steam Vents (pay 1 life)", "You pay 2 life", "You shuffle your library");
+    }
+
+    [Fact]
+    public void CrackingAFetchLand_WithoutALifePayment_SaysNoLife() =>
+        Visible(Crack(Bot, Guid.NewGuid(), "Mountain", life: null))
+            .Should().Equal("Bot cracks Arid Mesa for Mountain", "Bot shuffles their library");
+
+    [Fact]
+    public void CrackingAFetchLand_ForALandThatEntersTapped_KeepsTheEnterLine() =>
+        Visible(Crack(Bot, Guid.NewGuid(), "Mountain", tapped: true))
+            .Should().Equal("Bot cracks Arid Mesa (pays 1 life)", "Mountain enters the battlefield tapped", "Bot shuffles their library");
+
+    [Fact]
+    public void CrackingAFetchLand_ForAWithheldName_SaysALand_OnlyWhenThePayloadSaysLand()
+    {
+        Visible(Crack(Bot, null, "", fetchedTypes: ["Land"]))
+            .Should().Equal("Bot cracks Arid Mesa for a land (pays 1 life)", "Bot shuffles their library");
+        Visible(Crack(Bot, null, "", fetchedTypes: []))
+            .Should().Equal("Bot cracks Arid Mesa (pays 1 life)", "a card enters the battlefield", "Bot shuffles their library");
+    }
+
+    [Fact]
+    public void CrackingAFetchLand_WithAResponseInBetween_DoesNotRewriteTheEarlierLine() =>
+        Visible(Crack(Bot, Guid.NewGuid(), "Mountain", response: [
+                ("SpellCastEvent", new { stackId = Guid.NewGuid(), controllerId = Me, kind = "Spell", description = "Lightning Bolt", cardName = "Lightning Bolt" })]))
+            .Should().Equal("Bot cracks Arid Mesa (pays 1 life)", "You cast Lightning Bolt", "Mountain enters the battlefield", "Bot shuffles their library");
+
+    [Fact]
+    public void ACrackThatFindsNothing_StillSaysTheAbilityResolved()
+    {
+        var events = Crack(Bot, Guid.NewGuid(), "Mountain").Where(e => e.Item1 is not ("LibraryShuffledEvent")).ToList();
+        events.RemoveAll(e => e.Item1 == "CardMovedEvent" && e.Item2.ToString()!.Contains("Library", StringComparison.Ordinal));
+        Visible(events.ToArray())
+            .Should().Equal("Bot cracks Arid Mesa (pays 1 life)", "Arid Mesa: search library for Mountain or Plains and put onto battlefield resolves");
+    }
+
+    [Fact]
+    public void SacrificingANonLandForItsAbility_IsNotACrack()
+    {
+        var bauble = Guid.NewGuid();
+        Visible(
+            ("PermanentTappedEvent", new { permanentId = bauble, permanentName = "Mishra's Bauble", controllerId = Me, causedById = Me }),
+            ("CardMovedEvent", new { cardId = bauble, cardName = "Mishra's Bauble", ownerId = Me, from = "Battlefield", to = "Graveyard", types = new[] { "Artifact" } }),
+            ("PermanentSacrificedEvent", new { playerId = Me, cardId = bauble, cardName = "Mishra's Bauble", wasToken = false }),
+            ("AbilityActivatedEvent", new { controllerId = Me, sourceInstanceId = bauble, sourceName = "Mishra's Bauble" }))
+            .Should().Equal("You sacrifice Mishra's Bauble", "You activate Mishra's Bauble");
+    }
+
     [Fact]
     public void Sections_AreChronological_WithTurnHeaders_AndNoMinorLines()
     {

@@ -72,6 +72,13 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
 
     /// <summary>A banner that belongs to a column (the "Fizzled" caption in "stack"): it stays inside it.</summary>
     public string? BannerIn { get; init; }
+
+    /// <summary>What part of the screen this node is or belongs to: "preview", "hidden-hand" (the
+    /// opponent's card backs and their count), "log", "hand-tab".</summary>
+    public string? Area { get; init; }
+
+    /// <summary>A drawn line or arrow, from (X1, Y1) to (X2, Y2).</summary>
+    public (float X1, float Y1, float X2, float Y2)? Segment { get; init; }
 }
 
 /// <summary>The prompt side of a frame: what the screen must let the player answer.</summary>
@@ -105,9 +112,13 @@ public static class LayoutAuditRules
     public const string Orphaned = "nothing-orphaned";
     public const string NoDefectText = "no-defect-text";
     public const string ColumnsApart = "columns-apart";
+    public const string ArrowsClear = "arrows-clear-preview";
+    public const string HiddenHandClear = "hidden-hand-clear";
+    public const string NoTruncatedTab = "no-truncated-hand-tab";
+    public const string Ellipsis = "ellipsis";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, Ellipsis];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -132,11 +143,51 @@ public static class LayoutAuditRules
         CheckOrphans(frame, findings);
         CheckDefectText(frame, findings);
         CheckColumns(frame, findings);
+        CheckRealGame(frame, findings);
         return findings;
     }
 
     private static AuditFinding Hard(AuditFrame f, string rule, AuditNode n, string detail) =>
         new(f.Scene, rule, Severity.Hard, n.Path, n.Rect, detail);
+
+    // ── Rules a real game broke while the scripted scenes passed ────────
+    // No arrow or line crosses the preview panel; no battlefield card runs under the opponent's
+    // card backs or their count; a hand tab never shows a cut name. Any other text cut with "…"
+    // (outside the log, which may wrap) is a warning listed in the report.
+    private static void CheckRealGame(AuditFrame f, List<AuditFinding> o)
+    {
+        foreach (var preview in f.Nodes.Where(n => n.Area == "preview"))
+        foreach (var arrow in f.Nodes.Where(n => n.Segment != null))
+            if (SegmentHits(arrow.Segment!.Value, preview.Rect))
+                o.Add(Hard(f, ArrowsClear, arrow, "an arrow or line crosses the preview panel"));
+        foreach (var backs in f.Nodes.Where(n => n.Area == "hidden-hand"))
+        foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.Zone == BoardZone.Battlefield))
+            if (OverlapArea(card.Rect, backs.Rect, Tolerance) > 0)
+                o.Add(Hard(f, HiddenHandClear, card, "a battlefield card runs under the opponent's hidden hand"));
+        foreach (var n in f.Nodes.Where(n => n.Text is { } t && t.TrimEnd().EndsWith('…')
+            && !EllipsisCopy.Any(c => t.TrimEnd().EndsWith(c, StringComparison.Ordinal))))
+        {
+            if (n.Area == "hand-tab") o.Add(Hard(f, NoTruncatedTab, n, $"a hand tab shows a cut name: \"{Short(n.Text)}\""));
+            else if (n.Area != "log") o.Add(new(f.Scene, Ellipsis, Severity.Warning, n.Path, n.Rect, $"text cut with an ellipsis: \"{Short(n.Text)}\""));
+        }
+    }
+
+    /// <summary>Copy that ends with an ellipsis on purpose (a wait in progress), not a cut.</summary>
+    public static readonly string[] EllipsisCopy = ["is deciding…", "Working…", "Casting…"];
+
+    /// <summary>The segment passes through the box (Liang–Barsky clip).</summary>
+    public static bool SegmentHits((float X1, float Y1, float X2, float Y2) s, Box b)
+    {
+        float t0 = 0, t1 = 1, dx = s.X2 - s.X1, dy = s.Y2 - s.Y1;
+        foreach (var (p, q) in new[] { (-dx, s.X1 - b.X), (dx, b.Right - s.X1), (-dy, s.Y1 - b.Y), (dy, b.Bottom - s.Y1) })
+        {
+            if (p == 0) { if (q < 0) return false; continue; }
+            var r = q / p;
+            if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; }
+            else { if (r < t0) return false; if (r < t1) t1 = r; }
+        }
+        return t0 < t1;
+    }
 
     // ── No defect text ───────────────────────────────────────────────────
     // An engine-defect line or an UnknownPrompt name on screen means a broken state (a prompt the

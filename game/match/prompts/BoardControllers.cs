@@ -292,7 +292,7 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
             .Concat(prompt.AttackerIds.Where(a => !_plan.IsBlocked(a))
                 .Select(a => $"[color=#{Tokens.Danger.ToHtml(false)}][b]{NameOf(a)}[/b][/color] is unblocked ({View.FindCard(a)?.Power ?? 0} power)."))
             .ToList();
-        var hint = prompt.EligibleBlockerIds.Count == 0 ? "None of your creatures can block."
+        var hint = prompt.EligibleBlockerIds.Count == 0 ? WhatHappens()
             : _plan.Armed is Guid armed ? $"Now click the attacker {NameOf(armed)} should block."
             : "Click one of your glowing creatures, then the attacker it should block.";
         Cluster.Set(prompt.EligibleBlockerIds.Count == 0 ? "No creature can block" : "Choose your blockers", hint, string.Join("\n", lines));
@@ -306,6 +306,14 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
     {
         Show();
         Restyle();
+    }
+
+    // With nothing able to block, the hint says what happens next instead of repeating the headline.
+    private string WhatHappens()
+    {
+        var hits = prompt.AttackerIds.Select(a => View.FindCard(a)).Where(c => c != null).ToList();
+        if (hits.Count == 1) return $"{hits[0]!.Name} deals {hits[0]!.Power ?? 0} to you.";
+        return $"{hits.Count} attackers deal {hits.Sum(c => c!.Power ?? 0)} to you.";
     }
 
     public override void Cancel()
@@ -344,9 +352,11 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
         foreach (var (blocker, attacker) in _plan.Blocks)
             if (CentreOf(blocker) is Vector2 from && CentreOf(attacker) is Vector2 to)
                 yield return new Arrow(from, to, Tokens.Green, Head: false);
-        var you = PlateCentre(true);
-        foreach (var a in prompt.AttackerIds.Where(a => !_plan.IsBlocked(a)))
-            if (CentreOf(a) is Vector2 from) yield return new Arrow(from, you, Tokens.Ember, Dashed: true);
+        // Board E: no line across the board. While any attacker is unblocked, an ember marker
+        // just over your plate (pointing down at it) and "Taking N" on the plate.
+        if (prompt.AttackerIds.All(_plan.IsBlocked)) yield break;
+        var tip = PlateHead(true) - new Vector2(0, 2);
+        yield return new Arrow(tip - new Vector2(0, 120), tip + new Vector2(0, 34), Tokens.Ember, Shaft: false);
     }
 
     public override void DebugStage()

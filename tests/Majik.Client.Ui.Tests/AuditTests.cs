@@ -91,6 +91,44 @@ public class LayoutAuditRulesTests
         Check(Column("stack", new Box(1000, 40, 280, 500)), banner).Should().BeEmpty();
     }
 
+    private static AuditNode Area(string name, Box r) => new($"area-{name}", AuditRole.Other, r) { Area = name };
+
+    [Fact]
+    public void Arrow_CrossingThePreview_IsAFinding()
+    {
+        var preview = Area("preview", new Box(10, 250, 200, 280));
+        var across = new AuditNode("arrow", AuditRole.Other, new Box(0, 0, 0, 0)) { Segment = (600, 200, 20, 500) };
+        Check(preview, across).Should().ContainSingle(f => f.Rule == LayoutAuditRules.ArrowsClear);
+        var clear = across with { Segment = (600, 200, 600, 700) };
+        Check(preview, clear).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BattlefieldCard_UnderTheHiddenHand_IsAFinding()
+    {
+        var backs = Area("hidden-hand", new Box(700, 0, 300, 58));
+        Check(backs, Card("land", new Box(900, 20, 72, 98))).Should().ContainSingle(f => f.Rule == LayoutAuditRules.HiddenHandClear);
+        Check(backs, Card("land", new Box(900, 70, 72, 98))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void HandTab_EndingInAnEllipsis_IsAHardFinding()
+    {
+        var tab = Text("Monast…") with { Area = "hand-tab" };
+        Check(tab).Should().Contain(f => f.Rule == LayoutAuditRules.NoTruncatedTab && f.Severity == Severity.Hard);
+        Check(Text("Monastery") with { Area = "hand-tab" }).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Ellipsis_OutsideTheLog_IsASoftFinding()
+    {
+        Check(Text("Choose a targ…")).Should().ContainSingle(f => f.Rule == LayoutAuditRules.Ellipsis && f.Severity == Severity.Warning);
+        Check(Text("Arid Mesa is put…") with { Area = "log" }).Should().BeEmpty();
+        Check(Text("Bot is deciding...")).Should().BeEmpty(); // three dots in copy are words, not a cut
+        Check(Text("Bot is deciding…")).Should().BeEmpty();   // waiting copy (LayoutAuditRules.EllipsisCopy)
+        Check(Text("Casting…")).Should().BeEmpty();
+    }
+
     [Fact]
     public void ControlInside_IsClean() => Check(Button("a", new Box(10, 10, 100, 40))).Should().BeEmpty();
 

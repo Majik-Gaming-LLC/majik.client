@@ -78,7 +78,11 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   says the targets are gone; masked or unknown names read "a card" / "a permanent", never an
   id. "Enters the battlefield tapped" comes from `CardMoved.tapped`; damage names its source
   (`sourceName`); a creature going battlefield → graveyard "dies"; a cancelled cast (hand →
-  stack → hand with no `SpellCast`) prints nothing (its lines go minor). A trigger line's
+  stack → hand with no `SpellCast`) prints nothing (its lines go minor). An ability's "resolves"
+  line goes minor when its effect lines (since the last `AllPlayersPassed`) show; a sacrifice and
+  its battlefield → graveyard move are one line; a fetch land's activation, life payment and
+  sacrifice are "Bot cracks Arid Mesa for Steam Vents (pays 1 life)" (the found land only when
+  its search shows it, never past an intervening line). A trigger line's
   `LogEntry.Link` is its ability id, so the log can point at the stack entry. `Match/LogSections` gives the reader's log: chronological, minor lines out, each turn's
   header ("Turn 3 · Your turn") above its lines.
 - Several modes (CR 700.2) arrive as a `ChoicePrompt` with `Modes` (`IsModes`); its text is
@@ -148,8 +152,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`Tokens.LogCompact`, 122; its header button widens it to `Tokens.LogWide`, 252). L hides or
   shows the log. `HandFanLayout.MinRestVisible`: every hand card
   at rest keeps its top 62% above the window edge. Mana costs are pips from `Tokens.Mana*`
-  (`theme/ManaPips`; chips in the log). A covered hand card shows its name on a tab
-  only when the printed name is cut (`Ui.Board.HandTab`, `TextFit`).
+  (`theme/ManaPips`; round pips in the log via `PipTextures`). The log type stays at the
+  13 px floor (`FontBodyMin`); smaller breaks the legibility audit at 1280x720. A covered hand card with an image never gets a name tab
+  (its strip shows the printed name, or only the cost chip); a painted frame gets one only when
+  the whole name fits, never a cut name (`Ui.Board.HandTab`, `TextFit`).
 - `Majik.Client.Ui.Layout`: `StackLayout` (anchored) centres the top object on the combat line
   at the right of the stack column, older objects fanning upward, all inside the column; the
   "On the stack" caption sits over the highest entry and the info line under the top card.
@@ -157,8 +163,13 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   focused one is raised, upright and `HandFanLayout.HoverScale` larger. A hand card shows a cost
   chip only when its own cost corner is under the next card (`HandTab.CostCovered`). Button
   labels are the action; the key is a keycap drawn at the right edge (`Ui.Interaction.KeyHint`
-  splits "Pass  ·  Space"). Declaring attackers draws no line: an ember marker under the
-  defender's plate and "Taking up to N" on it. The opening hand is a full sheet
+  splits "Pass  ·  Space"). Combat draws no line across the board in either direction: an
+  ember marker at the defending plate and "Taking (up to) N" on it; with nothing able to block,
+  the hint says what happens ("Goblin Guide deals 2 to you"). Land rows take the spare height
+  (lands up to creature size, centred, `Tokens.LandRowGap` clear of the creature rows' tags);
+  the opponent's land row stops before their hidden hand (`BoardView.OppLandsLimit`). A preview
+  of a real image shows the image alone (no P/T plaque; "Now 3/2 (printed 2/2)" under it when
+  they differ), and a type line shrinks to fit (`Tokens.TypeShrinkFloor`), never cut. The opening hand is a full sheet
   (`ModalShell.Sheet`, `Tokens.CardMulligan`). The preview's painted frame grows downward
   (`CardNode.FrameHeight`) to show the whole rules text before its type shrinks; never cut. `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
   in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.
@@ -189,7 +200,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   mockup / build side-by-sides. Run Quick after a UI change, Full before a milestone. It is
   not in `dotnet test` and not a CI gate. Output: `artifacts/visual-check/` (gitignored).
 - Layers: `debug/LayoutAudit.cs` + `Ui.Audit.LayoutAuditRules` (allowed overlaps are listed
-  there with reasons: add one there, with a test, never suppress in Godot code);
+  there with reasons: add one there, with a test, never suppress in Godot code). Rules from real
+  games: no arrow crosses the previewed card, no battlefield card under the hidden hand, no cut
+  hand tab, no defect text, stack and log columns apart; a literal "…" elsewhere (outside the log
+  and `EllipsisCopy`) is a warning. Gallery scenes 50b and 54 reproduce the real-game cases;
   `debug/UiDriver.cs` (via-UI); `--gallery --golden` + `tools/VisualCheck` (baselines in
   `tests/golden/<size>/`, rewritten only by `-UpdateGolden`; look at the diffs first);
   review pack + `rubric.md`; `debug/ScenarioHost.cs` + `tests/Majik.Client.UiScenarios`.

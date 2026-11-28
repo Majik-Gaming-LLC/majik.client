@@ -35,6 +35,14 @@ public static class LayoutAudit
         _table = tree.CurrentScene == null ? null : Descendants(tree.CurrentScene).OfType<TableBackground>().FirstOrDefault();
         foreach (var child in root.GetChildren())
             Walk(child, new Ctx(match, stretch, false, false, false), nodes);
+        if (match?.Board != null)
+        {
+            if (match.HiddenHandRect is { } hh)
+                nodes.Add(new AuditNode("OppHandRow", AuditRole.Other, new Box(hh.Position.X, hh.Position.Y, hh.Size.X, hh.Size.Y)) { Area = "hidden-hand" });
+            var i = 0;
+            foreach (var (from, to) in match.Arrows.GlobalSegments())
+                nodes.Add(new AuditNode($"Arrow{i++}", AuditRole.Other, new Box(0, 0, 0, 0)) { Segment = (from.X, from.Y, to.X, to.Y) });
+        }
 
         AuditPrompt? prompt = null;
         IReadOnlyDictionary<Guid, IReadOnlySet<CardGlow>>? allowed = null;
@@ -70,7 +78,7 @@ public static class LayoutAudit
         }
     }
 
-    private readonly record struct Ctx(MatchScreen? Match, float Stretch, bool InModal, bool OnCard, bool InScroll, bool Disabled = false, Box? Clip = null);
+    private readonly record struct Ctx(MatchScreen? Match, float Stretch, bool InModal, bool OnCard, bool InScroll, bool Disabled = false, Box? Clip = null, string? Area = null);
 
     /// <summary>The table drawn under the current screen (its gradient is the base under text).</summary>
     [ThreadStatic] private static TableBackground? _table;
@@ -85,6 +93,14 @@ public static class LayoutAudit
         if (node is Control c && Alpha(c) >= 0.05f)
         {
             if (ctx.Clip is { } clip && Intersect(clip, BoxOf(c)) is not { Width: > 0, Height: > 0 }) return;
+            if (ctx.Match?.AreaName(c) is { } area && !(c is CardNode { Visible: false }))
+            {
+                ctx = ctx with { Area = area };
+                if (area == "preview") o.Add(new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c)) { Area = area });
+            }
+            // A hand card's name tab is printed on the card but is the client's own label: audit it.
+            if (ctx.OnCard && c is Label tabLabel && c.HasMeta("audit_area") && tabLabel.Text.Length > 0)
+                o.Add(TextOf(c, ctx) with { Area = c.GetMeta("audit_area").AsString() });
             if (node is CardNode card)
             {
                 if (!card.Leaving && !ctx.OnCard) o.Add(Clipped(CardOf(card, ctx), ctx));
@@ -94,7 +110,7 @@ public static class LayoutAudit
             {
                 if (node is BaseButton b) o.Add(Clipped(ButtonOf(b, ctx), ctx));
                 else if (node is Label or RichTextLabel)
-                    o.Add(Clipped(TextOf(c, ctx), ctx) with { BannerIn = BannerOf(c) });
+                    o.Add(Clipped(TextOf(c, ctx), ctx) with { BannerIn = BannerOf(c), Area = ctx.Area });
             }
             if (ctx.Match?.ColumnName(c) is { } column)
                 o.Add(new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c)) { Column = column });

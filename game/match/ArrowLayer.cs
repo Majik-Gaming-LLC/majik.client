@@ -17,6 +17,20 @@ public partial class ArrowLayer : Control
         MouseFilter = MouseFilterEnum.Ignore;
     }
 
+    /// <summary>The arrows now drawn, as global segments (what the layout audit checks): the
+    /// shaft's chord, or for a head-only marker just the head.</summary>
+    public IEnumerable<(Vector2 From, Vector2 To)> GlobalSegments()
+    {
+        var o = GetGlobalRect().Position;
+        foreach (var a in _arrows)
+        {
+            var d = a.To - a.From;
+            if (d.Length() < 60) continue;
+            var tip = a.To - d.Normalized() * 34;
+            yield return a.Shaft ? (o + a.From, o + tip) : (o + tip - d.Normalized() * 20, o + tip);
+        }
+    }
+
     public void SetArrows(IReadOnlyList<Arrow> arrows)
     {
         _arrows = arrows;
@@ -36,7 +50,8 @@ public partial class ArrowLayer : Control
         a = a with { To = a.To - d.Normalized() * 34 };
         d = a.To - a.From;
         // A gentle curve: control point pushed sideways by a fifth of the length.
-        var normal = new Vector2(-d.Y, d.X).Normalized() * d.Length() * 0.18f;
+        // A head-only marker is straight (no curve tilting it).
+        var normal = a.Shaft ? new Vector2(-d.Y, d.X).Normalized() * d.Length() * 0.18f : Vector2.Zero;
         var c = (a.From + a.To) / 2 + normal;
         const int n = 28;
         var points = new Vector2[n + 1];

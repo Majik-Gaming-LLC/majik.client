@@ -132,7 +132,11 @@ public partial class Match : Control
         handBand.OffsetTop = Majik.Client.Ui.Layout.HandFanLayout.LiftPlayable;
         handBand.OffsetLeft = 40;
         handBand.OffsetRight = -40;
-        _centre = VBox(0, oppLands, Spacer(), _oppFront, Region(40), _yourFront, Spacer(), yourLands, handRoom).Expand(true, true);
+        // The land rows take the spare height (their cards grow toward creature size), so the
+        // creature rows stay next to the combat line (mockup).
+        oppLands.SizeFlagsVertical = SizeFlags.ExpandFill;
+        yourLands.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _centre = VBox(0, oppLands, _oppFront, Region(40), _yourFront, yourLands, handRoom).Expand(true, true);
 
         // ── Right: stack and log above the action cluster ───────────────
         var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
@@ -171,6 +175,8 @@ public partial class Match : Control
             YourLands = yourLands,
             HandBand = handBand,
             StackColumn = stackRegion,
+            // The hidden hand spans the centre column from its left edge (UpdateInlay).
+            OppLandsLimit = () => _oppHand.LeftEdge(Vm.View.Opponent.HandCount, _centre.Size.X) is float x ? _centre.GetGlobalRect().Position.X + x : null,
         }.Full();
         Board.Destination = Destination;
         Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
@@ -375,6 +381,12 @@ public partial class Match : Control
     }
 
     private OppHandRow _oppHand = null!;
+
+    /// <summary>The opponent's card backs and count, global (layout audit).</summary>
+    public Rect2? HiddenHandRect => _oppHand.OccupiedGlobal;
+
+    /// <summary>The audit area a control is: "preview" or "log".</summary>
+    public string? AreaName(Control c) => c == _preview.Card ? "preview" : c == _log ? "log" : null;
 
     // "On the stack" just above the top card, the info line just under it (inside the column).
     private void PlaceStackLabels()

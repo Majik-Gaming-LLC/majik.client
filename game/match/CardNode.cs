@@ -375,11 +375,12 @@ public partial class CardNode : Control
             var font = _stripText.GetThemeFont("font");
             var (text, size) = TextFit.Fit(Face.Name, room, Tokens.FontSmall, StripFontFloor,
                 (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
-            // A stub ("L…") says nothing: leave the name to the printed card.
-            name = text.Length > 4 || text == Face.Name ? text : "";
+            // Never a cut name ("Monast…"): the whole name fits, or the tab shows only the cost.
+            name = text == Face.Name ? text : "";
             _stripText.AddThemeFontSizeOverride("font_size", size);
         }
         _stripText.Text = name;
+        _stripText.SetMeta("audit_area", "hand-tab");
         _stripText.Visible = name.Length > 0;
         if (!_stripPips.Visible && !_stripText.Visible)
         {
@@ -404,7 +405,7 @@ public partial class CardNode : Control
     }
 
     /// <summary>Smallest size a strip name shrinks to before it is cut.</summary>
-    private const int StripFontFloor = 11;
+    private const int StripFontFloor = 12; // above the legibility floor (11.2 px), which the audit checks on tabs
 
     // The last hand strip width, so the tab is redone when the image arrives (the printed name
     // then shows and the name tab may go).
@@ -529,9 +530,24 @@ public partial class CardNode : Control
             if (want == size) label.RemoveThemeFontSizeOverride("font_size");
             else label.AddThemeFontSizeOverride("font_size", want);
             if (label == _name) _nameSize = want;
+            if (label == _type) _typeSize = want;
         }
         UpdateFrameParts();
         FitName();
+        FitType();
+    }
+
+    private int _typeSize = 12;
+
+    // The type line fits its bar by shrinking (down to Tokens.TypeShrinkFloor), never by an ellipsis.
+    private void FitType()
+    {
+        if (_type.Text.Length == 0) return;
+        var font = _type.GetThemeFont("font");
+        var room = Canonical.X - Tokens.FramePad * 2 - 16;
+        var floor = Mathf.RoundToInt(_typeSize * Tokens.TypeShrinkFloor);
+        var (_, size) = TextFit.Fit(_type.Text, room, _typeSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
+        _type.AddThemeFontSizeOverride("font_size", size);
     }
 
     private int _nameSize = 13;
@@ -755,6 +771,7 @@ public partial class CardNode : Control
         UpdateFrameParts();
         UpdateArtWindow();
         CallDeferred(MethodName.FitName); // after the cost pips have their size
+        CallDeferred(MethodName.FitType);
         if (_imageName != printed.ImageName)
         {
             _imageName = printed.ImageName;
@@ -779,6 +796,7 @@ public partial class CardNode : Control
         _art.Texture = texture;
         _art.Visible = true;
         SetFrameHeight(Canonical.Y); // an image is the card as printed: no grown frame
+        UpdateBadges();
         _artRing.Visible = true;
         _frame.Visible = false;
         UpdateShadow();
@@ -814,7 +832,9 @@ public partial class CardNode : Control
         // planeswalker shows its printed loyalty there (current loyalty is in the counters).
         var plaque = Face.PowerToughness ?? (Face.Loyalty is int l && Face.Counters == null ? l.ToString() : null);
         _pt.Text = plaque ?? "";
-        _ptBadge.Visible = plaque != null;
+        // The preview of a real image shows the card as printed; the panel's "Now 3/2 (printed
+        // 2/2)" line says when the current values differ, so no plaque over the printed box.
+        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible);
         _counters.Text = Face.Counters ?? "";
         _counterBadge.Visible = Face.Counters != null;
         // Badges keep a readable size when the card is scaled down, and stay upright: each is

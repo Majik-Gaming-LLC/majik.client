@@ -22,7 +22,10 @@ public sealed record LogEntry(long Seq, string EventType, string Text, bool IsMi
 /// never an id or an empty string.
 /// <para>Stateful only to fold lines: a <c>PermanentTappedEvent</c> that turns out to be part of
 /// a mana ability, an attack or an activated ability's cost becomes minor, and a
-/// <c>TargetsChosenEvent</c> for a spell is appended to its cast line ("... targeting X").</para>
+/// <c>TargetsChosenEvent</c> for a spell is appended to its cast line ("... targeting X"); a
+/// sacrifice's move to the graveyard, an ability's "resolves" after its own effect lines, and a
+/// land's sacrifice-and-life cost folded into its activation ("Bot cracks Arid Mesa for Steam Vents
+/// (pays 1 life)") become minor.</para>
 /// </summary>
 internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 {
@@ -58,7 +61,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             names[stack] = what;
     }
 
-    public void AddDefect(long seq, string text) => _entries.Add(new LogEntry(seq, PromptDefect, text, IsMinor: false));
+    public void AddDefect(long seq, string text) => Push(new LogEntry(seq, PromptDefect, text, IsMinor: false), default);
 
     public void Add(EventDto e)
     {
@@ -136,7 +139,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             for (var i = started; i < _entries.Count; i++)
                 if (_entries[i].EventType is "ManaAbilityActivatedEvent" or "PermanentTappedEvent" or "CardMovedEvent")
                     _entries[i] = _entries[i] with { IsMinor = true };
-            _entries.Add(new LogEntry(e.Seq, e.Type, $"{text} (a cancelled cast)", IsMinor: true));
+            Push(new LogEntry(e.Seq, e.Type, $"{text} (a cancelled cast)", IsMinor: true), p);
             _mana = null;
             return;
         }
@@ -149,7 +152,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             && Enumerable.Range(rs.Index + 1, _entries.Count - rs.Index - 1).All(i => _entries[i].IsMinor))
         {
             _entries[rs.Index] = _entries[rs.Index] with { Text = text };
-            _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
+            Push(new LogEntry(e.Seq, e.Type, text, IsMinor: true), p);
             _resolved = null;
             return;
         }
@@ -158,7 +161,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             && Str(p, "description") == fs.Name
             && Enumerable.Range(fs.Index + 1, _entries.Count - fs.Index - 1).All(i => _entries[i].IsMinor))
         {
-            _entries.Add(new LogEntry(e.Seq, e.Type, text, IsMinor: true));
+            Push(new LogEntry(e.Seq, e.Type, text, IsMinor: true), p);
             _fromStack = null;
             return;
         }
@@ -174,11 +177,29 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             _entries[paid.Index] = _entries[paid.Index] with { IsMinor = true };
             text = $"{text} for {string.Concat(paid.Mana)}";
         }
+        // A sacrifice and its move to the graveyard (either order): the sacrifice line says it.
+        if (type == "PermanentSacrificedEvent" && LastLine() is int move && _entries[move].EventType == "CardMovedEvent"
+            && IsToGraveyard(_payloads[move]) && Id(_payloads[move], "cardId") is Guid gone && gone == Id(p, "cardId"))
+            FoldAway(move);
+        if (type == "CardMovedEvent" && IsToGraveyard(p) && LastLine() is int sac && _entries[sac].EventType == "PermanentSacrificedEvent"
+            && Id(_payloads[sac], "cardId") is Guid sacked && sacked == Id(p, "cardId"))
+            minor = true;
+        if (type == "AbilityActivatedEvent" && Crack(p, index) is { } crack) text = crack;
+        if (type == "CostsPaidEvent" && _crack is { } c && Id(p, "stackId") is Guid paidFor
+            && Enumerable.Range(c.Index + 1, _entries.Count - c.Index - 1).All(i => _entries[i].IsMinor))
+            _crackStacks[paidFor] = c;
+        if (type == "StackObjectResolvedEvent" && Str(p, "kind") != "Spell")
+        {
+            if (Id(p, "stackId") is Guid resolving && _crackStacks.Remove(resolving, out var cracked)) Fetched(cracked);
+            // Its effects' lines (since the last pass) already say what happened.
+            if (ResolutionLines().Any(i => !_entries[i].IsMinor || _folded.Contains(i))) minor = true;
+        }
+        if (type != "CostsPaidEvent" && type != "AbilityActivatedEvent" && !minor) _crack = null;
         _resolved = !minor ? (type == "StackObjectResolvedEvent" && Str(p, "kind") == "Spell" && Str(p, "description") is { Length: > 0 } d
             ? (index, d) : null) : _resolved;
         if (!minor && type != "PermanentTappedEvent") _mana = null;
-        _entries.Add(new LogEntry(e.Seq, e.Type, text, minor,
-            type == "TriggeredAbilityTriggeredEvent" ? Id(p, "abilityId") : null));
+        Push(new LogEntry(e.Seq, e.Type, text, minor,
+            type == "TriggeredAbilityTriggeredEvent" ? Id(p, "abilityId") : null), p);
         if (type == "ManaAbilityActivatedEvent") _mana = new ManaLine(index, Id(p, "playerId"), [ManaSource(p)], [ManaOf(p)], ManaVerb(p));
         Fold(type, p, index);
     }
@@ -205,7 +226,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         {
             Text = $"{who} {v} {JoinAnd(line.Sources)} for {string.Concat(line.Mana)}",
         };
-        _entries.Add(new LogEntry(e.Seq, e.Type, "(folded into the mana line above)", IsMinor: true));
+        Push(new LogEntry(e.Seq, e.Type, "(folded into the mana line above)", IsMinor: true), p);
         return true;
     }
 
@@ -215,6 +236,121 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     private readonly Dictionary<Guid, int> _castStarts = new();
     private (int Index, string Name)? _resolved;
     private (int Index, string Name)? _fromStack;
+
+    // Each entry's payload (same index as _entries), for folds that look back.
+    private readonly List<JsonElement> _payloads = new();
+    // Lines made minor because another line now says them (they still count as having happened).
+    private readonly HashSet<int> _folded = new();
+
+    private void Push(LogEntry entry, JsonElement payload)
+    {
+        _entries.Add(entry);
+        _payloads.Add(payload);
+    }
+
+    private void FoldAway(int index)
+    {
+        _entries[index] = _entries[index] with { IsMinor = true };
+        _folded.Add(index);
+    }
+
+    /// <summary>The latest line a reader sees, or null.</summary>
+    private int? LastLine()
+    {
+        for (var i = _entries.Count - 1; i >= 0; i--)
+            if (!_entries[i].IsMinor) return i;
+        return null;
+    }
+
+    private static bool IsToGraveyard(JsonElement p) => Str(p, "from") == "Battlefield" && Str(p, "to") == "Graveyard";
+
+    private static bool HasType(JsonElement p, string type) =>
+        Items(p, "types").Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == type);
+
+    // Where a priority window ends: what comes after the last of these, up to a
+    // StackObjectResolved, is that object's resolution (CR 608.2: the engine runs the effects,
+    // then reports the object resolved).
+    private static readonly HashSet<string> Boundaries = new(StringComparer.Ordinal)
+    {
+        "AllPlayersPassedEvent", "PriorityPassedEvent", "PriorityReceivedEvent", "StackObjectResolvedEvent",
+        "TurnStartedEvent", "StepStartedEvent",
+    };
+
+    private int LastBoundary()
+    {
+        for (var i = _entries.Count - 1; i >= 0; i--)
+            if (Boundaries.Contains(_entries[i].EventType)) return i;
+        return -1;
+    }
+
+    /// <summary>Indices of the lines since every player passed (CR 117.4: the top object then
+    /// resolves): a resolving object's effects. None when the last boundary is anything else.</summary>
+    private IEnumerable<int> ResolutionLines()
+    {
+        var boundary = LastBoundary();
+        if (boundary < 0 || _entries[boundary].EventType != "AllPlayersPassedEvent") return [];
+        return Enumerable.Range(boundary + 1, _entries.Count - boundary - 1);
+    }
+
+    // A land sacrificed to its own ability (CR 701.21: a fetch land's "Pay 1 life, Sacrifice"):
+    // "Bot cracks Arid Mesa (pays 1 life)", and on resolution "... for Steam Vents (pays 1 life)".
+    private sealed record CrackLine(int Index, string Head, string Life);
+
+    private CrackLine? _crack;
+    private readonly Dictionary<Guid, CrackLine> _crackStacks = new();
+
+    /// <summary>The crack line for an activation whose costs (the lines just before it, back
+    /// to the last priority boundary) sacrificed its own land source; null otherwise. Folds the
+    /// sacrifice and life lines into it.</summary>
+    private string? Crack(JsonElement p, int index)
+    {
+        if (Id(p, "sourceInstanceId") is not Guid source || Id(p, "controllerId") is not Guid player) return null;
+        int? sacrifice = null, life = null;
+        var land = false;
+        for (var i = _entries.Count - 1; i >= 0 && !Boundaries.Contains(_entries[i].EventType); i--)
+        {
+            var q = _payloads[i];
+            var type = _entries[i].EventType;
+            if (type == "CardMovedEvent" && Id(q, "cardId") == source && IsToGraveyard(q)) land |= HasType(q, "Land");
+            if (_entries[i].IsMinor) continue;
+            if (sacrifice == null && type == "PermanentSacrificedEvent" && Id(q, "cardId") == source && Id(q, "playerId") == player) sacrifice = i;
+            else if (life == null && type == "LifePaidEvent" && Id(q, "playerId") == player && Bool(q, "wasCost")) life = i;
+            else break;
+        }
+        if (sacrifice is not int sacIndex || !land) return null;
+        FoldAway(sacIndex);
+        var paid = "";
+        if (life is int lifeIndex && Int(_payloads[lifeIndex], "amount") is int amount)
+        {
+            FoldAway(lifeIndex);
+            paid = $" ({Verb(p, "controllerId", "pay")} {amount} life)";
+        }
+        var name = Str(p, "sourceName") is { Length: > 0 } s ? s : Card(_payloads[sacIndex], "cardId", "cardName", "a land");
+        var head = $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "crack")} {name}";
+        _crack = new CrackLine(index, head, paid);
+        return head + paid;
+    }
+
+    /// <summary>A crack's ability resolving: the land its search put onto the battlefield goes
+    /// on the crack line, if nothing a reader sees came in between and it entered untapped.</summary>
+    private void Fetched(CrackLine crack)
+    {
+        var boundary = LastBoundary();
+        if (Enumerable.Range(crack.Index + 1, Math.Max(0, boundary - crack.Index)).Any(i => !_entries[i].IsMinor)) return;
+        var player = Id(_payloads[crack.Index], "controllerId");
+        foreach (var i in ResolutionLines())
+        {
+            var q = _payloads[i];
+            if (_entries[i].IsMinor || _entries[i].EventType != "CardMovedEvent" || Str(q, "from") != "Library"
+                || Str(q, "to") != "Battlefield" || Id(q, "ownerId") != player) continue;
+            if (Bool(q, "tapped")) return;
+            var found = Str(q, "cardName") is { Length: > 0 } n ? n : HasType(q, "Land") ? "a land" : null;
+            if (found == null) return;
+            FoldAway(i);
+            _entries[crack.Index] = _entries[crack.Index] with { Text = $"{crack.Head} for {found}{crack.Life}" };
+            return;
+        }
+    }
 
     // Mana in cost notation; every mana string on the wire is braced (CR 107.4).
     private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m ? m : "mana";

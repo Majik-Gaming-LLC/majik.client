@@ -58,6 +58,7 @@ public static class Program
         var frames = 0;
         foreach (var dir in Directory.EnumerateDirectories(root, "*", SearchOption.AllDirectories).Prepend(root))
         {
+            if (Path.GetRelativePath(root, dir).Split(Path.DirectorySeparatorChar)[0] == "audit") continue;
             var pngs = Directory.EnumerateFiles(dir, "*.png").Where(f => !Path.GetFileName(f).StartsWith("contact-", StringComparison.Ordinal))
                 .OrderBy(f => f, StringComparer.Ordinal).ToList();
             if (pngs.Count == 0) continue;
@@ -96,6 +97,23 @@ public static class Program
             }
         }
         Console.WriteLine($"design-review: {frames} frame(s), {sheets} contact sheet(s) in {root}");
+        // The layout audit over every captured frame (real games included): list what it found.
+        var audit = Path.Combine(root, "audit");
+        if (Directory.Exists(audit))
+        {
+            var lines = new List<string>();
+            foreach (var file in Directory.EnumerateFiles(audit, "frames-*.json", SearchOption.AllDirectories))
+            {
+                var node = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file));
+                var list = node as System.Text.Json.Nodes.JsonArray ?? node?["Frames"] as System.Text.Json.Nodes.JsonArray;
+                foreach (var frame in list ?? [])
+                foreach (var f in frame?["Findings"] as System.Text.Json.Nodes.JsonArray ?? [])
+                    lines.Add($"{f?["Severity"]}	{f?["Rule"]}	{frame?["Scene"]}	{f?["Detail"]}");
+            }
+            File.WriteAllLines(Path.Combine(root, "audit-findings.txt"), lines);
+            Console.WriteLine($"design-review audit: {lines.Count} finding(s) (audit-findings.txt)");
+            foreach (var g in lines.GroupBy(l => string.Join(' ', l.Split('	').Take(2)))) Console.WriteLine($"  {g.Key}: {g.Count()}");
+        }
         return frames > 0 ? 0 : 1;
     }
 

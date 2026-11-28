@@ -102,10 +102,42 @@ public static class ManaBbcode
         {
             if (seg.Text != null) { sb.Append(seg.Text); continue; }
             var s = seg.Symbol!;
+            // The same round pip as on cards, as an inline image (a bgcolor chip is square).
+            if (PipTextures.PathFor(s) is { } path)
+            {
+                sb.Append($"[img=center,center width={Tokens.LogPip} height={Tokens.LogPip}]{path}[/img]");
+                continue;
+            }
             var fill = s.Colours.Length >= 1 ? ManaPips.ColourOf(s.Colours[0]) : Tokens.ManaGeneric;
             var label = s.Label.Length > 0 ? s.Label : s.Text.ToUpperInvariant().Replace("/", "");
             sb.Append($"[bgcolor=#{fill.ToHtml(false)}][color=#{Tokens.ManaInk.ToHtml(false)}] {label} [/color][/bgcolor]");
         }
         return sb.ToString();
+    }
+}
+
+/// <summary>One rendered pip texture per mana symbol, for inline images in BBCode (the log). Each is
+/// a small SubViewport drawing a <see cref="ManaPips"/>, registered under a resource path so
+/// RichTextLabel's [img] finds it in the resource cache.</summary>
+public static class PipTextures
+{
+    private const int Px = 32; // rendered at 2x the log size, drawn smaller
+    private static readonly Dictionary<string, string> Paths = new();
+
+    public static string? PathFor(ManaSymbol symbol)
+    {
+        ArgumentNullException.ThrowIfNull(symbol);
+        if (Paths.TryGetValue(symbol.Text, out var known)) return known;
+        if (Engine.GetMainLoop() is not SceneTree { Root: { } root }) return null;
+        var vp = new SubViewport { Size = new Vector2I(Px, Px), TransparentBg = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Always };
+        var pips = new ManaPips { PipSize = Px - 2, Position = new Vector2(1, 1), Size = new Vector2(Px - 2, Px - 2) };
+        pips.SetCost("{" + symbol.Text + "}");
+        vp.AddChild(pips);
+        root.CallDeferred(Node.MethodName.AddChild, vp);
+        var texture = vp.GetTexture();
+        var path = $"res://__generated/pip_{Paths.Count}.tres";
+        texture.TakeOverPath(path);
+        Paths[symbol.Text] = path;
+        return path;
     }
 }

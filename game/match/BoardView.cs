@@ -54,6 +54,10 @@ public partial class BoardView : Control
 
     public required ICardInfoService Cards { get; init; }
     public required Control OppLands { get; init; }
+
+    /// <summary>Where the opponent's land row must stop (global x): the left edge of their hidden
+    /// hand and its count, which hang over the top edge. Null: the full width.</summary>
+    public Func<float?>? OppLandsLimit { get; init; }
     public required Control OppFront { get; init; }
     public required Control YourFront { get; init; }
     public required Control YourLands { get; init; }
@@ -174,7 +178,24 @@ public partial class BoardView : Control
         {
             var piles = LandOrSingle(cards, region == OppLands || region == YourLands);
             var slots = piles.Select(p => new RowSlot(p.Top.Tapped, p.Count)).ToList();
-            var row = RowLayout.Arrange(slots, BoxOf(region), size.X, size.Y, gap, 0.55f, align);
+            var box = BoxOf(region);
+            // Keep the creature rows' tags ("Came in this turn" hangs under a creature) clear of
+            // the land rows, which grow to fill their height.
+            if (region == YourLands) box = box with { Y = box.Y + Tokens.LandRowGap, Height = Math.Max(0, box.Height - Tokens.LandRowGap) };
+            if (region == OppLands) box = box with { Height = Math.Max(0, box.Height - Tokens.LandRowGap / 2) };
+            var row = RowLayout.Arrange(slots, box, size.X, size.Y, gap, 0.55f, align);
+            if (region == OppLands && OppLandsLimit?.Invoke() is float limit)
+            {
+                // The hidden hand hangs over the top right: the row either stops before it, or
+                // runs the full width below it. Take whichever gives the larger cards.
+                var right = limit - GetGlobalRect().Position.X - Tokens.HiddenHandGap;
+                var beside = right < box.Right ? box with { Width = Math.Max(0, right - box.X) } : box;
+                var drop = OppHandRow.Peek + Tokens.HiddenHandGap / 2;
+                var below = box with { Y = box.Y + drop, Height = Math.Max(0, box.Height - drop) };
+                var a = RowLayout.Arrange(slots, beside, size.X, size.Y, gap, 0.55f, align);
+                var b = RowLayout.Arrange(slots, below, size.X, size.Y, gap, 0.55f, align);
+                (box, row) = b.Scale > a.Scale + 0.01f && !b.Overlapping ? (below, b) : (beside, a);
+            }
             for (var i = 0; i < piles.Count; i++)
             {
                 var slot = row.Slots[i];
@@ -184,17 +205,18 @@ public partial class BoardView : Control
                     var rect = m == 0 ? slot.Top : slot.Behind ?? slot.Top;
                     // A row too long even at the minimum scale overlaps evenly (RowLayout): one group.
                     _pileOf[pile.Members[m].InstanceId] = row.Overlapping ? $"row:{zBase}" : pile.Count > 1 ? $"pile:{pile.Top.InstanceId}" : null;
-                    _regionOf[pile.Members[m].InstanceId] = BoxOf(region);
+                    _regionOf[pile.Members[m].InstanceId] = box;
                     wants.Add(new Want(pile.Members[m].InstanceId, pile.Members[m], null, BoardZone.Battlefield,
                         new Placement(rect, slot.RotationDegrees, 0), zBase + i * 4 + (m == 0 ? 2 : 1), m <= 1, m == 0 ? pile.Count : 0));
                 }
             }
         }
 
-        Row(view.Opponent.Lands, OppLands, Tokens.CardLand, 18, RowAlign.Start, 1000);
+        // Lands take the largest size their row fits, up to creature size, centred on the table.
+        Row(view.Opponent.Lands, OppLands, Tokens.CardBattlefield, 18, RowAlign.Centre, 1000);
         Row(view.Opponent.NonLands, OppFront, Tokens.CardBattlefield, 18, RowAlign.Centre, 2000);
         Row(view.You.NonLands, YourFront, Tokens.CardBattlefield, 18, RowAlign.Centre, 3000);
-        Row(view.You.Lands, YourLands, Tokens.CardLand, 18, RowAlign.Start, 4000);
+        Row(view.You.Lands, YourLands, Tokens.CardBattlefield, 18, RowAlign.Centre, 4000);
 
         // Hand: playable cards sit higher; the hovered one rises fully into view.
         var hand = view.You.Hand.Where(c => !c.IsHidden).ToList();

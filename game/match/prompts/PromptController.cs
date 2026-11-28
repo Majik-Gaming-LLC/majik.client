@@ -108,6 +108,14 @@ public abstract class PromptController : IBoardOverlay
         return new Vector2(PlateCentre(you).X, r.End.Y - Screen.Board.GetGlobalRect().Position.Y + 8);
     }
 
+    /// <summary>Just over a player's plate, above the life total, in board coordinates.</summary>
+    protected Vector2 PlateHead(bool you)
+    {
+        var plate = you ? Screen.YourPlate : Screen.OppPlate;
+        var r = plate.GetGlobalRect();
+        return new Vector2(PlateCentre(you).X, r.Position.Y - Screen.Board.GetGlobalRect().Position.Y - 8);
+    }
+
     protected string NameOf(Guid id) =>
         View.FindCard(id)?.Name
         ?? (id == View.You.Id ? "you" : id == View.Opponent.Id ? View.Opponent.ShortName : null)

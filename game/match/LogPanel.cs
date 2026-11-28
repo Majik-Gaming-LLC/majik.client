@@ -144,6 +144,9 @@ public partial class PreviewPanel : Control
         Resized += Layout;
     }
 
+    /// <summary>The card the preview shows (what an arrow must not cross).</summary>
+    public Control Card => _card;
+
     public void Show(Majik.Client.Ui.Board.CardFace? face)
     {
         // A face-down permanent: its controller looks at the real card (CR 708.6); anyone else
