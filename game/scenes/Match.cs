@@ -216,6 +216,9 @@ public partial class Match : Control
             {
                 case "SpellCounteredEvent" when IdOf(e, "stackId") is Guid stack:
                     Board.MarkCountered(stack);
+                    // CR 608.2b: every target illegal; the spell does nothing ("fizzles").
+                    if (e.Payload.TryGetProperty("reason", out var why) && why.GetString() == "AllTargetsIllegal")
+                        FlashStackCaption("Fizzled: its targets are gone");
                     break;
                 // The trigger's source pulses, and its stack entry when it is already there
                 // (linked by AbilityId; the event comes before the push).
@@ -226,6 +229,26 @@ public partial class Match : Control
                     break;
             }
         }
+    }
+
+    private Control? _flash;
+
+    /// <summary>A short caption over the stack column that fades out (instant under reduce motion).</summary>
+    private void FlashStackCaption(string text)
+    {
+        _flash?.QueueFree();
+        var label = _flash = Panel(V.Pill, Label(text, V.Tag));
+        label.MouseFilter = MouseFilterEnum.Ignore;
+        label.ZIndex = 50; // over the cards
+        label.SelfModulate = Tokens.Ember;
+        AddChild(label);
+        var r = _stackCaption.GetGlobalRect();
+        label.Position = r.Position - GetGlobalRect().Position + new Vector2(0, r.Size.Y + 6);
+        var hold = CardNode.FreezeCues ? 30.0 : 1.4;
+        var t = CreateTween();
+        t.TweenInterval(hold);
+        t.TweenProperty(label, "modulate:a", 0f, Settings.ReduceMotion ? 0.0 : 0.25);
+        t.TweenCallback(Callable.From(label.QueueFree));
     }
 
     private static Guid? IdOf(Majik.Core.Api.Dtos.EventDto e, string name) =>

@@ -235,7 +235,9 @@ public partial class BoardView : Control
             if (keep.Contains(key)) continue;
             _nodes.Remove(key);
             if (_hoverKey == key) _hoverKey = null;
-            node.LeaveTo(Destination(key, view));
+            // A stack node is keyed by stack id: it flies to wherever its card went (graveyard,
+            // or exile for a flashback spell), as the snapshot (from CardMoved) has it.
+            node.LeaveTo(Destination(key, view) ?? (node.SourceCardId is Guid card ? Destination(card, view) : null));
         }
 
         // Draw order = desired z (child order also decides which card gets the click).
