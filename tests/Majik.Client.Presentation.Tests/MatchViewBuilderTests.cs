@@ -73,6 +73,43 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void StackItems_CarryTheirTargetsInAnnouncementOrder()
+    {
+        var bear = Creature("Grizzly Bears", 2, 2);
+        var bolt = new StackObjectDto(Guid.NewGuid(), "Spell", Bot, "Lightning Bolt") { Targets = [new TargetRefDto(bear.InstanceId, "Card")] };
+        var redirect = new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Redirect")
+        {
+            Targets = [new TargetRefDto(bolt.Id, "Spell"), new TargetRefDto(Bot, "Player"), new TargetRefDto(Guid.Empty, "Card")],
+        };
+        var state = State(Me, Player(Me, "Me", battlefield: Zone(bear)), Player(Bot, "Bot"), stack: [bolt, redirect]);
+
+        var stack = MatchViewBuilder.Build(state, Me, null).Stack;
+
+        stack[0].Targets.Should().Equal(new StackTargetView(bolt.Id, "Spell"), new StackTargetView(Bot, "Player"), new StackTargetView(Guid.Empty, "Card"));
+        stack[0].Targets[0].IsSpell.Should().BeTrue();
+        stack[0].Targets[1].IsPlayer.Should().BeTrue();
+        stack[0].Targets[2].IsHidden.Should().BeTrue();
+        stack[1].Targets.Should().Equal(new StackTargetView(bear.InstanceId, "Card"));
+    }
+
+    [Fact]
+    public void StackItem_WithoutTargets_HasAnEmptyList()
+    {
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot"), stack: [new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Ponder")]);
+
+        MatchViewBuilder.Build(state, Me, null).Stack.Single().Targets.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void PriorityHolder_ComesFromTheSnapshot_ForTheOpponentToo()
+    {
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot")) with { PriorityPlayerId = Bot };
+
+        MatchViewBuilder.Build(state, Me, null).PriorityPlayerId.Should().Be(Bot);
+        MatchViewBuilder.Build(state with { PriorityPlayerId = null }, Me, null).PriorityPlayerId.Should().BeNull();
+    }
+
+    [Fact]
     public void PriorityPrompt_HighlightsExactlyTheListedActions()
     {
         var land = Land("Mountain"); var bolt = Card("Lightning Bolt"); var dead = Card("Uncastable");

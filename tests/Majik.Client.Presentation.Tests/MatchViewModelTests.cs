@@ -216,6 +216,27 @@ public class MatchViewModelTests
     }
 
     [Fact]
+    public void Log_NamesCombatDamage_AndHidesEmptyOrUnnameableLines()
+    {
+        var guide = Creature("Goblin Guide", 2, 2);
+        var swiftspear = Creature("Monastery Swiftspear", 1, 2);
+        _session.State = State(Me, Player(Me, "Me", battlefield: Zone(swiftspear)), Player(Bot, "Bot", battlefield: Zone(guide)));
+        _session.Event("CombatDamageDealtEvent", new { sourceInstanceId = guide.InstanceId, targetInstanceId = Me, targetIsPlayer = true, amount = 2, damageType = "Combat" });
+        _session.Event("PermanentTappedEvent", new { });
+        _session.Event("CreatureAttacksEvent", new { });
+        _session.Event("StackObjectResolvedEvent", new { stackId = Guid.NewGuid(), controllerId = Bot, kind = "TriggeredAbility", description = "Goblin Guide trigger" });
+        _session.Event("CardMovedEvent", new { from = "Hand", to = "Stack", ownerId = Me, cardId = Guid.NewGuid(), cardName = "Lava Dart" });
+        _session.Event("DamageDealtEvent", new { sourceInstanceId = Guid.NewGuid(), targetInstanceId = swiftspear.InstanceId, targetIsPlayer = false, amount = 1, damageType = "Spell" });
+
+        _vm.Pump();
+
+        _vm.Log.Where(l => !l.IsMinor).Select(l => l.Text).Should().Equal(
+            "Goblin Guide deals 2 damage to Me",
+            "Goblin Guide's triggered ability resolves");
+        _vm.Log.Should().HaveCount(6, "hidden lines are kept, only marked minor");
+    }
+
+    [Fact]
     public void PriorityBookkeeping_IsMinor()
     {
         _session.Event("PriorityReceivedEvent", new { });

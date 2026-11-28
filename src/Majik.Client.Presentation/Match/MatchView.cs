@@ -13,8 +13,8 @@ namespace Majik.Client.Presentation.Match;
 /// <param name="TurnNumber">CR 500 turn counter; 0 during the mulligan.</param>
 /// <param name="Phase">Engine phase/step label (e.g. <c>PreCombatMain</c>, <c>DeclareAttackers</c>); null before the game starts.</param>
 /// <param name="ActivePlayerId">Whose turn it is.</param>
-/// <param name="PriorityPlayerId">The viewer when a priority prompt is waiting on them, otherwise
-/// null: the snapshot does not say who holds priority while the opponent acts.</param>
+/// <param name="PriorityPlayerId">Who holds priority (CR 117), from the snapshot; the viewer
+/// whenever a priority prompt is waiting on them; null when nobody holds it.</param>
 /// <param name="You">The viewer.</param>
 /// <param name="Opponent">The other seat.</param>
 /// <param name="Stack">The stack, top first (CR 405).</param>
@@ -136,4 +136,24 @@ public sealed record CardView(
 /// <param name="Kind">Engine kind (spell, triggered or activated ability).</param>
 /// <param name="Description">Engine description (card name for a spell).</param>
 /// <param name="IsSelectable">The current targets prompt offers this spell as a target.</param>
-public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, string Description, bool IsSelectable);
+/// <param name="Targets">Its chosen targets in announcement order (CR 601.2c); empty when it has none.</param>
+public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, string Description, bool IsSelectable,
+    IReadOnlyList<StackTargetView> Targets)
+{
+    public StackItemView(Guid id, string kind, Guid? controllerId, string description, bool isSelectable)
+        : this(id, kind, controllerId, description, isSelectable, []) { }
+}
+
+/// <summary>One chosen target of a stack object.</summary>
+/// <param name="Id">Card instance id, player id or stack object id; <see cref="Guid.Empty"/> when
+/// the viewer may not identify it (a hidden card).</param>
+/// <param name="Kind">"Card", "Player" or "Spell".</param>
+public sealed record StackTargetView(Guid Id, string Kind)
+{
+    /// <summary>The viewer cannot tell what it is (no arrow can be drawn to it).</summary>
+    public bool IsHidden => Id == Guid.Empty;
+
+    public bool IsPlayer => Kind == "Player";
+
+    public bool IsSpell => Kind == "Spell";
+}

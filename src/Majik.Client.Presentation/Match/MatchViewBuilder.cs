@@ -28,13 +28,14 @@ public static class MatchViewBuilder
             TurnNumber: state.TurnNumber,
             Phase: state.Phase,
             ActivePlayerId: state.ActivePlayerId,
-            PriorityPlayerId: prompt is PriorityPrompt ? you : null,
+            PriorityPlayerId: prompt is PriorityPrompt ? you : state.PriorityPlayerId,
             You: me is null ? PlayerView.Empty(you) : Player(me, state, marks, isViewer: true),
             Opponent: other is null ? PlayerView.Empty(Guid.Empty) : Player(other, state, marks, isViewer: false),
             // The wire stack is bottom-to-top (the engine's Stack.GetAll reverses its LIFO
             // array); the view is top first (CR 405.2: the last object put on resolves first).
             Stack: state.Stack.Reverse()
-                .Select(s => new StackItemView(s.Id, s.Kind, s.ControllerId, s.Description, marks.Selectable.Contains(s.Id)))
+                .Select(s => new StackItemView(s.Id, s.Kind, s.ControllerId, s.Description, marks.Selectable.Contains(s.Id),
+                    (s.Targets ?? []).Select(t => new StackTargetView(t.Id, t.Kind)).ToList()))
                 .ToList(),
             Seq: state.Seq);
     }
