@@ -106,7 +106,7 @@ public partial class GameOver : Control
         if (outcome == GameOutcome.Faulted || safetyNet)
             buttons.AddChild(Button("Save the log to a file", V.Secondary, () => status.Text = SaveLog(r), 52));
         buttons.AddChild(Button("Main menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52));
-        foreach (var b in buttons.GetChildren().OfType<Button>().Skip(1)) { b.SizeFlagsVertical = SizeFlags.ShrinkCenter; b.CustomMinimumSize = new Vector2(170, 52); }
+        foreach (var b in buttons.GetChildren().OfType<Button>().Skip(1)) { b.SizeFlagsVertical = SizeFlags.ShrinkCenter; b.CustomMinimumSize = new Vector2(Tokens.EndButtonMinWidth, 52); }
         buttons.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         column.AddChild(Spacer());
         column.AddChild(buttons);

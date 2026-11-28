@@ -223,10 +223,14 @@ public partial class ActionCluster : VBoxContainer
 }
 
 /// <summary>A small keycap ("Space", "Esc") at the right edge of its button, in Inter, in the
-/// button's own text colour: secondary to the action words.</summary>
+/// button's own text colour: secondary to the action words. The button's label never runs into
+/// it (#23, <see cref="Majik.Client.Ui.Interaction.KeycapFit"/>): the label shrinks to a floor, else
+/// the keycap is not drawn.</summary>
 public partial class Keycap : Control
 {
     private string? _key;
+    private bool _dropped;
+    private string _fittedFor = "";
 
     public string? Key
     {
@@ -235,7 +239,7 @@ public partial class Keycap : Control
         {
             _key = value;
             Visible = value != null;
-            QueueRedraw();
+            Refit();
         }
     }
 
@@ -245,18 +249,72 @@ public partial class Keycap : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
+        Resized += Refit;
+    }
+
+    public override void _EnterTree()
+    {
+        if (GetParent() is Button b) b.Draw += CheckText;
+    }
+
+    public override void _ExitTree()
+    {
+        if (GetParent() is Button b) b.Draw -= CheckText;
+    }
+
+    // The label changed under the keycap (SetPrimary): fit again.
+    private void CheckText()
+    {
+        if (GetParent() is Button b && b.Text + "|" + b.Size.X != _fittedFor) Callable.From(Refit).CallDeferred();
+    }
+
+    private int _inset => Small ? Tokens.KeycapInsetSmall : Tokens.KeycapInset;
+
+    private Vector2 CapSize(Font font)
+    {
+        var text = font.GetStringSize(_key ?? "", HorizontalAlignment.Left, -1, Small ? Tokens.FontKeycapSmall : Tokens.FontKeycap);
+        return new Vector2(text.X + Tokens.KeycapPad.X * 2, text.Y + Tokens.KeycapPad.Y * 2);
+    }
+
+    /// <summary>Where the keycap is drawn, in the button's coordinates (null when not drawn): audit.</summary>
+    public Rect2? CapRect
+    {
+        get
+        {
+            if (_key == null || _dropped || !IsVisibleInTree()) return null;
+            var box = CapSize(GetThemeDefaultFont());
+            return new Rect2(new Vector2(Size.X - box.X - _inset, (Size.Y - box.Y) / 2), box);
+        }
+    }
+
+    private void Refit()
+    {
+        if (GetParent() is not Button button || !IsInsideTree()) return;
+        _fittedFor = button.Text + "|" + button.Size.X;
+        button.RemoveThemeFontSizeOverride("font_size");
+        _dropped = false;
+        if (_key != null && button.Text.Length > 0 && Size.X > 0)
+        {
+            var font = button.GetThemeFont("font");
+            var size = button.GetThemeFontSize("font_size");
+            var label = font.GetStringSize(button.Text, HorizontalAlignment.Left, -1, size).X;
+            var floor = Small ? Tokens.FontBodyMin : Tokens.FontPrimaryMin;
+            var fit = Majik.Client.Ui.Interaction.KeycapFit.Choose(Size.X, label, CapSize(GetThemeDefaultFont()).X, _inset, Tokens.KeycapGap, size, floor);
+            if (fit.FontSize != size) button.AddThemeFontSizeOverride("font_size", fit.FontSize);
+            _dropped = !fit.ShowKeycap;
+        }
+        QueueRedraw();
     }
 
     public override void _Draw()
     {
-        if (_key == null || GetParent() is not Button button) return;
+        if (_key == null || _dropped || GetParent() is not Button button) return;
         var font = GetThemeDefaultFont();
         var size = Small ? Tokens.FontKeycapSmall : Tokens.FontKeycap;
         var ink = button.GetThemeColor(button.Disabled ? "font_disabled_color" : "font_color");
-        var text = font.GetStringSize(_key, HorizontalAlignment.Left, -1, size);
-        var pad = new Vector2(7, 3);
-        var box = new Vector2(text.X + pad.X * 2, text.Y + pad.Y * 2);
-        var at = new Vector2(Size.X - box.X - (Small ? 10 : Tokens.KeycapInset), (Size.Y - box.Y) / 2);
+        var pad = Tokens.KeycapPad;
+        var box = CapSize(font);
+        var at = new Vector2(Size.X - box.X - _inset, (Size.Y - box.Y) / 2);
         var cap = new StyleBoxFlat
         {
             BgColor = new Color(ink, 0.08f), BorderColor = new Color(ink, 0.45f),

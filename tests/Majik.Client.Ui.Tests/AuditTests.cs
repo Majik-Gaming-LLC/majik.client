@@ -160,6 +160,40 @@ public class LayoutAuditRulesTests
         Check(info, heading with { Rect = new Box(1000, 640, 280, 26) }).Should().BeEmpty();
     }
 
+    // #23: a button's label never runs into its keycap.
+    [Fact]
+    public void ButtonLabel_IntoItsKeycap_IsAHardFinding()
+    {
+        var cap = new AuditNode("cluster/Primary/Keycap", AuditRole.Other, new Box(1340, 780, 54, 24)) { Area = LayoutAuditRules.KeycapArea, Text = "Space" };
+        var label = new AuditNode("cluster/Primary#label", AuditRole.Other, new Box(1100, 776, 250, 32)) { Area = LayoutAuditRules.ButtonLabelArea, Text = "Pay automatically" };
+
+        Check(cap, label).Should().ContainSingle(f => f.Rule == LayoutAuditRules.KeycapClear);
+        Check(cap, label with { Rect = new Box(1100, 776, 220, 32) }).Should().BeEmpty();
+    }
+
+    // #26: a P/T plaque is never covered by another card in a modal row, nor over its own rules text.
+    [Fact]
+    public void ModalPlaque_UnderTheNextTile_IsAHardFinding()
+    {
+        var frog = Guid.NewGuid();
+        var plaque = new AuditNode("modal/frog/pt", AuditRole.Other, new Box(780, 520, 34, 24)) { Area = LayoutAuditRules.PlaqueArea, Key = frog, InModal = true };
+        var next = Card("modal/drum", new Box(806, 326, 150, 210), BoardZone.Modal) with { InModal = true };
+
+        Check(plaque, next).Should().ContainSingle(f => f.Rule == LayoutAuditRules.BadgeClear);
+        Check(plaque with { Rect = new Box(760, 510, 34, 24) }, next).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Plaque_OverItsOwnRulesText_IsAHardFinding()
+    {
+        var bear = Guid.NewGuid();
+        var plaque = new AuditNode("preview/bear/pt", AuditRole.Other, new Box(180, 540, 40, 26)) { Area = LayoutAuditRules.PlaqueArea, Key = bear };
+        var rules = new AuditNode("preview/bear/rules", AuditRole.Other, new Box(30, 420, 180, 130)) { Area = LayoutAuditRules.RulesArea, Key = bear };
+
+        Check(plaque, rules).Should().ContainSingle(f => f.Rule == LayoutAuditRules.BadgeClear);
+        Check(plaque, rules with { Key = Guid.NewGuid() }).Should().BeEmpty("another card's text is the overlap rule's business");
+    }
+
     [Fact]
     public void ControlInside_IsClean() => Check(Button("a", new Box(10, 10, 100, 40))).Should().BeEmpty();
 

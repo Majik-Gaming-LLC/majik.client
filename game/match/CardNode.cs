@@ -621,7 +621,9 @@ public partial class CardNode : Control
         var printed = Face.Source ?? Face;
         var roomy = _zone is BoardZone.Modal || _preview;
         _typeBar.Visible = roomy && printed.TypeLine.Length > 0;
-        _typePt.Text = "";
+        // A painted modal tile or preview has its P/T at the end of the type line, as a printed
+        // card does, not a plaque over the rules text or the next tile (#26).
+        _typePt.Text = PlaqueInTypeBar ? Plaque ?? "" : "";
         _typePt.Visible = _typePt.Text.Length > 0;
         _textBox.Visible = (roomy || _zone == BoardZone.Stack) && printed.RulesText.Length > 0;
         // Art and text share the space; in the hand the type bar stays above the window edge.
@@ -1064,15 +1066,36 @@ public partial class CardNode : Control
         UpdateBadges();
     }
 
+    /// <summary>The P/T plaque when it is shown (audit).</summary>
+    public Control? PlaqueBadge => _ptBadge.Visible ? _ptBadge : null;
+
+    /// <summary>The rules text box in the card's own (canonical) coordinates when it is shown (audit).</summary>
+    public Rect2? RulesTextBox
+    {
+        get
+        {
+            if (_textBox == null || !_textBox.IsVisibleInTree() || _text.Text.Length == 0) return null;
+            var r = _textBox.GetGlobalRect();
+            return new Rect2(r.Position - _frame.GetGlobalRect().Position, r.Size);
+        }
+    }
+
+    /// <summary>The P/T plaque's text: a creature's P/T, or a planeswalker's printed loyalty.</summary>
+    private string? Plaque => Face.PowerToughness ?? (Face.Loyalty is int l && Face.Counters == null ? l.ToString() : null);
+
+    /// <summary>A painted (no image) modal tile or preview shows P/T in its type bar.</summary>
+    private bool PlaqueInTypeBar => (_zone is BoardZone.Modal || _preview) && !_art.Visible && _typeBar?.Visible == true;
+
     private void UpdateBadges()
     {
         // The P/T plaque is always on a creature (image or painted frame, tapped or not); a
         // planeswalker shows its printed loyalty there (current loyalty is in the counters).
-        var plaque = Face.PowerToughness ?? (Face.Loyalty is int l && Face.Counters == null ? l.ToString() : null);
+        var plaque = Plaque;
         _pt.Text = plaque ?? "";
         // The preview of a real image shows the card as printed; the panel's "Now 3/2 (printed
-        // 2/2)" line says when the current values differ, so no plaque over the printed box.
-        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible);
+        // 2/2)" line says when the current values differ, so no plaque over the printed box. A
+        // painted modal tile or preview carries it in the type bar instead (#26).
+        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar;
         _counters.Text = Face.Counters ?? "";
         _counterBadge.Visible = Face.Counters != null;
         // Badges keep a readable size when the card is scaled down, and stay upright: each is
@@ -1082,7 +1105,10 @@ public partial class CardNode : Control
         var cos = Mathf.Abs(Mathf.Cos(Rotation));
         var sin = Mathf.Abs(Mathf.Sin(Rotation));
         var half = new Vector2(Canonical.X * cos + Canonical.Y * sin, Canonical.X * sin + Canonical.Y * cos) / 2;
-        Place(_ptBadge, new Vector2(half.X + 6, half.Y + 8), new Vector2(1, 1), k);
+        // On the board the plaque hangs off the corner; on a modal tile it sits inside the corner,
+        // over the printed P/T box, so the next tile in the row never covers it (#26).
+        if (_zone == BoardZone.Modal) Place(_ptBadge, new Vector2(half.X - Tokens.ModalPlaqueInset, half.Y - Tokens.ModalPlaqueInset), new Vector2(1, 1), 1f);
+        else Place(_ptBadge, new Vector2(half.X + 6, half.Y + 8), new Vector2(1, 1), k);
         Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
         // The pile count sits on the top-right corner, above the name bar (mockup: a brass "×2").

@@ -128,9 +128,15 @@ public static class LayoutAuditRules
     public const float AxisToleranceDegrees = 0.5f;
     public const string Ellipsis = "ellipsis";
     public const string TextApart = "text-apart";
+    public const string KeycapClear = "keycap-clear";
+    public const string BadgeClear = "badge-clear";
+
+    /// <summary><see cref="AuditNode.Area"/> of a drawn keycap, of a button's label (its text
+    /// extent), of a card's P/T plaque and of a card's rules text box.</summary>
+    public const string KeycapArea = "keycap", ButtonLabelArea = "button-label", PlaqueArea = "pt-plaque", RulesArea = "rules-text";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -157,6 +163,7 @@ public static class LayoutAuditRules
         CheckColumns(frame, findings);
         CheckRealGame(frame, findings);
         CheckTextApart(frame, findings);
+        CheckKeycapsAndPlaques(frame, findings);
         return findings;
     }
 
@@ -210,6 +217,27 @@ public static class LayoutAuditRules
             if (IsAncestor(a.Path, b.Path) || IsAncestor(b.Path, a.Path)) continue;
             if (OverlapArea(a.Rect, b.Rect, Tolerance) > 0)
                 o.Add(Hard(f, TextApart, a, $"\"{Short(a.Text)}\" runs into \"{Short(b.Text)}\""));
+        }
+    }
+
+    // ── Keycaps and plaques (#23, #26) ──────────────────────────────────
+    // A button's label never runs into its keycap. A P/T plaque is never over its own card's rules
+    // text, and in a modal no other card is drawn over it (the next tile in a row).
+    private static void CheckKeycapsAndPlaques(AuditFrame f, List<AuditFinding> o)
+    {
+        foreach (var cap in f.Nodes.Where(n => n.Area == KeycapArea))
+        foreach (var label in f.Nodes.Where(n => n.Area == ButtonLabelArea))
+            if (OverlapArea(cap.Rect, label.Rect, Tolerance) > 0)
+                o.Add(Hard(f, KeycapClear, label, $"the label \"{Short(label.Text)}\" runs into its \"{cap.Text}\" keycap"));
+        foreach (var plaque in f.Nodes.Where(n => n.Area == PlaqueArea))
+        {
+            foreach (var rules in f.Nodes.Where(n => n.Area == RulesArea && n.Key == plaque.Key))
+                if (OverlapArea(plaque.Rect, rules.Rect, Tolerance) > 0)
+                    o.Add(Hard(f, BadgeClear, plaque, "the P/T plaque covers its card's rules text"));
+            if (!plaque.InModal) continue;
+            foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.InModal && !IsAncestor(n.Path, plaque.Path)))
+                if (OverlapArea(plaque.Rect, card.Rect, Tolerance) > 0)
+                    o.Add(Hard(f, BadgeClear, plaque, "another card in the modal covers this P/T plaque"));
         }
     }
 

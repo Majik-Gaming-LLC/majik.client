@@ -26,7 +26,8 @@ public static class Tokens
     public static readonly Color DefeatHalo = new(0.45f, 0.68f, 1f, 0.5f);
     public static readonly Color DrawHalo = new(0.8f, 0.85f, 0.9f, 0.25f);
     public static readonly Vector2 ResultHalo = new(640, 170); // the soft glow behind the result word (mockup text-shadow 0 0 40px)
-    public const int StatMinWidth = 150;       // one stat on the game-over screen
+    public const int StatMinWidth = 158;       // one stat on the game-over screen
+    public const int EndButtonMinWidth = 186;  // a secondary button on the game-over screen
     public const int FinalBlowLineWidth = 300; // the final-blow sentence beside the card
 
     // ── Text ─────────────────────────────────────────────────────────────
@@ -198,6 +199,10 @@ public static class Tokens
     public const int FontKeycap = 13;
     public const int FontKeycapSmall = 12;
     public const int KeycapInset = 34; // clear of the primary button's painted rim
+    public const int KeycapInsetSmall = 10;
+    public static readonly Vector2 KeycapPad = new(7, 3);
+    public const int KeycapGap = 10;        // the least space between a label and its keycap (#23)
+    public const int FontPrimaryMin = 20;   // the primary label shrinks to this before the keycap goes
     public static readonly Vector2 CardPreview = new(220, 307);
     public static readonly Vector2 CardModal = new(150, 209);
     public static readonly Vector2 CardModalSmall = new(104, 145);
@@ -236,6 +241,9 @@ public static class Tokens
     /// <summary>How far the soft halo spreads past the card before it blurs (mockup 8 px).</summary>
     public const int GlowSpread = 8;
     public const int RingWidth = 3;
+
+    /// <summary>A modal tile's P/T plaque: this far inside the card's bottom-right corner (#26).</summary>
+    public const float ModalPlaqueInset = 4;
 
     /// <summary>Card move between zones (seconds).</summary>
     public const double MoveSeconds = 0.2;

@@ -171,14 +171,17 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   focused one is raised, upright and `HandFanLayout.HoverScale` larger. A hand card shows a cost
   chip only when its own cost corner is under the next card (`HandTab.CostCovered`). Button
   labels are the action; the key is a keycap drawn at the right edge (`Ui.Interaction.KeyHint`
-  splits "Pass  ·  Space"). Combat draws no line across the board in either direction: an
+  splits "Pass  ·  Space"); the label never runs into it (#23, `KeycapFit`: the label shrinks to
+  `Tokens.FontPrimaryMin`, else the keycap is not drawn; audit rule `keycap-clear`). Combat draws no line across the board in either direction: an
   ember marker at the defending plate and "Taking (up to) N" on it; with nothing able to block,
   the hint says what happens ("Goblin Guide deals 2 to you"). Land rows take the spare height
   (lands up to creature size, centred, `Tokens.LandRowGap` clear of the creature rows' tags);
   with no creatures a land row also takes the empty creature row; the opponent's land row stops
   before their hidden hand or runs below it, whichever shows more of each card (`BoardView.OppLandsLimit`). A preview
   of a real image shows the image alone (no P/T plaque; "Now 3/2 (printed 2/2)" under it when
-  they differ), and a type line shrinks to fit (`Tokens.TypeShrinkFloor`), never cut. The opening hand is a full sheet
+  they differ). A painted modal tile or preview puts P/T at the end of its type line; a modal
+  tile with a real image has the plaque inside its corner over the printed box (#26; audit rule
+  `badge-clear`: never over its rules text, never under another modal card), and a type line shrinks to fit (`Tokens.TypeShrinkFloor`), never cut. The opening hand is a full sheet
   (`ModalShell.Sheet`, `Tokens.CardMulligan`). The preview's painted frame grows downward
   (`CardNode.FrameHeight`) to show the whole rules text before its type shrinks; never cut. `HandFanLayout.MinVisibleStrip` keeps each covered hand card's left edge
   in view (up to 10 cards), where `CardNode.SetStrip` shows a cost-then-name tab.

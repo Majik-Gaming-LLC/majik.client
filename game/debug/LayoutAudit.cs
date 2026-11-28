@@ -107,6 +107,36 @@ public static class LayoutAudit
                 var areaName = c.GetMeta("audit_area").AsString();
                 o.Add(Displayed(TextOf(c, ctx) with { Area = areaName, OnCard = areaName == "name-bar" }, tabLabel));
             }
+            // #23 / #26: keycaps beside their labels; P/T plaques against rules text and modal rows.
+            if (node is Table.Keycap keycap && keycap.CapRect is { } cap && keycap.GetParent() is Button capped)
+            {
+                var kb = BoxOf(keycap);
+                o.Add(new AuditNode(PathOf(keycap), AuditRole.Other, new Box(kb.X + cap.Position.X, kb.Y + cap.Position.Y, cap.Size.X, cap.Size.Y))
+                    { Area = LayoutAuditRules.KeycapArea, Text = keycap.Key, InModal = ctx.InModal });
+                var font = capped.GetThemeFont("font");
+                var text = font.GetStringSize(capped.Text, HorizontalAlignment.Left, -1, capped.GetThemeFontSize("font_size"));
+                var bb = BoxOf(capped);
+                o.Add(new AuditNode(PathOf(capped) + "#label", AuditRole.Other,
+                    new Box(bb.X + (bb.Width - text.X) / 2, bb.Y + (bb.Height - text.Y) / 2, text.X, text.Y))
+                    { Area = LayoutAuditRules.ButtonLabelArea, Text = capped.Text, InModal = ctx.InModal });
+            }
+            if (node is CardNode plaqued && !plaqued.Leaving && !plaqued.IsMoving)
+            {
+                // A modal tile or preview has no board key: its node id pairs its plaque and rules text.
+                var key = plaqued.Key != Guid.Empty ? plaqued.Key : new Guid((int)(plaqued.GetInstanceId() & 0x7fffffff), 0, 0, new byte[8]);
+                if (plaqued.PlaqueBadge is { } plaque && plaque.IsVisibleInTree())
+                    o.Add(new AuditNode(PathOf(plaque), AuditRole.Other, BoxOf(plaque))
+                        { Area = LayoutAuditRules.PlaqueArea, Key = key, InModal = ctx.InModal });
+                if (plaqued.RulesTextBox is { } rules)
+                {
+                    var t = plaqued.GetGlobalTransformWithCanvas();
+                    Vector2[] p = [t * rules.Position, t * new Vector2(rules.End.X, rules.Position.Y), t * new Vector2(rules.Position.X, rules.End.Y), t * rules.End];
+                    var x = p.Min(v => v.X);
+                    var y = p.Min(v => v.Y);
+                    o.Add(new AuditNode(PathOf(plaqued) + "#rules", AuditRole.Other, new Box(x, y, p.Max(v => v.X) - x, p.Max(v => v.Y) - y))
+                        { Area = LayoutAuditRules.RulesArea, Key = key, InModal = ctx.InModal });
+                }
+            }
             if (node is CardNode card)
             {
                 if (!card.Leaving && !ctx.OnCard) o.Add(Clipped(CardOf(card, ctx), ctx));
