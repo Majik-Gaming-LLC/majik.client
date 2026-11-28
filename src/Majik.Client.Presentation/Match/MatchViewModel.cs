@@ -1,0 +1,216 @@
+using System.Collections.Concurrent;
+using Majik.Client.Presentation.Cards;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Session;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Match;
+
+/// <summary>
+/// The match screen's state, driven from one thread (the UI thread) by <see cref="Pump"/>.
+/// <list type="bullet">
+/// <item><b>Snapshot-authoritative.</b> Each pump that drains anything takes a fresh
+///   <see cref="IGameSession.GetState"/> and replaces <see cref="View"/> wholesale. Events only
+///   feed the <see cref="Log"/> and <see cref="LastEvents"/> (animation cues); they are never
+///   folded into state.</item>
+/// <item><b>Threading.</b> Construct it, call <see cref="Pump"/>, read its properties and call
+///   <see cref="Submit"/> / <see cref="Concede"/> on one thread (the "owner"). <see cref="Changed"/>
+///   is raised only on that thread. A submit result that completes on another thread is applied
+///   at the next pump.</item>
+/// <item><b>Never throws for game outcomes.</b> A refused command sets <see cref="LastRejection"/>
+///   and keeps <see cref="CurrentPrompt"/>; a session exception is reported the same way.</item>
+/// </list>
+/// </summary>
+public sealed class MatchViewModel
+{
+    private readonly IGameSession _session;
+    private readonly int _ownerThread = Environment.CurrentManagedThreadId;
+    private readonly ConcurrentQueue<Action> _deferred = new();
+    private readonly List<LogEntry> _log = new();
+    private readonly Dictionary<Guid, string> _names = new();
+    private GameStateDto? _state;
+    private long _lastSeq;
+
+    public MatchViewModel(IGameSession session, ICardInfoService cards)
+    {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        Cards = cards ?? throw new ArgumentNullException(nameof(cards));
+        View = MatchView.Empty(session.ViewerId);
+    }
+
+    /// <summary>The seat this screen shows.</summary>
+    public Guid ViewerId => _session.ViewerId;
+
+    /// <summary>Printed card text for the zoom view and text frames.</summary>
+    public ICardInfoService Cards { get; }
+
+    /// <summary>The board, replaced wholesale on every refresh.</summary>
+    public MatchView View { get; private set; }
+
+    /// <summary>The viewer's pending prompt, or null while the engine or the opponent is acting
+    /// (and right after an accepted answer, until the next prompt arrives).</summary>
+    public PromptModel? CurrentPrompt { get; private set; }
+
+    /// <summary>Why the last command was refused; cleared by the next accepted command or new prompt.</summary>
+    public string? LastRejection { get; private set; }
+
+    /// <summary>Set once the game is over (won, lost, drawn or faulted).</summary>
+    public EndedMessage? Ended { get; private set; }
+
+    /// <summary>A command is in flight.</summary>
+    public bool IsSubmitting { get; private set; }
+
+    /// <summary>Every log line so far, oldest first. Grows by appending only.</summary>
+    public IReadOnlyList<LogEntry> Log => _log;
+
+    /// <summary>Events drained by the most recent pump that changed something (animation cues).</summary>
+    public IReadOnlyList<EventDto> LastEvents { get; private set; } = [];
+
+    /// <summary>Raised on the owner thread, at most once per <see cref="Pump"/> (and once when a
+    /// submit result is applied on the owner thread), whenever any property may have changed.</summary>
+    public event Action? Changed;
+
+    /// <summary>Drain the session, re-snapshot, and raise <see cref="Changed"/> once if anything
+    /// moved. Cheap when nothing is queued: call it every frame.</summary>
+    public void Pump()
+    {
+        var changed = false;
+        while (_deferred.TryDequeue(out var apply))
+        {
+            apply();
+            changed = true;
+        }
+
+        List<EventDto>? events = null;
+        while (_session.TryDequeue(out var message))
+        {
+            changed = true;
+            switch (message)
+            {
+                case PromptMessage { Prompt: var prompt } when prompt.PlayerId == ViewerId:
+                    CurrentPrompt = PromptClassifier.Classify(prompt);
+                    LastRejection = null;
+                    if (CurrentPrompt is UnknownPrompt or { IsEmptyRequired: true }) LogDefect(CurrentPrompt);
+                    break;
+                case EventMessage { Event: var e }:
+                    (events ??= new()).Add(e);
+                    _lastSeq = Math.Max(_lastSeq, e.Seq);
+                    break;
+                case EndedMessage ended:
+                    Ended = ended;
+                    CurrentPrompt = null;
+                    break;
+            }
+        }
+
+        // Snapshot first, so log lines can name cards that just entered.
+        if (changed || _state == null) changed |= Refresh();
+        if (events != null)
+        {
+            foreach (var e in events)
+            {
+                GameLog.Learn(e, _names);
+                _log.Add(GameLog.Format(e, NameOf));
+            }
+            LastEvents = events;
+        }
+        else if (changed)
+        {
+            LastEvents = [];
+        }
+        if (changed) Changed?.Invoke();
+    }
+
+    /// <summary>Submit a command (build it with <see cref="Intents"/>). Accepted: the answered
+    /// prompt is cleared and the next one arrives through <see cref="Pump"/>. Refused:
+    /// <see cref="LastRejection"/> is set and the prompt stays. Never throws.</summary>
+    public async Task Submit(GameCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        var answering = CurrentPrompt;
+        IsSubmitting = true;
+        SubmitResult result;
+        try
+        {
+            result = await _session.SubmitAsync(command).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            result = SubmitResult.Rejected($"The command could not be sent: {ex.Message}");
+        }
+
+        ApplyOnOwner(() =>
+        {
+            IsSubmitting = false;
+            if (result.Accepted)
+            {
+                LastRejection = null;
+                if (ReferenceEquals(CurrentPrompt, answering)) CurrentPrompt = null;
+                Rebuild();
+            }
+            else
+            {
+                LastRejection = result.RejectionReason ?? "The engine refused the command.";
+            }
+        });
+    }
+
+    /// <summary>Concede (CR 104.3a). The end arrives as <see cref="Ended"/> through <see cref="Pump"/>. Never throws.</summary>
+    public async Task Concede()
+    {
+        try
+        {
+            await _session.ConcedeAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ApplyOnOwner(() => LastRejection = $"Concede failed: {ex.Message}");
+        }
+    }
+
+    private void ApplyOnOwner(Action apply)
+    {
+        if (Environment.CurrentManagedThreadId == _ownerThread)
+        {
+            apply();
+            Changed?.Invoke();
+        }
+        else
+        {
+            _deferred.Enqueue(apply);
+        }
+    }
+
+    /// <summary>Re-read the snapshot. False when the session has none (yet, or any more).</summary>
+    private bool Refresh()
+    {
+        var state = _session.GetState();
+        if (state == null) return false;
+        _state = state;
+        foreach (var p in state.Players)
+        {
+            _names[p.Id] = p.Name;
+            foreach (var zone in new[] { p.Hand, p.Battlefield, p.Graveyard, p.Exile })
+                foreach (var c in zone.Cards)
+                    if (c.InstanceId != Guid.Empty) _names[c.InstanceId] = c.Name;
+        }
+        Rebuild();
+        return true;
+    }
+
+    private void Rebuild()
+    {
+        if (_state != null) View = MatchViewBuilder.Build(_state, ViewerId, CurrentPrompt);
+    }
+
+    private string? NameOf(Guid id) => _names.TryGetValue(id, out var n) ? n : null;
+
+    // Review focus 1: an unknown or empty-required prompt is shown, concedable, and logged.
+    private void LogDefect(PromptModel prompt)
+    {
+        var why = prompt is UnknownPrompt u ? u.Reason : "a required pick with nothing offered";
+        _log.Add(new LogEntry(_lastSeq, GameLog.PromptDefect,
+            $"Engine prompt defect ({why}); expected [{string.Join(", ", prompt.Raw.ExpectedKinds)}]. You can concede.", IsMinor: false));
+    }
+}
