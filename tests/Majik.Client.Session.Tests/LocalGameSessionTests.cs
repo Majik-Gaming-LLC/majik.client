@@ -91,6 +91,61 @@ public class LocalGameSessionTests
     }
 
     [Fact]
+    public async Task Submit_InvalidAnswer_IsRejected_AndTheSamePromptStaysPending()
+    {
+        // These refusals (a wrong bottom count, an unknown instance id) used to clear the
+        // engine's pending prompt first and wedge the game; the engine now validates before it
+        // retires the prompt, so the session simply reports the refusal.
+        await using var session = LocalGameSession.Start(Options());
+        var probe = new SessionProbe(session);
+        probe.NextPrompt().Prompt.ExpectedKinds.Should().Contain(nameof(MulliganCommand));
+        (await session.SubmitAsync(new MulliganCommand(Keep: false))).Accepted.Should().BeTrue();
+        probe.NextPrompt().Prompt.ExpectedKinds.Should().Contain(nameof(MulliganCommand));
+        (await session.SubmitAsync(new MulliganCommand(Keep: true))).Accepted.Should().BeTrue();
+        var bottom = probe.NextPrompt().Prompt;
+        bottom.ExpectedKinds.Should().Contain(nameof(ChooseCardsToBottomCommand));
+        bottom.BottomCount.Should().Be(1);
+
+        var wrongCount = await session.SubmitAsync(new ChooseCardsToBottomCommand([]));
+        var unknownId = await session.SubmitAsync(new ChooseCardsToBottomCommand([Guid.NewGuid()]));
+
+        wrongCount.Accepted.Should().BeFalse();
+        wrongCount.RejectionReason.Should().NotBeNullOrWhiteSpace();
+        unknownId.Accepted.Should().BeFalse();
+        unknownId.RejectionReason.Should().NotBeNullOrWhiteSpace();
+        // No new prompt and no end: the same prompt is still the one to answer.
+        FluentActions.Invoking(() => probe.WaitFor<SessionMessage>(m => m is PromptMessage or EndedMessage, TimeSpan.FromSeconds(1)))
+            .Should().Throw<TimeoutException>();
+
+        var card = session.GetState()!.Players.Single(p => p.Id == session.ViewerId).Hand.Cards[0];
+        (await session.SubmitAsync(new ChooseCardsToBottomCommand([card.InstanceId]))).Accepted.Should().BeTrue();
+        probe.NextPrompt().Prompt.ExpectedKinds.Should().NotContain(nameof(ChooseCardsToBottomCommand));
+    }
+
+    [Fact]
+    public async Task GetState_FromTheTestThread_MatchesTheBoardAtEachPrompt()
+    {
+        // Off the engine thread GetState returns the snapshot the engine published before the
+        // prompt, so it is exact at a prompt: the hand holds every card a priority prompt offers.
+        await using var session = LocalGameSession.Start(Options());
+        var probe = new SessionProbe(session);
+        var checkedPrompts = 0;
+        for (var i = 0; i < 15; i++)
+        {
+            var prompt = probe.NextPrompt().Prompt;
+            var state = session.GetState()!;
+            if (prompt.LegalActions is { } legal)
+            {
+                checkedPrompts++;
+                var hand = state.Players.Single(p => p.Id == session.ViewerId).Hand.Cards.Select(c => c.InstanceId).ToHashSet();
+                legal.PlayableLandIds.Concat(legal.CastableCardIds).Should().BeSubsetOf(hand);
+            }
+            (await session.SubmitAsync(new Scripting.SimplePromptAnswerer().Answer(prompt, state))).Accepted.Should().BeTrue();
+        }
+        checkedPrompts.Should().BePositive();
+    }
+
+    [Fact]
     public async Task Submit_AfterDispose_IsRejected()
     {
         var session = LocalGameSession.Start(Options());
@@ -172,6 +227,77 @@ public class LocalGameSessionTests
         ended.FaultText.Should().BeNull();
         await session.EngineTask.WaitAsync(TimeSpan.FromSeconds(10));
         (await session.SubmitAsync(new MulliganCommand(Keep: true))).Accepted.Should().BeFalse();
+        AssertConcededBy(session, probe);
+    }
+
+    [Fact]
+    public async Task Concede_DuringBotTurn()
+    {
+        await using var session = LocalGameSession.Start(Options());
+        var probe = new SessionProbe(session);
+        var answerer = new Scripting.SimplePromptAnswerer();
+
+        // Play until a prompt on the bot's turn, answer it, and concede while the bot acts.
+        for (var i = 0; ; i++)
+        {
+            i.Should().BeLessThan(500, "the bot should have taken a turn by now");
+            var prompt = probe.NextPrompt().Prompt;
+            var state = session.GetState()!;
+            (await session.SubmitAsync(answerer.Answer(prompt, state))).Accepted.Should().BeTrue();
+            if (state.ActivePlayerId != session.ViewerId && state.TurnNumber > 0) break;
+        }
+        await session.ConcedeAsync();
+
+        var ended = probe.WaitFor<EndedMessage>(timeout: TimeSpan.FromSeconds(10));
+        ended.Outcome.Should().Be(GameOutcome.Lost);
+        ended.WinnerId.Should().NotBeNull().And.NotBe(session.ViewerId);
+        await session.EngineTask.WaitAsync(TimeSpan.FromSeconds(10));
+        AssertConcededBy(session, probe);
+    }
+
+    [Fact]
+    public async Task Concede_Twice_IsANoOp()
+    {
+        await using var session = LocalGameSession.Start(Options());
+        var probe = new SessionProbe(session);
+        probe.NextPrompt();
+
+        await session.ConcedeAsync();
+        await session.ConcedeAsync();
+
+        probe.WaitFor<EndedMessage>(timeout: TimeSpan.FromSeconds(10)).Outcome.Should().Be(GameOutcome.Lost);
+        AssertConcededBy(session, probe);
+    }
+
+    /// <summary>The engine published exactly one PlayerLostEvent, for the viewer, and the final
+    /// state marks the viewer as lost (CR 104.3a).</summary>
+    private static void AssertConcededBy(LocalGameSession session, SessionProbe probe)
+    {
+        probe.Drain();
+        probe.Seen.OfType<EventMessage>().Where(e => e.Event.Type == "PlayerLostEvent")
+            .Should().ContainSingle()
+            .Which.Event.Payload.GetProperty("playerId").GetGuid().Should().Be(session.ViewerId);
+        session.GetState()!.Players.Single(p => p.Id == session.ViewerId).HasLost.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task DefaultBotSeat_UsesTheHeuristicPolicy_AndNeverSearches()
+    {
+        Options().BotPolicy.Should().Be(BotPolicy.Heuristic);
+        await using var session = LocalGameSession.Start(Options());
+
+        var bot = session.Host.BotOn(Seat.Bob);
+        bot.Should().NotBeNull();
+        session.Host.BotOn(Seat.Alice).Should().BeNull();
+        GameHost.BotConfigFor("Prowess", 1, BotPolicy.Heuristic).Strategy.Should().Be("heuristic");
+        // BotPlayerAgent maps Strategy to its implementation; "heuristic" installs
+        // Majik.Bot.Heuristic.HeuristicStrategy, which has no search. Read it through the agent's
+        // internal test seam so a change of mapping fails here.
+        var installed = typeof(Majik.Bot.BotPlayerAgent)
+            .GetProperty("InstalledStrategy", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .GetValue(bot)!;
+        installed.GetType().FullName.Should().Be("Majik.Bot.Heuristic.HeuristicStrategy");
+        installed.GetType().Namespace.Should().NotContain("Search");
     }
 
     [Fact]

@@ -3,7 +3,7 @@ using System.Diagnostics;
 namespace Majik.Client.Session.Tests;
 
 /// <summary>
-/// Blocking reader over a <see cref="LocalGameSession"/> queue for tests. Records everything it
+/// Blocking reader over a seat session's queue for tests. Records everything it
 /// dequeues in <see cref="Seen"/>. Blocks the calling thread (on the session's message signal),
 /// so it never lets the caller's thread run engine work.
 /// </summary>
@@ -11,9 +11,14 @@ internal sealed class SessionProbe
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(60);
 
-    private readonly LocalGameSession _session;
+    private readonly SeatSession _session;
 
-    public SessionProbe(LocalGameSession session) => _session = session;
+    public SessionProbe(SeatSession session) => _session = session;
+
+    public SessionProbe(LocalGameSession session) : this(session.HumanSeat) { }
+
+    /// <summary>For a session from <see cref="GameHost.SessionFor"/>.</summary>
+    public SessionProbe(IGameSession session) : this((SeatSession)session) { }
 
     public List<SessionMessage> Seen { get; } = new();
 
