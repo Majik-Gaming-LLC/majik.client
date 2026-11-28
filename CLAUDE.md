@@ -167,7 +167,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   ember marker at the defending plate and "Taking (up to) N" on it; with nothing able to block,
   the hint says what happens ("Goblin Guide deals 2 to you"). Land rows take the spare height
   (lands up to creature size, centred, `Tokens.LandRowGap` clear of the creature rows' tags);
-  the opponent's land row stops before their hidden hand (`BoardView.OppLandsLimit`). A preview
+  with no creatures a land row also takes the empty creature row; the opponent's land row stops
+  before their hidden hand or runs below it, whichever shows more of each card (`BoardView.OppLandsLimit`). A preview
   of a real image shows the image alone (no P/T plaque; "Now 3/2 (printed 2/2)" under it when
   they differ), and a type line shrinks to fit (`Tokens.TypeShrinkFloor`), never cut. The opening hand is a full sheet
   (`ModalShell.Sheet`, `Tokens.CardMulligan`). The preview's painted frame grows downward

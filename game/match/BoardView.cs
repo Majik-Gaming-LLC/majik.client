@@ -157,6 +157,22 @@ public partial class BoardView : Control
     /// <summary>Centre of a card's resting place in this control's coordinates.</summary>
     public Vector2? CentreOf(Guid key) => NodeOf(key) is { } n ? n.RestCentre ?? n.Position + n.PivotOffset : null;
 
+    // How much of each card a row shows, as a fraction of its full width: its scale, or less when
+    // the cards overlap (the narrowest step between neighbours).
+    private static float Shown(RowArrangement row, float cardWidth)
+    {
+        var shown = row.Scale;
+        for (var i = 1; i < row.Slots.Count; i++)
+            shown = Math.Min(shown, (row.Slots[i].Top.X - row.Slots[i - 1].Top.X) / cardWidth);
+        return shown;
+    }
+
+    private static Box Union(Box a, Box b)
+    {
+        float x = Math.Min(a.X, b.X), y = Math.Min(a.Y, b.Y);
+        return new Box(x, y, Math.Max(a.Right, b.Right) - x, Math.Max(a.Bottom, b.Bottom) - y);
+    }
+
     private Box BoxOf(Control region)
     {
         var r = region.GetGlobalRect();
@@ -179,6 +195,10 @@ public partial class BoardView : Control
             var piles = LandOrSingle(cards, region == OppLands || region == YourLands);
             var slots = piles.Select(p => new RowSlot(p.Top.Tapped, p.Count)).ToList();
             var box = BoxOf(region);
+            // With no creatures, a land row also takes the empty creature row (larger lands, and
+            // no ring of empty table).
+            if (region == OppLands && view.Opponent.NonLands.Count == 0) box = Union(box, BoxOf(OppFront));
+            if (region == YourLands && view.You.NonLands.Count == 0) box = Union(box, BoxOf(YourFront));
             // Keep the creature rows' tags ("Came in this turn" hangs under a creature) clear of
             // the land rows, which grow to fill their height.
             if (region == YourLands) box = box with { Y = box.Y + Tokens.LandRowGap, Height = Math.Max(0, box.Height - Tokens.LandRowGap) };
@@ -194,7 +214,7 @@ public partial class BoardView : Control
                 var below = box with { Y = box.Y + drop, Height = Math.Max(0, box.Height - drop) };
                 var a = RowLayout.Arrange(slots, beside, size.X, size.Y, gap, 0.55f, align);
                 var b = RowLayout.Arrange(slots, below, size.X, size.Y, gap, 0.55f, align);
-                (box, row) = b.Scale > a.Scale + 0.01f && !b.Overlapping ? (below, b) : (beside, a);
+                (box, row) = Shown(b, size.X) > Shown(a, size.X) + 0.01f ? (below, b) : (beside, a);
             }
             for (var i = 0; i < piles.Count; i++)
             {
