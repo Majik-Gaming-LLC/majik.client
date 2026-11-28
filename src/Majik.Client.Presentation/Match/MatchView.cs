@@ -1,0 +1,136 @@
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Match;
+
+/// <summary>
+/// Immutable view of the match for one viewer, rebuilt wholesale from a <see cref="GameStateDto"/>
+/// snapshot plus the current prompt (<see cref="MatchViewBuilder"/>). Nothing here is computed by
+/// rules logic: zones, P/T, tapped state and counters are the snapshot's; highlights are the ids
+/// the current prompt offered.
+/// </summary>
+/// <param name="GameId">Engine game id (empty before the first snapshot).</param>
+/// <param name="ViewerId">The seat this view is for (never assumed to be the Alice seat).</param>
+/// <param name="TurnNumber">CR 500 turn counter; 0 during the mulligan.</param>
+/// <param name="Phase">Engine phase/step label (e.g. <c>PreCombatMain</c>, <c>DeclareAttackers</c>); null before the game starts.</param>
+/// <param name="ActivePlayerId">Whose turn it is.</param>
+/// <param name="PriorityPlayerId">The viewer when a priority prompt is waiting on them, otherwise
+/// null: the snapshot does not say who holds priority while the opponent acts.</param>
+/// <param name="You">The viewer.</param>
+/// <param name="Opponent">The other seat.</param>
+/// <param name="Stack">The stack, top first (CR 405).</param>
+/// <param name="Seq">Seq of the last event folded into the snapshot.</param>
+public sealed record MatchView(
+    Guid GameId,
+    Guid ViewerId,
+    int TurnNumber,
+    string? Phase,
+    Guid ActivePlayerId,
+    Guid? PriorityPlayerId,
+    PlayerView You,
+    PlayerView Opponent,
+    IReadOnlyList<StackItemView> Stack,
+    long Seq)
+{
+    /// <summary>The view before the first snapshot arrives.</summary>
+    public static MatchView Empty(Guid viewerId) => new(Guid.Empty, viewerId, 0, null, Guid.Empty, null,
+        PlayerView.Empty(viewerId), PlayerView.Empty(Guid.Empty), [], 0);
+
+    /// <summary>It is the viewer's turn.</summary>
+    public bool IsYourTurn => ActivePlayerId == ViewerId && ViewerId != Guid.Empty;
+
+    /// <summary>Find a card in any visible zone of either player, or on neither (null).</summary>
+    public CardView? FindCard(Guid instanceId) => instanceId == Guid.Empty ? null
+        : You.AllCards.Concat(Opponent.AllCards).FirstOrDefault(c => c.InstanceId == instanceId);
+}
+
+/// <summary>One player as the viewer sees them.</summary>
+/// <param name="Hand">Hand cards; the opponent's are hidden placeholders (<see cref="CardView.IsHidden"/>), one per card.</param>
+/// <param name="Lands">Battlefield permanents that are lands and not creatures (the back row).</param>
+/// <param name="NonLands">Every other battlefield permanent, creatures (animated lands too) first.</param>
+/// <param name="IsSelectable">The player is a candidate of the current prompt (a target or choice option).</param>
+public sealed record PlayerView(
+    Guid Id,
+    string Name,
+    int Life,
+    bool HasLost,
+    ManaPoolDto Mana,
+    bool IsActive,
+    IReadOnlyList<CardView> Hand,
+    IReadOnlyList<CardView> Lands,
+    IReadOnlyList<CardView> NonLands,
+    IReadOnlyList<CardView> Graveyard,
+    IReadOnlyList<CardView> Exile,
+    int LibraryCount,
+    bool IsSelectable)
+{
+    public int HandCount => Hand.Count;
+    public int GraveyardCount => Graveyard.Count;
+    public int ExileCount => Exile.Count;
+
+    /// <summary>Battlefield permanents, lands last.</summary>
+    public IEnumerable<CardView> Battlefield => NonLands.Concat(Lands);
+
+    internal IEnumerable<CardView> AllCards => Hand.Concat(NonLands).Concat(Lands).Concat(Graveyard).Concat(Exile);
+
+    public static PlayerView Empty(Guid id) => new(id, "", 0, false, ManaPoolDto.Empty, false, [], [], [], [], [], 0, false);
+}
+
+/// <summary>Why a card glows (spec art direction: gold = playable now, cyan = selectable/targeted).</summary>
+public enum CardHighlight
+{
+    /// <summary>Nothing to do with this card right now.</summary>
+    None,
+
+    /// <summary>Priority: the engine lists it as a land to play, a card to cast or a permanent
+    /// with an activatable ability (gold).</summary>
+    Playable,
+
+    /// <summary>The current pick prompt offers it: a target, an eligible attacker or blocker, a
+    /// choice option, a card to put on the bottom (cyan).</summary>
+    Selectable,
+
+    /// <summary>Declare-blockers: an attacking creature the viewer may block.</summary>
+    Attacking,
+}
+
+/// <summary>One card in a zone.</summary>
+/// <param name="InstanceId">Engine instance id; <see cref="Guid.Empty"/> for a hidden card.</param>
+/// <param name="Name">Card name; "(hidden)" for a hidden card.</param>
+/// <param name="Power">Current power from the snapshot (layers applied), null for non-creatures.</param>
+/// <param name="Toughness">Current toughness from the snapshot.</param>
+/// <param name="Counters">Counter type → count.</param>
+/// <param name="Abilities">The card's abilities as the snapshot describes them (match
+/// <see cref="AbilityDto.Id"/> against <see cref="Activatable"/> for menu labels).</param>
+/// <param name="Activatable">Abilities of this permanent the current priority prompt lists as activatable.</param>
+/// <param name="Attached">Cards exiled with / imprinted on this permanent (CR 702.49).</param>
+public sealed record CardView(
+    Guid InstanceId,
+    string Name,
+    string ManaCost,
+    IReadOnlyList<string> Types,
+    int? Power,
+    int? Toughness,
+    bool Tapped,
+    bool SummoningSick,
+    IReadOnlyDictionary<string, int> Counters,
+    IReadOnlyList<AbilityDto> Abilities,
+    IReadOnlyList<AbilityRefDto> Activatable,
+    IReadOnlyList<CardView> Attached,
+    CardHighlight Highlight)
+{
+    /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
+    public bool IsHidden => InstanceId == Guid.Empty;
+
+    /// <summary>The current prompt involves this card (plan: <c>IsHighlighted</c>).</summary>
+    public bool IsHighlighted => Highlight != CardHighlight.None;
+
+    public bool IsCreature => Types.Contains("Creature");
+
+    public bool IsLand => Types.Contains("Land");
+}
+
+/// <summary>One object on the stack.</summary>
+/// <param name="Kind">Engine kind (spell, triggered or activated ability).</param>
+/// <param name="Description">Engine description (card name for a spell).</param>
+/// <param name="IsSelectable">The current targets prompt offers this spell as a target.</param>
+public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, string Description, bool IsSelectable);

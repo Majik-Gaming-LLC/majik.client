@@ -1,0 +1,173 @@
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+using static Majik.Client.Presentation.Tests.Fixtures;
+
+namespace Majik.Client.Presentation.Tests;
+
+public class MatchViewBuilderTests
+{
+    private static readonly Guid Me = Guid.NewGuid();
+    private static readonly Guid Bot = Guid.NewGuid();
+
+    private static PromptModel Classify(PromptDto p) => PromptClassifier.Classify(p);
+
+    private static PromptDto Prompt(params string[] kinds) => new(Guid.NewGuid(), Me, kinds);
+
+    [Fact]
+    public void Snapshot_BecomesPlayersZonesAndTurn_ForTheViewer_WhicheverSeatTheyAre()
+    {
+        var bear = Creature("Grizzly Bears", 2, 2, tapped: true) with { Counters = new Dictionary<string, int> { ["+1/+1"] = 1 } };
+        var forest = Land();
+        var dryad = new CardSnapshotDto(Guid.NewGuid(), "Dryad Arbor", "", ["Land", "Creature"], 1, 1, false, true, []);
+        var hand = new[] { Card("Lightning Bolt"), Land("Mountain") };
+        var me = Player(Me, "Me", 17, hand: Zone(hand), battlefield: Zone(forest, bear, dryad),
+            graveyard: Zone(Card("Shock")), library: Zone(Hidden(), Hidden(), Hidden()),
+            mana: new ManaPoolDto(0, 0, 0, 0, 1, 0, 0));
+        var bot = Player(Bot, "Bot", 12, hand: Zone(Hidden(), Hidden()), exile: Zone(Card("Exiled")));
+        // The viewer is listed second in the snapshot: nothing may assume seat order.
+        var state = State(Me, me, bot, turn: 5, phase: "DeclareAttackers", active: Bot);
+
+        var view = MatchViewBuilder.Build(state, Me, prompt: null);
+
+        view.ViewerId.Should().Be(Me);
+        view.TurnNumber.Should().Be(5);
+        view.Phase.Should().Be("DeclareAttackers");
+        view.ActivePlayerId.Should().Be(Bot);
+        view.IsYourTurn.Should().BeFalse();
+        view.Seq.Should().Be(42);
+
+        view.You.Name.Should().Be("Me");
+        view.You.Life.Should().Be(17);
+        view.You.Mana.Red.Should().Be(1);
+        view.You.HandCount.Should().Be(2);
+        view.You.LibraryCount.Should().Be(3);
+        view.You.GraveyardCount.Should().Be(1);
+        view.You.Lands.Select(c => c.Name).Should().Equal("Forest");
+        // A land creature sits with the creatures.
+        view.You.NonLands.Select(c => c.Name).Should().Equal(new[] { "Grizzly Bears", "Dryad Arbor" });
+
+        var bearView = view.You.NonLands[0];
+        bearView.Tapped.Should().BeTrue();
+        bearView.Power.Should().Be(2);
+        bearView.Counters.Should().ContainKey("+1/+1");
+        view.You.NonLands[1].SummoningSick.Should().BeTrue();
+
+        view.Opponent.Name.Should().Be("Bot");
+        view.Opponent.IsActive.Should().BeTrue();
+        view.Opponent.Hand.Should().HaveCount(2).And.OnlyContain(c => c.IsHidden);
+        view.Opponent.ExileCount.Should().Be(1);
+        view.PriorityPlayerId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Stack_IsTopFirst()
+    {
+        // The wire stack is bottom-to-top: Bolt was cast first, Counterspell on top of it.
+        var bolt = new StackObjectDto(Guid.NewGuid(), "Spell", Bot, "Lightning Bolt");
+        var counter = new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Counterspell");
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot"), stack: [bolt, counter]);
+
+        MatchViewBuilder.Build(state, Me, null).Stack.Select(s => s.Description).Should().Equal("Counterspell", "Lightning Bolt");
+    }
+
+    [Fact]
+    public void PriorityPrompt_HighlightsExactlyTheListedActions()
+    {
+        var land = Land("Mountain"); var bolt = Card("Lightning Bolt"); var dead = Card("Uncastable");
+        var fetch = Land("Bloodstained Mire");
+        var ability = new AbilityRefDto(fetch.InstanceId, Guid.NewGuid(), "Activated");
+        var state = State(Me, Player(Me, "Me", hand: Zone(land, bolt, dead), battlefield: Zone(fetch)), Player(Bot, "Bot"));
+        var prompt = Classify(Prompt(nameof(PassPriorityCommand)) with
+        {
+            LegalActions = new LegalActionsDto([land.InstanceId], [bolt.InstanceId], [ability]),
+        });
+
+        var view = MatchViewBuilder.Build(state, Me, prompt);
+
+        view.PriorityPlayerId.Should().Be(Me);
+        view.You.Hand.Single(c => c.Name == "Mountain").Highlight.Should().Be(CardHighlight.Playable);
+        view.You.Hand.Single(c => c.Name == "Lightning Bolt").Highlight.Should().Be(CardHighlight.Playable);
+        view.You.Hand.Single(c => c.Name == "Uncastable").IsHighlighted.Should().BeFalse();
+        var fetchView = view.You.Lands.Single();
+        fetchView.Highlight.Should().Be(CardHighlight.Playable);
+        fetchView.Activatable.Should().Equal(ability);
+    }
+
+    [Fact]
+    public void TargetsPrompt_HighlightsCardsPlayersAndSpells()
+    {
+        var bear = Creature("Grizzly Bears", 2, 2); var other = Creature("Elf", 1, 1);
+        var spell = new StackObjectDto(Guid.NewGuid(), "Spell", Bot, "Giant Growth");
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot", battlefield: Zone(bear, other)), stack: [spell]);
+        var prompt = Classify(Prompt(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = [bear],
+            PlayerCandidates = [new PlayerCandidateDto(Bot, "Bot", 20)],
+            StackCandidates = [new StackCandidateDto(spell.Id, "Giant Growth", Bot)],
+        });
+
+        var view = MatchViewBuilder.Build(state, Me, prompt);
+
+        view.Opponent.NonLands.Single(c => c.Name == "Grizzly Bears").Highlight.Should().Be(CardHighlight.Selectable);
+        view.Opponent.NonLands.Single(c => c.Name == "Elf").IsHighlighted.Should().BeFalse();
+        view.Opponent.IsSelectable.Should().BeTrue();
+        view.You.IsSelectable.Should().BeFalse();
+        view.Stack.Single().IsSelectable.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CombatPrompts_HighlightEligibleAttackers_AndBlockersAgainstAttackers()
+    {
+        var mine = Creature("Bear", 2, 2); var sick = Creature("Fresh", 1, 1, sick: true);
+        var theirs = Creature("Goblin", 1, 1);
+        var state = State(Me, Player(Me, "Me", battlefield: Zone(mine, sick)), Player(Bot, "Bot", battlefield: Zone(theirs)));
+
+        var attack = MatchViewBuilder.Build(state, Me,
+            Classify(Prompt(nameof(DeclareAttackersCommand)) with { EligibleAttackerIds = [mine.InstanceId] }));
+        attack.You.NonLands.Single(c => c.Name == "Bear").Highlight.Should().Be(CardHighlight.Selectable);
+        attack.You.NonLands.Single(c => c.Name == "Fresh").IsHighlighted.Should().BeFalse();
+
+        var block = MatchViewBuilder.Build(state, Me,
+            Classify(Prompt(nameof(DeclareBlockersCommand)) with { AttackerIds = [theirs.InstanceId], EligibleBlockerIds = [mine.InstanceId] }));
+        block.Opponent.NonLands.Single().Highlight.Should().Be(CardHighlight.Attacking);
+        block.You.NonLands.Single(c => c.Name == "Bear").Highlight.Should().Be(CardHighlight.Selectable);
+    }
+
+    [Fact]
+    public void ChoiceAndBottomPrompts_HighlightTheirOptions()
+    {
+        var a = Creature("A", 1, 1); var b = Creature("B", 1, 1);
+        var hand = Card("In hand");
+        var state = State(Me, Player(Me, "Me", hand: Zone(hand), battlefield: Zone(a, b)), Player(Bot, "Bot", hand: Zone(Hidden())));
+
+        var choice = MatchViewBuilder.Build(state, Me, Classify(Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1),
+            ChoiceOptions = [new ChoiceOptionDto(a.InstanceId, "Card", "A"), new ChoiceOptionDto(Guid.NewGuid(), "Value", "Red")],
+        }));
+        choice.You.NonLands.Single(c => c.Name == "A").Highlight.Should().Be(CardHighlight.Selectable);
+        choice.You.NonLands.Single(c => c.Name == "B").IsHighlighted.Should().BeFalse();
+
+        var bottom = MatchViewBuilder.Build(state, Me, Classify(Prompt(nameof(ChooseCardsToBottomCommand)) with { BottomCount = 1 }));
+        bottom.You.Hand.Single().Highlight.Should().Be(CardHighlight.Selectable);
+        bottom.Opponent.Hand.Single().IsHighlighted.Should().BeFalse();
+    }
+
+    [Fact]
+    public void APromptForAnotherSeat_HighlightsNothing()
+    {
+        var land = Land();
+        var state = State(Me, Player(Me, "Me", hand: Zone(land)), Player(Bot, "Bot"));
+        var theirs = Classify(new PromptDto(Guid.NewGuid(), Bot, [nameof(PassPriorityCommand)])
+        {
+            LegalActions = new LegalActionsDto([land.InstanceId], [], []),
+        });
+
+        var view = MatchViewBuilder.Build(state, Me, theirs);
+
+        view.You.Hand.Single().IsHighlighted.Should().BeFalse();
+        view.PriorityPlayerId.Should().BeNull();
+    }
+}

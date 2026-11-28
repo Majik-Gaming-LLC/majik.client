@@ -1,0 +1,107 @@
+using Majik.Client.Presentation.Prompts;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Match;
+
+/// <summary>
+/// Snapshot (+ current prompt) → <see cref="MatchView"/>. Pure and deterministic. Highlights come
+/// only from ids the prompt carries (legal actions, candidates, eligible attackers / blockers,
+/// choice options); nothing is inferred from the board.
+/// </summary>
+public static class MatchViewBuilder
+{
+    /// <summary>Build the view of <paramref name="state"/> for <paramref name="viewerId"/>.</summary>
+    /// <param name="prompt">The viewer's pending prompt, if any. A prompt for another seat adds no highlights.</param>
+    public static MatchView Build(GameStateDto state, Guid viewerId, PromptModel? prompt)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        var you = viewerId != Guid.Empty ? viewerId : state.YouPlayerId ?? Guid.Empty;
+        if (prompt != null && prompt.PlayerId != you) prompt = null;
+        var marks = Marks.From(prompt);
+
+        var me = state.Players.FirstOrDefault(p => p.Id == you);
+        var other = state.Players.FirstOrDefault(p => p.Id != you);
+
+        return new MatchView(
+            GameId: state.GameId,
+            ViewerId: you,
+            TurnNumber: state.TurnNumber,
+            Phase: state.Phase,
+            ActivePlayerId: state.ActivePlayerId,
+            PriorityPlayerId: prompt is PriorityPrompt ? you : null,
+            You: me is null ? PlayerView.Empty(you) : Player(me, state, marks, isViewer: true),
+            Opponent: other is null ? PlayerView.Empty(Guid.Empty) : Player(other, state, marks, isViewer: false),
+            // The wire stack is bottom-to-top (the engine's Stack.GetAll reverses its LIFO
+            // array); the view is top first (CR 405.2: the last object put on resolves first).
+            Stack: state.Stack.Reverse()
+                .Select(s => new StackItemView(s.Id, s.Kind, s.ControllerId, s.Description, marks.Selectable.Contains(s.Id)))
+                .ToList(),
+            Seq: state.Seq);
+    }
+
+    private static PlayerView Player(PlayerDto p, GameStateDto state, Marks marks, bool isViewer)
+    {
+        var battlefield = p.Battlefield.Cards.Select(c => Card(c, marks)).ToList();
+        return new PlayerView(
+            Id: p.Id,
+            Name: p.Name,
+            Life: p.Life,
+            HasLost: p.HasLost,
+            Mana: p.Mana,
+            IsActive: p.Id == state.ActivePlayerId,
+            Hand: p.Hand.Cards.Select(c => Card(c, marks, isViewer && marks.HandSelectable)).ToList(),
+            // Layout split only: lands that are not creatures sit in the back row.
+            Lands: battlefield.Where(c => c.IsLand && !c.IsCreature).ToList(),
+            NonLands: battlefield.Where(c => !(c.IsLand && !c.IsCreature)).OrderByDescending(c => c.IsCreature).ToList(),
+            Graveyard: p.Graveyard.Cards.Select(c => Card(c, marks)).ToList(),
+            Exile: p.Exile.Cards.Select(c => Card(c, marks)).ToList(),
+            LibraryCount: p.Library.Cards.Count,
+            IsSelectable: marks.Selectable.Contains(p.Id));
+    }
+
+    private static CardView Card(CardSnapshotDto c, Marks marks, bool forceSelectable = false)
+    {
+        var highlight = c.InstanceId == Guid.Empty ? CardHighlight.None
+            : marks.Playable.Contains(c.InstanceId) ? CardHighlight.Playable
+            : forceSelectable || marks.Selectable.Contains(c.InstanceId) ? CardHighlight.Selectable
+            : marks.Attacking.Contains(c.InstanceId) ? CardHighlight.Attacking
+            : CardHighlight.None;
+        return new CardView(
+            c.InstanceId, c.Name, c.ManaCost, c.Types, c.Power, c.Toughness, c.Tapped, c.SummoningSickness,
+            c.Counters ?? new Dictionary<string, int>(),
+            c.Abilities,
+            marks.Abilities.TryGetValue(c.InstanceId, out var abilities) ? abilities : [],
+            (c.ImprintedCards ?? []).Select(i => Card(i, Marks.None)).ToList(),
+            highlight);
+    }
+
+    /// <summary>The id sets a prompt highlights.</summary>
+    private sealed record Marks(
+        IReadOnlySet<Guid> Playable,
+        IReadOnlySet<Guid> Selectable,
+        IReadOnlySet<Guid> Attacking,
+        IReadOnlyDictionary<Guid, IReadOnlyList<AbilityRefDto>> Abilities,
+        bool HandSelectable)
+    {
+        public static readonly Marks None = new(new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>(),
+            new Dictionary<Guid, IReadOnlyList<AbilityRefDto>>(), false);
+
+        public static Marks From(PromptModel? prompt) => prompt switch
+        {
+            PriorityPrompt p => None with
+            {
+                Playable = p.PlayableLandIds.Concat(p.CastableCardIds).Concat(p.Abilities.Select(a => a.PermanentInstanceId)).ToHashSet(),
+                Abilities = p.Abilities.GroupBy(a => a.PermanentInstanceId)
+                    .ToDictionary(g => g.Key, g => (IReadOnlyList<AbilityRefDto>)g.ToList()),
+            },
+            TargetsPrompt t => None with { Selectable = t.CandidateIds.ToHashSet() },
+            AttackersPrompt a => None with { Selectable = a.EligibleAttackerIds.ToHashSet() },
+            BlockersPrompt b => None with { Selectable = b.EligibleBlockerIds.ToHashSet(), Attacking = b.AttackerIds.ToHashSet() },
+            ChoicePrompt c => None with { Selectable = c.Options.Where(o => o.Kind != "Value").Select(o => o.Id).ToHashSet() },
+            DamageDivisionPrompt d => None with { Selectable = d.Targets.Select(t => t.TargetId).ToHashSet() },
+            // CR 103.4 — the bottom prompt asks for cards from the viewer's own hand.
+            BottomCardsPrompt => None with { HandSelectable = true },
+            _ => None,
+        };
+    }
+}
