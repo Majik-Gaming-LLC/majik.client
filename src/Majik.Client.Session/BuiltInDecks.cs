@@ -14,6 +14,9 @@ public static class BuiltInDecks
     /// <summary>Deck names, in catalog order.</summary>
     public static IReadOnlyList<string> Names { get; } = BotDeckCatalog.Archetypes.ToList();
 
+    /// <summary>The deck's name for people ("Boros Energy" for <c>BorosEnergy</c>).</summary>
+    public static string Label(string deckName) => BotDeckCatalog.Label(deckName);
+
     /// <summary>Card names of the main deck (one entry per copy).</summary>
     /// <exception cref="ArgumentException">Unknown deck name.</exception>
     public static IReadOnlyList<string> GetCardNames(string deckName) => BotDeckCatalog.Get(deckName);

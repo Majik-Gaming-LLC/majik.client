@@ -1,98 +1,134 @@
 using Godot;
 using Majik.Client.Game.Autoload;
+using Majik.Client.Game.Table;
 using Majik.Client.Game.Theme;
 using Majik.Client.Game.Ui;
 using Majik.Client.Presentation.Cards;
+using Majik.Client.Presentation.Decks;
 using Majik.Client.Session;
+using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Decks;
+using Majik.Client.Ui.Layout;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Scenes;
 
 /// <summary>
-/// Deck select (Decks.dc.html): your deck from <see cref="BuiltInDecks.Names"/> with a search
-/// box, the bot's deck, an optional seed, Start. Only facts from the deck lists are shown.
+/// Deck select (Decks.dc.html, #19): your deck from tiles (three key cards, colour pips, archetype,
+/// a line on how it plays, card count and mana curve) with a search box and archetype chips; the
+/// bot's deck from the same tiles or a random opponent; who goes first; an optional seed; Start.
+/// Counts, colours and curve come from the deck lists; archetype, description and key cards from
+/// <see cref="DeckProfiles"/>.
 /// </summary>
 public partial class DeckSelect : Control
 {
-    private readonly Dictionary<string, Button> _tiles = new();
+    private readonly List<DeckTile> _tiles = new();
     private readonly Dictionary<string, DeckSummary> _summaries = new();
-    private GridContainer _grid = null!;
+    private readonly List<Button> _chips = new();
+    private DeckArchetype? _chip;
+    private LineEdit _search = null!;
     private Label _showing = null!;
     private Label _yourDeck = null!;
+    private DeckFacts _yourFacts = null!;
     private Label _yourCounts = null!;
+    private CurveStrip _yourCurve = null!;
     private Label _botDeck = null!;
+    private DeckFacts _botFacts = null!;
+    private readonly List<Button> _firstChips = new();
     private LineEdit _seed = null!;
     private Button _start = null!;
+    private Button _viewList = null!, _change = null!, _random = null!, _back = null!;
     private Task<Dictionary<string, DeckSummary>>? _loading;
 
     private static SessionHost Host => SessionHost.Instance;
+    private static IReadOnlyList<string> Names => BuiltInDecks.Names;
 
     public override void _Ready()
     {
-        var names = BuiltInDecks.Names;
-        Host.ChosenDeck ??= names.Contains("Prowess") ? "Prowess" : names[0];
-        Host.ChosenBotDeck ??= names.Contains("Burn") ? "Burn" : names[^1];
+        Host.ChosenDeck ??= Names.Contains("Prowess") ? "Prowess" : Names[0];
+        if (Host.ChosenBotDeck == null && !Host.RandomBot) Host.ChosenBotDeck = Names.Contains("Burn") ? "Burn" : Names[^1];
 
         AddChild(new TableBackground(Tokens.TableCentre, 0.5f, 0.4f).Full());
 
         // ── Left: your deck ─────────────────────────────────────────────
-        var search = new LineEdit { PlaceholderText = $"Search {names.Count} decks", ClearButtonEnabled = true }.MinSize(0, 44);
-        search.TextChanged += Filter;
-        _grid = new GridContainer { Columns = 2 };
-        _grid.AddThemeConstantOverride("h_separation", 16);
-        _grid.AddThemeConstantOverride("v_separation", 16);
-        _grid.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        foreach (var name in names)
+        _search = new LineEdit { PlaceholderText = $"Search {Names.Count} decks", ClearButtonEnabled = true }.MinSize(0, 44).Expand();
+        _search.TextChanged += _ => Filter();
+        var filters = HBox(8, _search);
+        foreach (var chip in new DeckArchetype?[] { null, DeckArchetype.Aggro, DeckArchetype.Midrange, DeckArchetype.Control, DeckArchetype.Combo })
         {
-            var tile = Button(name, V.Tile, () => Choose(name), 96);
-            tile.ToggleMode = true;
-            tile.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            tile.Alignment = HorizontalAlignment.Left;
-            tile.ButtonPressed = name == Host.ChosenDeck;
-            _tiles[name] = tile;
-            _grid.AddChild(tile);
+            var b = Button(chip?.ToString() ?? "All", V.Chip, () => SetChip(chip), 44);
+            b.ToggleMode = true;
+            b.ButtonPressed = chip == null;
+            b.SetMeta("chip", chip?.ToString() ?? "All");
+            _chips.Add(b);
+            filters.AddChild(b);
         }
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.Expand(true, true);
+
+        var grid = new GridContainer { Columns = 2 }.Expand();
+        grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
+        grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
+        foreach (var name in Names)
+        {
+            var tile = new DeckTile(name, () => Choose(name));
+            tile.ButtonPressed = name == Host.ChosenDeck;
+            _tiles.Add(tile);
+            grid.AddChild(tile);
+        }
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Expand(true, true);
         // Room for the selected tile's glow, which the scroll container would otherwise clip.
-        var pad = Margin(_grid, 20, 20, 20, 20);
-        pad.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var pad = Margin(grid, 20, 16, 20, 16).Expand();
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
-        var left = VBox(22,
+        var left = VBox(18,
             VBox(6, Label("Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)),
-            search, scroll, _showing).Expand(true, true);
+            filters, scroll, _showing).Expand(true, true);
 
         // ── Right: your match ───────────────────────────────────────────
         _yourDeck = Label("", V.ModalTitle);
+        _yourFacts = new DeckFacts();
         _yourCounts = Label("Reading the deck list...", V.Sub, wrap: true);
-        var viewList = Button("View deck list", null, () => ShowDeckList(Host.ChosenDeck!), 44);
-        viewList.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        _yourCurve = new CurveStrip(panel: true);
+        _viewList = Button("View deck list", null, () => ShowDeckList(Host.ChosenDeck!), 44);
+        _viewList.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _botDeck = Label("", V.ModalTitle);
-        var change = Button("Change", null, ChangeBotDeck, 44);
-        var random = Button("Random", null, () => SetBotDeck(names[System.Random.Shared.Next(names.Count)]), 44);
-        _seed = new LineEdit { PlaceholderText = "Random", MaxLength = 9 }.MinSize(0, 44);
-        _start = Button("Start game", V.Primary, StartGame, 76);
-        var back = Button("Back to menu", null, () => Host.GoTo(Screens.MainMenu), 44);
-        var right = VBox(18,
+        _botFacts = new DeckFacts();
+        _change = Button("Change", null, ChangeBotDeck, 44);
+        _random = Button("Random", null, SetRandomBot, 44).Tip("A random deck, picked when the game starts");
+        foreach (var b in new Control[] { _change, _random }) b.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+
+        var first = HBox(8);
+        foreach (var (label, seat) in new (string, Seat?)[] { ("Coin flip", null), ("Me", Seat.Alice), ("Bot", Seat.Bob) })
+        {
+            var b = Button(label, V.Chip, () => SetFirst(seat), 44);
+            b.ToggleMode = true;
+            b.SetMeta("first", label);
+            _firstChips.Add(b);
+            first.AddChild(b);
+        }
+        _seed = new LineEdit { PlaceholderText = "Random", MaxLength = 9 }.MinSize(0, 44).Expand()
+            .Tip("The same seed and decks replay the same shuffle");
+        _start = Button("Start game", V.Primary, StartGame, Tokens.PrimaryHeight);
+        _back = Button("Back to menu", null, () => Host.GoTo(Screens.MainMenu), 44);
+        var right = VBox(14,
             Label("Your match", V.Eyebrow),
-            VBox(4, Label("You play", V.Muted), _yourDeck, _yourCounts, viewList),
+            VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(_viewList, 0, 4, 0, 0)),
             Divider(),
-            VBox(4, Label("The bot plays", V.Muted), _botDeck, HBox(8, change, random)),
+            VBox(4, Label("The bot plays", V.Muted), _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0)),
             Divider(),
-            VBox(8, Label("Seed (optional; the same seed and decks replay the same shuffle)", V.Muted, wrap: true), _seed),
+            VBox(8, Label("Who goes first", V.Muted), first),
+            HBox(10, Label("Seed", V.Muted), _seed),
             Spacer(),
-            VBox(10, _start, back));
-        foreach (var b in new Control[] { change, random }) b.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
-        var panel = Panel(V.Log, Margin(right, 12, 12, 12, 12)).MinSize(360, 0);
+            VBox(10, _start, _back));
+        var panel = Panel(V.Log, Margin(right, 12, 12, 12, 12)).MinSize(Tokens.DeckPanelWidth, 0);
 
-        var columns = HBox(40, left, panel);
-        AddChild(Margin(columns, 56, 40, 56, 40).Full());
+        var columns = HBox(Tokens.DeckColumnGap, left, panel);
+        AddChild(Margin(columns, Tokens.DeckMarginX, Tokens.DeckMarginY, Tokens.DeckMarginX, Tokens.DeckMarginY).Full());
 
+        SetFirst(Host.FirstSeat);
         Refresh();
-        Filter("");
-        _loading = Task.Run(() => names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)));
+        Filter();
+        _loading = Task.Run(() => Names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)));
         _start.CallDeferred(Control.MethodName.GrabFocus);
     }
 
@@ -104,9 +140,8 @@ public partial class DeckSelect : Control
             if (done.IsCompletedSuccessfully)
             {
                 foreach (var (k, v) in done.Result) _summaries[k] = v;
-                foreach (var (name, tile) in _tiles)
-                    if (_summaries.TryGetValue(name, out var s))
-                        tile.Text = $"{name}\n{ColourWords(s.Colours)} · {s.CardCount} cards";
+                foreach (var tile in _tiles)
+                    if (_summaries.TryGetValue(tile.Deck, out var s)) tile.SetSummary(s);
                 Refresh();
             }
             else
@@ -116,63 +151,119 @@ public partial class DeckSelect : Control
         }
     }
 
-    private static Control Divider() => new ColorRect { Color = new Color(1f, 0.886f, 0.667f, 0.22f), CustomMinimumSize = new Vector2(0, 1) };
+    private static Control Divider() => new ColorRect { Color = Tokens.BrassLine, CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
 
-    private static string ColourWords(string colours) => colours.Length == 0 ? "Colourless"
-        : string.Join("/", colours.Select(c => c switch { 'W' => "White", 'U' => "Blue", 'B' => "Black", 'R' => "Red", 'G' => "Green", _ => "" }));
+    private void SetChip(DeckArchetype? chip)
+    {
+        _chip = chip;
+        for (var i = 0; i < _chips.Count; i++) _chips[i].SetPressedNoSignal((string)_chips[i].GetMeta("chip") == (chip?.ToString() ?? "All"));
+        Filter();
+    }
 
-    private void Filter(string text)
+    private void Filter()
     {
         var shown = 0;
-        foreach (var (name, tile) in _tiles)
+        foreach (var tile in _tiles)
         {
-            tile.Visible = text.Length == 0 || name.Contains(text, StringComparison.OrdinalIgnoreCase);
+            tile.Visible = DeckFilter.Matches(tile.Label, tile.Profile, _chip, _search.Text);
             if (tile.Visible) shown++;
         }
-        _showing.Text = $"Showing {shown} of {_tiles.Count}";
+        _showing.Text = shown == _tiles.Count ? $"Showing all {shown} decks" : $"Showing {shown} of {_tiles.Count} decks";
+        LinkTabRing();
+    }
+
+    /// <summary>Tab order: search, chips, the visible tiles in reading order, then the panel
+    /// (as on the match screen, one explicit ring rather than tree order).</summary>
+    private void LinkTabRing()
+    {
+        var ring = new List<Control> { _search };
+        ring.AddRange(_chips);
+        ring.AddRange(_tiles.Where(t => t.Visible));
+        ring.AddRange([_viewList, _change, _random]);
+        ring.AddRange(_firstChips);
+        ring.AddRange([_seed, _start, _back]);
+        for (var i = 0; i < ring.Count; i++)
+        {
+            ring[i].FocusNext = ring[i].GetPathTo(ring[(i + 1) % ring.Count]);
+            ring[i].FocusPrevious = ring[i].GetPathTo(ring[(i - 1 + ring.Count) % ring.Count]);
+        }
     }
 
     public void Choose(string deck)
     {
         Host.ChosenDeck = deck;
-        foreach (var (name, tile) in _tiles) tile.SetPressedNoSignal(name == deck);
+        foreach (var tile in _tiles) tile.SetPressedNoSignal(tile.Deck == deck);
         Refresh();
     }
 
     public void SetBotDeck(string deck)
     {
         Host.ChosenBotDeck = deck;
+        Host.RandomBot = false;
         Refresh();
+    }
+
+    /// <summary>A random opponent: the deck is picked when the game starts.</summary>
+    public void SetRandomBot()
+    {
+        Host.RandomBot = true;
+        Refresh();
+    }
+
+    /// <summary>Who plays first (CR 103.1): null = the coin flip, else the chosen seat.</summary>
+    public void SetFirst(Seat? seat)
+    {
+        Host.FirstSeat = seat;
+        var label = seat switch { Seat.Alice => "Me", Seat.Bob => "Bot", _ => "Coin flip" };
+        foreach (var b in _firstChips) b.SetPressedNoSignal((string)b.GetMeta("first") == label);
     }
 
     private void Refresh()
     {
-        _yourDeck.Text = Host.ChosenDeck;
-        _botDeck.Text = Host.ChosenBotDeck;
-        _yourCounts.Text = _summaries.TryGetValue(Host.ChosenDeck!, out var s) ? s.CountsLine : "Reading the deck list...";
+        var you = Host.ChosenDeck!;
+        _yourDeck.Text = BuiltInDecks.Label(you);
+        var summary = _summaries.GetValueOrDefault(you);
+        _yourFacts.Set(summary?.Colours, DeckProfiles.For(you));
+        _yourCounts.Text = summary?.CountsLine ?? "Reading the deck list...";
+        _yourCurve.Set(summary?.Curve);
+        if (Host.RandomBot)
+        {
+            _botDeck.Text = "Random opponent";
+            _botFacts.SetText("Picked when the game starts");
+        }
+        else
+        {
+            var bot = Host.ChosenBotDeck!;
+            _botDeck.Text = BuiltInDecks.Label(bot);
+            _botFacts.Set(_summaries.GetValueOrDefault(bot)?.Colours, DeckProfiles.For(bot));
+        }
     }
 
     private void ChangeBotDeck()
     {
         var modal = new ModalShell().Set("The bot plays", "Choose the bot's deck");
-        modal.PanelWidth = 640;
-        var grid = new GridContainer { Columns = 3 };
-        grid.AddThemeConstantOverride("h_separation", 10);
-        grid.AddThemeConstantOverride("v_separation", 10);
-        foreach (var name in BuiltInDecks.Names)
+        modal.PanelWidth = Mathf.Min(980, GetViewportRect().Size.X - 64);
+        var grid = new GridContainer { Columns = 2 }.Expand();
+        grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
+        grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
+        var random = new DeckTile(null, () => { SetRandomBot(); modal.QueueFree(); }) { ButtonPressed = Host.RandomBot };
+        grid.AddChild(random);
+        foreach (var name in Names)
         {
-            var b = Button(name, V.Chip, () => { SetBotDeck(name); modal.QueueFree(); }, 44);
-            b.ToggleMode = true;
-            b.ButtonPressed = name == Host.ChosenBotDeck;
-            b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            grid.AddChild(b);
+            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.QueueFree(); });
+            tile.ButtonPressed = !Host.RandomBot && name == Host.ChosenBotDeck;
+            if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s);
+            grid.AddChild(tile);
         }
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.MinSize(0, 420);
-        grid.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        scroll.AddChild(grid);
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }
+            .MinSize(0, Mathf.Min(560, GetViewportRect().Size.Y - 300));
+        scroll.AddChild(Margin(grid, 16, 12, 16, 12).Expand());
         modal.Body.AddChild(scroll);
         modal.AddButton("Cancel", V.Secondary, modal.QueueFree);
         AddChild(modal);
+        // Focus the current choice, so Enter keeps it and arrows move from it.
+        var current = grid.GetChildren().OfType<DeckTile>().FirstOrDefault(t => t.ButtonPressed) ?? random;
+        current.CallDeferred(Control.MethodName.GrabFocus);
     }
 
     private void ShowDeckList(string deck)
@@ -180,7 +271,7 @@ public partial class DeckSelect : Control
         var modal = new ModalShell();
         modal.PanelWidth = 560;
         var summary = _summaries.TryGetValue(deck, out var s) ? s : null;
-        modal.Set("Deck list", deck, summary?.CountsLine ?? "");
+        modal.Set("Deck list", BuiltInDecks.Label(deck), summary?.CountsLine ?? "");
         var text = new RichTextLabel { BbcodeEnabled = false, FitContent = true, SelectionEnabled = true };
         var lines = summary?.Entries.Select(e => $"{e.Count}  {e.Name}") ?? BuiltInDecks.GetCardNames(deck).GroupBy(n => n).Select(g => $"{g.Count()}  {g.Key}");
         text.Text = string.Join("\n", lines);
@@ -193,11 +284,12 @@ public partial class DeckSelect : Control
         modal.FocusFirstButton();
     }
 
-    /// <summary>Start with the chosen decks and seed (random when the box is empty).</summary>
+    /// <summary>Start with the chosen decks, first player and seed (random when the box is empty).</summary>
     public void StartGame()
     {
         var seed = int.TryParse(_seed.Text.Trim(), out var n) ? n : System.Random.Shared.Next(1, 1_000_000);
-        Host.StartLocalGame(new LocalGameOptions("You", Host.ChosenDeck!, Host.ChosenBotDeck!, seed));
+        var bot = Host.RandomBot ? Names[new System.Random(seed).Next(Names.Count)] : Host.ChosenBotDeck!;
+        Host.StartLocalGame(new LocalGameOptions("You", Host.ChosenDeck!, bot, seed, FirstSeat: Host.FirstSeat));
     }
 
     /// <summary>Debug/autoplay: start with an explicit seed.</summary>
@@ -207,12 +299,227 @@ public partial class DeckSelect : Control
         StartGame();
     }
 
+    /// <summary>Debug (gallery): show the opponent picker.</summary>
+    public void OpenOpponentPicker() => ChangeBotDeck();
+
+    /// <summary>Debug (gallery): filter by an archetype chip.</summary>
+    public void FilterBy(DeckArchetype? chip) => SetChip(chip);
+
+    /// <summary>Debug (gallery): focus the <paramref name="steps"/>-th control of the Tab ring
+    /// from the search box, following the ring's links as Tab does; returns the ring's labels.</summary>
+    public IReadOnlyList<string> WalkTabRing(int steps)
+    {
+        var seen = new List<string>();
+        Control c = _search;
+        for (var i = 0; i <= steps; i++)
+        {
+            seen.Add(c switch { DeckTile t => t.Label, Button b => b.Text, LineEdit l => l.PlaceholderText, _ => c.Name });
+            if (i < steps) c = c.GetNode<Control>(c.FocusNext);
+        }
+        c.GrabFocus();
+        return seen;
+    }
+
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is InputEventKey { Pressed: true, Keycode: Key.Escape } && GetChildren().OfType<ModalShell>().LastOrDefault() is { } modal)
+        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        var modal = GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion());
+        if (key.Keycode == Key.Escape)
         {
-            modal.QueueFree();
+            if (modal != null) modal.QueueFree();
+            else Host.GoTo(Screens.MainMenu);
             GetViewport().SetInputAsHandled();
+        }
+        // Space is the primary action, as on the match screen (not while typing in a box).
+        else if (key.Keycode == Key.Space && modal == null && GetViewport().GuiGetFocusOwner() is not LineEdit)
+        {
+            StartGame();
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    public override void _Input(InputEvent e)
+    {
+        // An open modal keeps Tab inside it.
+        if (e is InputEventKey { Pressed: true, Keycode: Key.Tab } tab && GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion()) is { } modal
+            && GetViewport().GuiGetFocusOwner() is { } owner && !modal.IsAncestorOf(owner))
+        {
+            modal.FocusWrap(!tab.ShiftPressed);
+            GetViewport().SetInputAsHandled();
+        }
+    }
+}
+
+/// <summary>One deck as a tile (mockup <c>.deck</c>): three key cards fanned at the left, the
+/// name, colour pips and archetype, a line on how it plays, its card count and mana curve. A null
+/// deck is the "Random opponent" tile.</summary>
+public partial class DeckTile : Button
+{
+    private readonly DeckFacts _facts = new();
+    private readonly Label _count;
+    private readonly CurveStrip _curve = new(panel: false);
+    private readonly Control _fan = new() { MouseFilter = MouseFilterEnum.Ignore };
+
+    public string Deck { get; }
+    public string Label { get; }
+    public DeckProfile? Profile { get; }
+
+    public DeckTile(string? deck, Action onPressed)
+    {
+        Deck = deck ?? "";
+        Label = deck == null ? "Random opponent" : BuiltInDecks.Label(deck);
+        Profile = deck == null ? null : DeckProfiles.For(deck);
+        ThemeTypeVariation = V.Tile;
+        ToggleMode = true;
+        FocusMode = FocusModeEnum.All;
+        CustomMinimumSize = new Vector2(0, Tokens.DeckTileHeight);
+        SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        Pressed += onPressed;
+        SetMeta("deck", Deck);
+
+        _fan.CustomMinimumSize = new Vector2(Tokens.DeckFanWidth, 0);
+        if (Profile != null)
+        {
+            // Added last to first, so the first (most characteristic) card is drawn on top.
+            for (var i = Profile.KeyCards.Count - 1; i >= 0; i--)
+            {
+                var card = new CardNode { Zone = BoardZone.Modal, KeyboardFocusable = false };
+                card.MouseFilter = MouseFilterEnum.Ignore;
+                // No P/T or loyalty badge: at thumbnail size they only crowd the fan.
+                card.SetFace(CardFace.FromName(Profile.KeyCards[i], CardInfoService.Shared) with { PowerToughness = null, Loyalty = null });
+                var mid = (Profile.KeyCards.Count - 1) / 2f;
+                var tilt = (i - mid) * Tokens.DeckThumbTilt;
+                card.MoveTo(new Placement(new Box(4 + i * Tokens.DeckThumbStep, 22 + Mathf.Abs(i - mid) * 5,
+                    Tokens.DeckThumb.X, Tokens.DeckThumb.Y), tilt, 0), false);
+                _fan.AddChild(card);
+            }
+        }
+        else if (deck == null)
+        {
+            // Three card backs fanned like the key cards: any deck.
+            for (var i = 2; i >= 0; i--)
+            {
+                var back = new TextureRect
+                {
+                    Texture = Paints.CardBack(Tokens.DeckThumb, Tokens.FrameRadius / Tokens.CardHand.X),
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.Scale,
+                    Position = new Vector2(4 + i * Tokens.DeckThumbStep, 22 + Mathf.Abs(i - 1) * 5),
+                    Size = Tokens.DeckThumb,
+                    PivotOffset = Tokens.DeckThumb / 2,
+                    RotationDegrees = (i - 1) * Tokens.DeckThumbTilt,
+                    MouseFilter = MouseFilterEnum.Ignore,
+                };
+                _fan.AddChild(back);
+            }
+        }
+
+        var name = UiKit.Label(Label, V.DeckName);
+        name.ClipText = true;
+        var description = UiKit.Label(Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
+        description.MaxLinesVisible = Tokens.DeckDescriptionLines;
+        description.SizeFlagsVertical = SizeFlags.ExpandFill;
+        _count = UiKit.Label("", V.Muted);
+        if (deck != null) _facts.Set(null, Profile);
+        else _facts.Visible = false;
+        var bottom = HBox(10, _count, _curve);
+        bottom.Alignment = BoxContainer.AlignmentMode.Begin;
+        var text = VBox(4, name, _facts, description, bottom).Expand(true, true);
+        var row = HBox(8, _fan, text);
+        row.MouseFilter = MouseFilterEnum.Ignore;
+        foreach (var c in new Control[] { text, bottom, _facts }) c.MouseFilter = MouseFilterEnum.Ignore;
+        var margin = Margin(row, 10, 12, 14, 12).Full();
+        AddChild(margin);
+    }
+
+    public void SetSummary(DeckSummary s)
+    {
+        _facts.Set(s.Colours, Profile);
+        _count.Text = $"{s.CardCount} cards";
+        _curve.Set(s.Curve);
+        TooltipText = $"{Label}: {s.CountsLine}\nMana curve (0 to 6+): {string.Join(" · ", s.Curve)}";
+    }
+}
+
+/// <summary>Colour pips and the archetype tag on one line ("{U}{R}  AGGRO").</summary>
+public partial class DeckFacts : HBoxContainer
+{
+    private readonly ManaPips _pips = new() { PipSize = Tokens.DeckPip };
+    private readonly Label _tag = UiKit.Label("", V.Eyebrow);
+
+    public DeckFacts()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        AddThemeConstantOverride("separation", 10);
+        _pips.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        AddChild(_pips);
+        AddChild(_tag);
+    }
+
+    /// <summary>Pips for <paramref name="colours"/> ("UR"; empty = colourless; null = not read
+    /// yet) and the profile's archetype.</summary>
+    public void Set(string? colours, DeckProfile? profile)
+    {
+        _pips.SetCost(colours == null ? "" : colours.Length == 0 ? "{C}" : string.Concat(colours.Select(c => $"{{{c}}}")));
+        _tag.Text = profile?.Archetype.ToString() ?? "";
+        _tag.ThemeTypeVariation = V.Eyebrow;
+    }
+
+    public void SetText(string text)
+    {
+        _pips.SetCost("");
+        _tag.Text = text;
+        _tag.ThemeTypeVariation = V.Sub;
+    }
+}
+
+/// <summary>The mana curve as bars (nonland cards at mana value 0 to 6+), scaled to the tallest
+/// bucket; in the panel with the values under the bars.</summary>
+public partial class CurveStrip : Control
+{
+    private readonly bool _panel;
+    private IReadOnlyList<int>? _curve;
+
+    public CurveStrip(bool panel)
+    {
+        _panel = panel;
+        MouseFilter = MouseFilterEnum.Ignore;
+        var n = DeckSummary.CurveBuckets;
+        var bar = panel ? Tokens.CurveBarPanel : Tokens.CurveBar;
+        var gap = panel ? Tokens.CurveGapPanel : Tokens.CurveGap;
+        var h = panel ? Tokens.CurveHeightPanel + Tokens.FontBodyMin + 6 : Tokens.CurveHeightTile;
+        CustomMinimumSize = new Vector2(n * bar + (n - 1) * gap, h);
+        SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        SizeFlagsVertical = SizeFlags.ShrinkCenter;
+    }
+
+    public void Set(IReadOnlyList<int>? curve)
+    {
+        _curve = curve;
+        Visible = curve != null;
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        if (_curve == null) return;
+        var bar = _panel ? Tokens.CurveBarPanel : Tokens.CurveBar;
+        var gap = _panel ? Tokens.CurveGapPanel : Tokens.CurveGap;
+        var height = _panel ? Tokens.CurveHeightPanel : Tokens.CurveHeightTile;
+        var max = Math.Max(1, _curve.Max());
+        var font = GetThemeDefaultFont();
+        for (var i = 0; i < _curve.Count; i++)
+        {
+            var x = i * (bar + gap);
+            var h = _curve[i] == 0 ? 2 : Mathf.Max(3, height * _curve[i] / max);
+            DrawRect(new Rect2(x, height - h, bar, h), _curve[i] == 0 ? Tokens.CurveEmpty : Tokens.CurveFill);
+            if (_panel)
+            {
+                var label = i == _curve.Count - 1 ? "6+" : i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var w = font.GetStringSize(label, HorizontalAlignment.Left, -1, Tokens.FontBodyMin).X;
+                DrawString(font, new Vector2(x + (bar - w) / 2, height + 4 + Tokens.FontBodyMin), label,
+                    HorizontalAlignment.Left, -1, Tokens.FontBodyMin, Tokens.TextFaint);
+            }
         }
     }
 }

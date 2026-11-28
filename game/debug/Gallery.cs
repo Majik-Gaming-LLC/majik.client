@@ -108,7 +108,12 @@ public partial class Gallery : Node
                 GD.Print($"[frame-time] {_scenes[_index].Name}: {elapsed * 1000 / _timing.Frames:0.00} ms/frame over {_timing.Frames} frames (msaa_2d={GetViewport().Msaa2D}, {DisplayServer.WindowGetSize()}); faces: {Table.CardNode.Bakes} bakes, {Table.CardNode.BakeMs / Math.Max(1, Table.CardNode.Bakes):0.00} ms each, {Table.CardNode.BakedAlive} alive, {Table.CardNode.BakedBytes / 1048576.0:0.0} MB");
                 Next();
                 break;
-            case 5 when _wait > 0.6 && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
+            case 5 when !_thenDone && _wait > 0.3 && GetTree().CurrentScene != _sceneBefore && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
+                // A step on the screen once it is up (open a picker, press a filter chip).
+                _thenDone = true;
+                if (_ends[_end].Then is { } then) { then(GetTree().CurrentScene!); _wait = 0; }
+                break;
+            case 5 when _thenDone && _wait > 0.6 && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
                 _shots!.Take(_ends[_end].Name);
                 _phase = 6;
                 break;
@@ -120,7 +125,9 @@ public partial class Gallery : Node
 
     // The screens after the board scenes: game over (the safety net's draw, a victory), the
     // main menu and deck select (the End and Decks mockups).
-    private readonly List<(string Name, string Scene, Action Show)> _ends = [];
+    private readonly List<(string Name, string Scene, Action Show, Action<Node>? Then)> _ends = [];
+    private bool _thenDone;
+    private Node? _sceneBefore;
     private int _end = -1;
 
     private void BuildEnds()
@@ -134,12 +141,19 @@ public partial class Gallery : Node
             host.FinishMatch(new MatchResult(ended, change?.Invoke(view) ?? view, host.ViewModel?.Log.ToList() ?? [], options, safety));
         }
         _ends.Add(("70-gameover-safety-net", Screens.GameOver,
-            () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step")));
+            () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step"), null));
         _ends.Add(("71-gameover-victory", Screens.GameOver,
             () => Finish(new EndedMessage(GameOutcome.Won, _session.ViewerId, null), null,
-                v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } })));
-        _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu)));
-        _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect)));
+                v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } }), null));
+        _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), null));
+        _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect), null));
+        _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
+            n => ((Scenes.DeckSelect)n).FilterBy(Majik.Client.Presentation.Decks.DeckArchetype.Combo)));
+        _ends.Add(("83-deck-select-opponent", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
+            n => ((Scenes.DeckSelect)n).OpenOpponentPicker()));
+        // Keyboard: Tab from the search box past the five chips to the third deck tile (the focus ring).
+        _ends.Add(("84-deck-select-keyboard", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
+            n => GD.Print("[gallery] deck-select tab ring: " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !e.Name.Contains(only, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -158,6 +172,8 @@ public partial class Gallery : Node
             return;
         }
         GD.Print($"[gallery] {_ends[_end].Name}");
+        _thenDone = false;
+        _sceneBefore = GetTree().CurrentScene;
         _ends[_end].Show();
         _phase = 5;
     }

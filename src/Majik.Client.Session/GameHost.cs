@@ -88,6 +88,9 @@ public sealed class GameHost : IAsyncDisposable
     /// <summary>Seat that plays first (0 = Alice, 1 = Bob), derived from the seed.</summary>
     internal static int FirstPlayerSlot(int seed) => new Random(seed).Next(2);
 
+    /// <summary>Seat that plays first: the chosen one, else the seed's coin flip (CR 103.1).</summary>
+    internal static int StartingSlot(Seat? chosen, int seed) => chosen is { } seat ? (int)seat : FirstPlayerSlot(seed);
+
     /// <summary>Build both decks, create the game and start the engine on a background task.
     /// Returns once the engine task is scheduled; each human seat's first message is its
     /// mulligan prompt (possibly preceded by events).</summary>
@@ -262,7 +265,7 @@ public sealed class GameHost : IAsyncDisposable
         try
         {
             await _facade.StartFullGameAsync(
-                firstPlayerSlot: FirstPlayerSlot(_options.Seed),
+                firstPlayerSlot: StartingSlot(_options.FirstSeat, _options.Seed),
                 maxTurns: _options.MaxTurns,
                 ct: _cts.Token,
                 rng: new Majik.Core.Random.GameRandom(_options.Seed),

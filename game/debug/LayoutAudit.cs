@@ -90,7 +90,7 @@ public static class LayoutAudit
         if (node is Window { Visible: false }) return;
         if (node is CanvasLayer { Visible: false }) return;
         if (ctx.Match != null && node == ctx.Match.ModalLayer) ctx = ctx with { InModal = true };
-        if (node is Popup) ctx = ctx with { InModal = true };
+        if (node is Popup or Majik.Client.Game.Ui.ModalShell) ctx = ctx with { InModal = true };
         if (node is Control c && Alpha(c) >= 0.05f)
         {
             if (ctx.Clip is { } clip && Intersect(clip, BoxOf(c)) is not { Width: > 0, Height: > 0 }) return;

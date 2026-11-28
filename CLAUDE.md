@@ -214,6 +214,19 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the line flaring while attackers are declared and the defending edge flashing on combat damage
   to a player. b1 restrained, b2 bold (`Tokens.ArenaRestrained` / `ArenaBold`). Reduce motion
   freezes the energy and drops the flash.
+- Deck select (#19, `scenes/DeckSelect`): `DeckTile`s (three key cards fanned, as images when
+  cached / online and painted frames otherwise, never bundled art; colour pips; archetype; a line
+  on how it plays; card count; `CurveStrip`), search plus chips All / Aggro / Midrange / Control /
+  Combo (`Ui.Decks.DeckFilter`: chip and search combine; search also matches the description and
+  key cards). Counts, pips and curve come from the deck list (`Ui.Decks.DeckSummary`: pips are the
+  plain coloured symbols of the spells' costs, a hybrid or Phyrexian symbol only when nothing
+  else names a colour; curve buckets 0-5 and 6+). Archetype, description and key cards are the
+  hand-written table `Presentation.Decks.DeckProfiles` (one per built-in deck, every key card in
+  its list: `DeckProfilesTests`). The bot's deck: the same tiles in a modal, plus "Random opponent"
+  (picked from the seed at Start). Who goes first: Coin flip / Me / Bot → `LocalGameOptions.FirstSeat`
+  (`GameHost.StartingSlot`; null = the seed's flip, CR 103.1). Tab ring: search, chips, visible
+  tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
+  Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.

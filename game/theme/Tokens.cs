@@ -232,6 +232,25 @@ public static class Tokens
     /// <summary>One gentle glow pulse (seconds, there and back).</summary>
     public const double PulseSeconds = 1.6;
 
+    // ── Deck select (#19, mockup Decks) ──────────────────────────────────
+    public const int DeckTileHeight = 168;
+    public const int DeckGridGap = 16;
+    public const int DeckPanelWidth = 344;     // "Your match" (mockup 360; 344 leaves the tiles room at 1280)
+    public const int DeckMarginX = 48, DeckMarginY = 36;
+    public const int DeckColumnGap = 32;
+    /// <summary>A deck tile's three key cards: their size, the step between them and their tilt.</summary>
+    public static readonly Vector2 DeckThumb = new(66, 92);
+    public const float DeckThumbStep = 22, DeckThumbTilt = 8;
+    public const int DeckFanWidth = 126;        // the fan's column in the tile, text starts after it
+    public const int DeckPip = 18;              // mockup .pip 18 px
+    public const int DeckNameSize = 20;         // mockup .deck h3 Marcellus 20
+    public const int DeckDescriptionLines = 3;
+    /// <summary>The mana-curve strip: bar width and gap, and its height on a tile and in the panel.</summary>
+    public const float CurveBar = 7, CurveGap = 3, CurveHeightTile = 20, CurveHeightPanel = 34;
+    public const float CurveBarPanel = 26, CurveGapPanel = 8;
+    public static readonly Color CurveFill = new(1f, 0.886f, 0.667f, 0.72f);
+    public static readonly Color CurveEmpty = new(1f, 0.886f, 0.667f, 0.18f);
+
     // ── Arena (#27, --table=b1|b2): two territories lit in each deck's colours ─
     /// <summary>Territory light per colour; black is a violet shadow (it must show on a dark table),
     /// three or more colours are gold, colourless is steel.</summary>

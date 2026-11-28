@@ -63,6 +63,12 @@ public partial class SessionHost : Node
     /// <summary>The bot's deck choice on the deck-select screen.</summary>
     public string? ChosenBotDeck { get; set; }
 
+    /// <summary>The bot plays a random deck, picked when the game starts.</summary>
+    public bool RandomBot { get; set; }
+
+    /// <summary>Who plays first, as chosen on deck select (null = the coin flip, CR 103.1).</summary>
+    public Seat? FirstSeat { get; set; }
+
     public override void _Ready()
     {
         Instance = this;

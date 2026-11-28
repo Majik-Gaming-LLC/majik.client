@@ -35,6 +35,7 @@ public static class NightglassTheme
         public const string CardType = "CardTypeLabel";
         public const string CardBig = "CardBigLabel";
         public const string Tag = "TagLabel";
+        public const string DeckName = "DeckNameLabel";
 
         public const string Primary = "PrimaryButton";
         public const string Attack = "AttackButton";
@@ -101,6 +102,7 @@ public static class NightglassTheme
         Label(t, V.CardText, FrameInk, 11, null);
         Label(t, V.CardBig, Text, 22, serif);
         Label(t, V.Tag, Rgb(0x2a0f06), 13, caps);
+        Label(t, V.DeckName, Text, DeckNameSize, serif);
 
         t.SetColor("default_color", "RichTextLabel", TextSoft);
         t.SetFontSize("normal_font_size", "RichTextLabel", FontBodyMin);
@@ -126,6 +128,11 @@ public static class NightglassTheme
         foreach (var type in new[] { V.Stop, V.Chip })
         {
             var on = Box(ButtonSurface, Text, 1, 22);
+            // The same padding as the chip at rest, so pressing it never narrows it.
+            on.ContentMarginLeft = on.ContentMarginRight = 16;
+            on.ContentMarginTop = on.ContentMarginBottom = 6;
+            on.ContentMarginLeft = on.ContentMarginRight = 16;
+            on.ContentMarginTop = on.ContentMarginBottom = 6;
             t.SetStylebox("pressed", type, on);
             t.SetStylebox("hover_pressed", type, on);
             t.SetColor("font_pressed_color", type, Text);
