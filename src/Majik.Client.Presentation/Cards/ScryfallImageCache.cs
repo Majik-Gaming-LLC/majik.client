@@ -1,0 +1,269 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace Majik.Client.Presentation.Cards;
+
+/// <summary>Card images by card name, cached on disk forever. Every member is safe to call
+/// from any thread; callers decide which thread turns a file into a texture.</summary>
+public interface ICardImageCache
+{
+    /// <summary>The cached image file for <paramref name="cardName"/>, or null if not on disk yet.</summary>
+    string? TryGetCached(string cardName);
+
+    /// <summary>The image file for <paramref name="cardName"/>, downloading it once if needed.
+    /// Null when there is none (unknown name, offline, network or server trouble). Never throws
+    /// for network problems.</summary>
+    Task<string?> GetAsync(string cardName, CancellationToken ct = default);
+
+    /// <summary>Resolve image addresses for many names in as few requests as possible (a deck).</summary>
+    Task PrefetchAsync(IEnumerable<string> cardNames, CancellationToken ct = default);
+
+    /// <summary>No network at all: only cached files are returned.</summary>
+    bool Offline { get; set; }
+}
+
+/// <summary>
+/// <see cref="ICardImageCache"/> over the public Scryfall API. Names are resolved with
+/// <c>POST https://api.scryfall.com/cards/collection</c> (up to 75 names a request); the
+/// "normal" image (front face of a double-faced card) is then fetched from the address
+/// Scryfall returns (cards.scryfall.io) and written to <c>{dir}/{key}.jpg</c>.
+/// Scryfall's rules: a descriptive User-Agent and an Accept header on every request, and no
+/// more than 10 requests a second (this class spaces every request by at least
+/// <see cref="MinInterval"/>, 100 ms by default). A 429 is honoured (Retry-After or doubling
+/// back-off) and nothing is ever downloaded twice. Only the card name leaves the machine.
+/// </summary>
+public sealed class ScryfallImageCache : ICardImageCache, IDisposable
+{
+    public const string UserAgent = "MajikClient/0.1";
+    public const string CollectionUrl = "https://api.scryfall.com/cards/collection";
+    private const int BatchSize = 75;
+    private const int MaxAttempts = 4;
+
+    private readonly string _dir;
+    private readonly HttpClient _http;
+    private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, string> _urls = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _missing = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Task<string?>> _inFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _lock = new();
+    private DateTime _lastRequest = DateTime.MinValue;
+    private DateTime _downUntil = DateTime.MinValue;
+
+    /// <param name="cacheDirectory">Where images live (created if missing).</param>
+    /// <param name="handler">HTTP handler (tests pass a fake; the default is a real one).</param>
+    /// <param name="delay">How to wait (tests pass a recorder).</param>
+    public ScryfallImageCache(string cacheDirectory, HttpMessageHandler? handler = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        _dir = cacheDirectory ?? throw new ArgumentNullException(nameof(cacheDirectory));
+        Directory.CreateDirectory(_dir);
+        _http = new HttpClient(handler ?? new HttpClientHandler(), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(20) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
+        _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*", 0.9));
+        _delay = delay ?? Task.Delay;
+    }
+
+    /// <summary>Least time between two requests (Scryfall asks for 50-100 ms).</summary>
+    public TimeSpan MinInterval { get; init; } = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>After a network failure, stop trying for this long.</summary>
+    public TimeSpan NetworkCoolDown { get; init; } = TimeSpan.FromSeconds(60);
+
+    public bool Offline { get; set; }
+
+    /// <summary>The stable file name for a card: readable prefix plus a short hash of the name.</summary>
+    public static string KeyFor(string cardName)
+    {
+        var name = cardName.Trim();
+        var safe = new StringBuilder();
+        foreach (var ch in name.ToLowerInvariant())
+        {
+            if (ch is >= 'a' and <= 'z' or >= '0' and <= '9') safe.Append(ch);
+            else if (safe.Length > 0 && safe[^1] != '-') safe.Append('-');
+            if (safe.Length >= 40) break;
+        }
+        var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(name.ToLowerInvariant())))[..10].ToLowerInvariant();
+        return $"{safe.ToString().Trim('-')}-{hash}";
+    }
+
+    private string PathFor(string cardName) => Path.Combine(_dir, KeyFor(cardName) + ".jpg");
+
+    public string? TryGetCached(string cardName)
+    {
+        if (string.IsNullOrWhiteSpace(cardName)) return null;
+        var path = PathFor(cardName);
+        return File.Exists(path) ? path : null;
+    }
+
+    public Task<string?> GetAsync(string cardName, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(cardName)) return Task.FromResult<string?>(null);
+        if (TryGetCached(cardName) is { } hit) return Task.FromResult<string?>(hit);
+        if (!CanUseNetwork) return Task.FromResult<string?>(null);
+        lock (_lock)
+        {
+            if (_missing.Contains(cardName)) return Task.FromResult<string?>(null);
+            // One download per name, however many callers ask at once.
+            if (_inFlight.TryGetValue(cardName, out var running)) return running;
+            var task = DownloadAsync(cardName, ct);
+            _inFlight[cardName] = task;
+            _ = task.ContinueWith(_ => { lock (_lock) _inFlight.Remove(cardName); }, TaskScheduler.Default);
+            return task;
+        }
+    }
+
+    public async Task PrefetchAsync(IEnumerable<string> cardNames, CancellationToken ct = default)
+    {
+        var names = cardNames.Where(n => !string.IsNullOrWhiteSpace(n)).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(n => TryGetCached(n) == null && !IsKnown(n)).ToList();
+        for (var i = 0; i < names.Count && CanUseNetwork; i += BatchSize)
+            await ResolveAsync(names.Skip(i).Take(BatchSize).ToList(), ct).ConfigureAwait(false);
+    }
+
+    private bool CanUseNetwork => !Offline && DateTime.UtcNow >= _downUntil;
+
+    private bool IsKnown(string name)
+    {
+        lock (_lock) return _urls.ContainsKey(name) || _missing.Contains(name);
+    }
+
+    private async Task<string?> DownloadAsync(string cardName, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Yield();
+            string? url;
+            lock (_lock) _urls.TryGetValue(cardName, out url);
+            if (url == null)
+            {
+                await ResolveAsync([cardName], ct).ConfigureAwait(false);
+                lock (_lock) _urls.TryGetValue(cardName, out url);
+            }
+            if (url == null) return null;
+            if (TryGetCached(cardName) is { } hit) return hit;
+
+            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct).ConfigureAwait(false);
+            if (response == null) return null;
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                lock (_lock) _missing.Add(cardName);
+                return null;
+            }
+            if (!response.IsSuccessStatusCode) return null;
+            var path = PathFor(cardName);
+            var temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".part";
+            try
+            {
+                await using (var file = File.Create(temp))
+                    await response.Content.CopyToAsync(file, ct).ConfigureAwait(false);
+                File.Move(temp, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+            return path;
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _downUntil = DateTime.UtcNow + NetworkCoolDown;
+            return null;
+        }
+    }
+
+    /// <summary>One collection request: learn image addresses and which names do not exist.</summary>
+    private async Task ResolveAsync(IReadOnlyList<string> names, CancellationToken ct)
+    {
+        try
+        {
+            var body = JsonSerializer.Serialize(new { identifiers = names.Select(n => new { name = n }) });
+            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, CollectionUrl)
+            {
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            }, ct).ConfigureAwait(false);
+            if (response is not { IsSuccessStatusCode: true }) return;
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (doc.RootElement.TryGetProperty("data", out var data))
+            {
+                foreach (var card in data.EnumerateArray())
+                {
+                    if (ImageOf(card) is not { } url || !card.TryGetProperty("name", out var n)) continue;
+                    var full = n.GetString() ?? "";
+                    var front = full.Split(" // ")[0];
+                    foreach (var asked in names.Where(a => a.Equals(full, StringComparison.OrdinalIgnoreCase) || a.Equals(front, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        lock (_lock) _urls[asked] = url;
+                        found.Add(asked);
+                    }
+                }
+            }
+            if (doc.RootElement.TryGetProperty("not_found", out var missing))
+            {
+                foreach (var m in missing.EnumerateArray())
+                    if (m.TryGetProperty("name", out var n) && n.GetString() is { } name)
+                        lock (_lock) _missing.Add(name);
+            }
+        }
+        catch (JsonException)
+        {
+            // A malformed answer is treated like no answer; try again another session.
+        }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+        {
+            _downUntil = DateTime.UtcNow + NetworkCoolDown;
+        }
+    }
+
+    private static string? ImageOf(JsonElement card)
+    {
+        if (card.TryGetProperty("image_uris", out var uris) && uris.TryGetProperty("normal", out var normal)) return normal.GetString();
+        if (card.TryGetProperty("card_faces", out var faces) && faces.GetArrayLength() > 0
+            && faces[0].TryGetProperty("image_uris", out var faceUris) && faceUris.TryGetProperty("normal", out var faceNormal))
+            return faceNormal.GetString();
+        return null;
+    }
+
+    /// <summary>Send one request through the rate gate, retrying a 429 with back-off.
+    /// Null when Scryfall kept refusing.</summary>
+    private async Task<HttpResponseMessage?> SendAsync(Func<HttpRequestMessage> make, CancellationToken ct)
+    {
+        var backoff = TimeSpan.FromSeconds(1);
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            HttpResponseMessage response;
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var since = DateTime.UtcNow - _lastRequest;
+                if (since < MinInterval) await _delay(MinInterval - since, ct).ConfigureAwait(false);
+                _lastRequest = DateTime.UtcNow;
+                using var request = make();
+                response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+                _lastRequest = DateTime.UtcNow;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+            if ((int)response.StatusCode != 429) return response;
+            var wait = response.Headers.RetryAfter?.Delta ?? backoff;
+            response.Dispose();
+            if (attempt == MaxAttempts) break;
+            await _delay(wait, ct).ConfigureAwait(false);
+            backoff *= 2;
+        }
+        return null;
+    }
+
+    public void Dispose()
+    {
+        _http.Dispose();
+        _gate.Dispose();
+    }
+}
