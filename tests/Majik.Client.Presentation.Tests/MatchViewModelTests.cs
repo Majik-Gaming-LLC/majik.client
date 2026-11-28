@@ -202,10 +202,10 @@ public class MatchViewModelTests
         _vm.Pump();
 
         _vm.Log.Select(l => l.Text).Should().Equal(
-            "Turn 4: Me's turn",
+            "Turn 4: Your turn",
             "Bot casts Lightning Bolt",
             "Lightning Bolt deals 3 damage to Grizzly Bears",
-            "Me: life 20 → 17",
+            "Your life: 20 → 17",
             "Bot draws a card",
             "Grizzly Bears is put into a graveyard from the battlefield",
             "Beginning of combat",
@@ -231,8 +231,9 @@ public class MatchViewModelTests
         _vm.Pump();
 
         _vm.Log.Where(l => !l.IsMinor).Select(l => l.Text).Should().Equal(
-            "Goblin Guide deals 2 damage to Me",
-            "Goblin Guide's triggered ability resolves");
+            "Goblin Guide deals 2 damage to you",
+            "Goblin Guide's triggered ability resolves",
+            "A source deals 1 damage to Monastery Swiftspear");
         _vm.Log.Should().HaveCount(6, "hidden lines are kept, only marked minor");
     }
 

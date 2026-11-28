@@ -110,6 +110,74 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void SpellBeingCast_IsOneTopStackItem_ThroughTargetingAndAfterTheCast()
+    {
+        var bear = Creature("Grizzly Bears", 2, 2);
+        var below = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", Bot, "Goblin Guide trigger");
+        var casting = new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Lightning Bolt") { Targets = [], IsBeingCast = true };
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot", battlefield: Zone(bear)), stack: [below, casting]);
+        var targets = Classify(Prompt(nameof(ChooseTargetsCommand)) with { Candidates = [bear] });
+
+        var during = MatchViewBuilder.Build(state, Me, targets).Stack;
+        during.Should().HaveCount(2);
+        during[0].Should().Match<StackItemView>(s => s.Id == casting.Id && s.IsBeingCast && s.Targets.Count == 0);
+        during[1].IsBeingCast.Should().BeFalse();
+
+        // Target confirmed, then the cast completes: the same entry (same id), no longer casting.
+        var chosen = casting with { Targets = [new TargetRefDto(bear.InstanceId, "Card")] };
+        MatchViewBuilder.Build(state with { Stack = [below, chosen] }, Me, targets).Stack[0].Targets
+            .Should().Equal(new StackTargetView(bear.InstanceId, "Card"));
+        var cast = MatchViewBuilder.Build(state with { Stack = [below, chosen with { IsBeingCast = false }] }, Me, null).Stack;
+        cast.Should().HaveCount(2);
+        cast.Count(s => s.Id == casting.Id).Should().Be(1);
+        cast[0].IsBeingCast.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Waiting_NullHolder_NoPrompt_SaysWhatTheEngineIsDoing_OrWorking()
+    {
+        var view = MatchViewBuilder.Build(State(Me, Player(Me, "Me"), Player(Bot, "Bot")) with { PriorityPlayerId = null }, Me, null);
+
+        EngineActivity.Waiting(view, null, "Resolving Lightning Bolt").Should().Be(("Resolving Lightning Bolt", ""));
+        EngineActivity.Waiting(view, null, null).Should().Be(("Working…", ""));
+        view.PriorityPlayerId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Waiting_NullHolder_WithANonPriorityPromptForMe_ShowsThePrompt_NotAWaitingLine()
+    {
+        var bear = Creature("Grizzly Bears", 2, 2);
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot", battlefield: Zone(bear))) with { PriorityPlayerId = null };
+        var prompt = Classify(Prompt(nameof(ChooseTargetsCommand)) with { Candidates = [bear] });
+
+        var view = MatchViewBuilder.Build(state, Me, prompt);
+
+        EngineActivity.Waiting(view, prompt, "Resolving Lightning Bolt").Should().BeNull();
+        view.PriorityPlayerId.Should().BeNull("nobody holds priority while targets are chosen");
+        view.Opponent.Battlefield.Single().Highlight.Should().Be(CardHighlight.Selectable, "the prompt is never disabled by the holder");
+    }
+
+    [Fact]
+    public void Waiting_OpponentHolds_SaysTheyAreDeciding_EvenWithAPromptForThemPending()
+    {
+        var bolt = new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Lightning Bolt");
+        var state = State(Me, Player(Me, "Me"), Player(Bot, "Bot"), stack: [bolt]) with { PriorityPlayerId = Bot };
+        var view = MatchViewBuilder.Build(state, Me, null);
+
+        view.PriorityPlayerId.Should().Be(Bot);
+        EngineActivity.Waiting(view, null, "Casting Lightning Bolt").Should().Be(("Bot is deciding…", "It may respond to Lightning Bolt."));
+    }
+
+    [Fact]
+    public void Waiting_OpponentMidCast_SaysWhatTheyAreCasting()
+    {
+        var casting = new StackObjectDto(Guid.NewGuid(), "Spell", Bot, "Lightning Bolt") { IsBeingCast = true };
+        var view = MatchViewBuilder.Build(State(Me, Player(Me, "Me"), Player(Bot, "Bot"), stack: [casting]), Me, null);
+
+        EngineActivity.Waiting(view, null, null)!.Value.Title.Should().Be("Bot is casting Lightning Bolt");
+    }
+
+    [Fact]
     public void PriorityPrompt_HighlightsExactlyTheListedActions()
     {
         var land = Land("Mountain"); var bolt = Card("Lightning Bolt"); var dead = Card("Uncastable");

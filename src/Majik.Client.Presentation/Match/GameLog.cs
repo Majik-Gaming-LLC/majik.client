@@ -7,13 +7,22 @@ namespace Majik.Client.Presentation.Match;
 /// <param name="Seq">The event's <see cref="EventDto.Seq"/> (for a prompt defect: the seq of the last event seen).</param>
 /// <param name="EventType">Engine event type name (e.g. <c>SpellCastEvent</c>), or <see cref="GameLog.PromptDefect"/>.</param>
 /// <param name="Text">Human-readable line.</param>
-/// <param name="IsMinor">A line a UI may hide by default: bookkeeping (steps, phases, priority passes,
-/// layer effects, shuffles), events whose payload carries nothing to say, and lines with a name we
-/// cannot resolve.</param>
+/// <param name="IsMinor">A line a UI may hide by default: bookkeeping (steps, phases, priority,
+/// costs, layer effects), events whose payload carries nothing to say, and lines another line
+/// already says (a tap folded into its mana ability or attack, targets folded into the cast).</param>
 public sealed record LogEntry(long Seq, string EventType, string Text, bool IsMinor);
 
-/// <summary>Event → log line. Names come from the payload, else from the snapshots seen so far.</summary>
-internal static class GameLog
+/// <summary>
+/// Events become log lines, formatted only from the event payloads plus names seen in earlier
+/// snapshots and events (nothing is inferred by diffing state). The viewer is "You" (second
+/// person: "You pay 2 life", "Goblin Guide attacks you"); the other player goes by their name.
+/// A name the payload withholds (CR 706 masking) or we never saw reads "a card" / "a permanent",
+/// never an id or an empty string.
+/// <para>Stateful only to fold lines: a <c>PermanentTappedEvent</c> that turns out to be part of
+/// a mana ability, an attack or an activated ability's cost becomes minor, and a
+/// <c>TargetsChosenEvent</c> for a spell is appended to its cast line ("... targeting X").</para>
+/// </summary>
+internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 {
     /// <summary><see cref="LogEntry.EventType"/> of a line reporting an unknown or empty-required prompt.</summary>
     public const string PromptDefect = "PromptDefect";
@@ -21,92 +30,228 @@ internal static class GameLog
     private static readonly HashSet<string> Minor = new(StringComparer.Ordinal)
     {
         "StepStartedEvent", "PhaseStateChangedEvent", "GameStateChangedEvent", "TurnEndedEvent",
-        "ContinuousEffectAddedEvent", "ContinuousEffectRemovedEvent", "LibraryShuffledEvent",
+        "ContinuousEffectAddedEvent", "ContinuousEffectRemovedEvent",
         "StackObjectAddedEvent", "GameStartedEvent", "ExtraPhaseAddedEvent",
         // Priority bookkeeping (CR 117): every step produces several of these.
         "PriorityReceivedEvent", "PriorityPassedEvent", "AllPlayersPassedEvent", "OpeningHandCheckEvent",
+        // Said better by other lines: per-creature attack / block lines, the cast line.
+        "AttackersDeclaredEvent", "BlockersDeclaredEvent", "CostsPaidEvent", "TargetsChosenEvent",
+        "CombatStartedEvent", "CombatEndedEvent",
     };
 
-    /// <summary>Remember the card name an event reveals (a spell on the stack is in no zone of the snapshot).</summary>
+    private readonly List<LogEntry> _entries = new();
+    // Tap lines not yet explained, by permanent id; cast lines by stack id (for targets).
+    private readonly Dictionary<Guid, int> _openTaps = new();
+    private readonly Dictionary<Guid, int> _casts = new();
+
+    public IReadOnlyList<LogEntry> Entries => _entries;
+
+    /// <summary>Remember names an event reveals: a spell's card and stack id (a spell on the
+    /// stack is in no zone of the snapshot) and stack objects' descriptions.</summary>
     public static void Learn(EventDto e, IDictionary<Guid, string> names)
     {
-        if (Id(e.Payload, "cardId") is Guid id && Str(e.Payload, "cardName") is { Length: > 0 } name) names[id] = name;
+        var p = e.Payload;
+        if (Id(p, "cardId") is Guid id && Str(p, "cardName") is { Length: > 0 } name) names[id] = name;
+        if (Id(p, "stackId") is Guid stack && (Str(p, "cardName") ?? Str(p, "description")) is { Length: > 0 } what)
+            names[stack] = what;
     }
 
-    public static LogEntry Format(EventDto e, Func<Guid, string?> nameOf)
+    public void AddDefect(long seq, string text) => _entries.Add(new LogEntry(seq, PromptDefect, text, IsMinor: false));
+
+    public void Add(EventDto e)
     {
         var p = e.Payload;
-        var unknownName = false;
-        string Name(string idProp, string? nameProp = null)
-        {
-            var n = (nameProp != null ? Str(p, nameProp) : null) ?? (Id(p, idProp) is Guid id ? nameOf(id) : null);
-            if (n is { Length: > 0 }) return n;
-            unknownName = true;
-            return "?";
-        }
         // Damage of every kind (combat, spell, ability) shares one payload shape (CR 120).
         var type = e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal) ? "DamageDealtEvent" : e.Type;
-        var known = true;
+        if (type is "TurnStartedEvent" or "StepStartedEvent") _openTaps.Clear();
 
         var text = type switch
         {
-            "TurnStartedEvent" => $"Turn {Int(p, "turn")}: {Name("playerId")}'s turn",
-            "TurnEndedEvent" => $"{Name("playerId")}'s turn ends",
+            "TurnStartedEvent" => $"Turn {Int(p, "turn")}: {Possessive(Id(p, "playerId"))} turn",
+            "TurnEndedEvent" => $"{Possessive(Id(p, "playerId"))} turn ends",
             "StepStartedEvent" => Humanize(Str(p, "step") ?? "step"),
             "PhaseStateChangedEvent" => Humanize(Str(p, "to") ?? "phase"),
             "GameStateChangedEvent" => $"Game: {Str(p, "to")}",
             "CardDrawnEvent" => Bool(p, "hidden")
-                ? $"{Name("playerId")} draws a card"
-                : $"{Name("playerId")} draws {Str(p, "cardName") ?? "a card"}",
-            "CardMovedEvent" => Moved(p, Name),
-            "CardRevealedEvent" => $"{Name("playerId")} reveals {Str(p, "cardName")}",
-            "LifeChangedEvent" => $"{Name("playerId")}: life {Int(p, "previous")} → {Int(p, "current")}",
-            "PlayerLostEvent" => $"{Name("playerId")} loses the game",
-            "SpellCastEvent" => $"{Name("controllerId")} casts {Str(p, "cardName") ?? Str(p, "description")}",
-            "StackObjectAddedEvent" => $"{Str(p, "description")} goes on the stack",
+                ? $"{Subject(p, "playerId")} {Verb(p, "playerId", "draw")} a card"
+                : $"{Subject(p, "playerId")} {Verb(p, "playerId", "draw")} {Card(p, "cardId", "cardName")}",
+            "CardMovedEvent" => Moved(p),
+            "CardRevealedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} {Card(p, "cardId", "cardName")}",
+            "LifeChangedEvent" => $"{Possessive(Id(p, "playerId"))} life: {Int(p, "previous")} → {Int(p, "current")}",
+            "PlayerLostEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "lose")} the game",
+            "SpellCastEvent" => $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "cast")} {Str(p, "cardName") ?? Str(p, "description") ?? "a spell"}",
+            "StackObjectAddedEvent" => $"{Str(p, "description") ?? "An ability"} goes on the stack",
             "StackObjectResolvedEvent" => Resolved(p),
-            "AbilityActivatedEvent" => $"{Name("controllerId")} activates {(Str(p, "sourceName") is { Length: > 0 } s ? s : "an ability")}",
-            "DamageDealtEvent" => $"{Name("sourceInstanceId")} deals {Int(p, "amount")} damage to {Name("targetInstanceId")}",
-            "CounterAddedEvent" => $"{Name("targetInstanceId")} gets {Int(p, "amount")} {Str(p, "counterType")} counter{(Int(p, "amount") == 1 ? "" : "s")}",
+            "AbilityActivatedEvent" => $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "activate")} {(Str(p, "sourceName") is { Length: > 0 } s ? s : "an ability")}",
+            "DamageDealtEvent" => $"{Card(p, "sourceInstanceId", null, "A source")} deals {Int(p, "amount")} damage to {Target(p, "targetInstanceId", Bool(p, "targetIsPlayer"))}",
+            "CounterAddedEvent" => $"{Card(p, "targetInstanceId", null, "A permanent")} gets {Int(p, "amount")} {Str(p, "counterType")} counter{(Int(p, "amount") == 1 ? "" : "s")}",
             "ContinuousEffectAddedEvent" => $"{Str(p, "sourceName")}: {Str(p, "description")}",
             "ContinuousEffectRemovedEvent" => $"{Str(p, "sourceName")}: {Str(p, "description")} ends",
-            _ => Unformatted(e.Type, out known),
+            "PermanentTappedEvent" => Tapped(p),
+            "ManaAbilityActivatedEvent" => ManaAbility(p),
+            "TriggeredAbilityTriggeredEvent" => Bool(p, "hidden")
+                ? "An ability of a hidden card triggers"
+                : $"{Card(p, "sourceId", "sourceName", "A permanent")}'s ability triggers",
+            "AttackersDeclaredEvent" => $"{Subject(p, "attackingPlayerId")} {Verb(p, "attackingPlayerId", "declare")} attackers",
+            "BlockersDeclaredEvent" => $"{Subject(p, "defendingPlayerId")} {Verb(p, "defendingPlayerId", "declare")} blockers",
+            "CreatureAttacksEvent" => $"{Card(p, "attackerId", "attackerName", "A creature")} attacks {Defender(p)}",
+            "CreatureBlocksEvent" => $"{Card(p, "blockerId", "blockerName", "A creature")} blocks {Card(p, "attackerId", "attackerName", "a creature")}",
+            "DiscardedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "discard")} {Card(p, "cardId", "cardName")}",
+            "PermanentSacrificedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "sacrifice")} {Card(p, "cardId", "cardName", "a permanent")}",
+            "SpellCounteredEvent" => Countered(p),
+            "TriggeredAbilityCounteredEvent" => $"{Card(p, "sourceId", "sourceName", "A permanent")}'s triggered ability is removed from the stack",
+            "LifePaidEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "pay")} {Int(p, "amount")} life",
+            "CostsPaidEvent" => $"Costs paid: {string.Join(", ", Strings(p, "costs"))}",
+            "TargetsChosenEvent" => $"Targets: {Targets(p)}",
+            "PriorityReceivedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "receive")} priority",
+            "PriorityPassedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "pass", "passes")} priority",
+            "CombatStartedEvent" => "Combat begins",
+            "CombatEndedEvent" => "Combat ends",
+            "LibraryShuffledEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "shuffle")} {(IsYou(Id(p, "playerId")) ? "your" : "their")} library",
+            "SurveilEvent" => Surveil(p),
+            "CardCycledEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "cycle")} {Card(p, "cardId", "cardName")}",
+            "ExtraTurnAddedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "take")} an extra turn",
+            _ => Humanize(e.Type.EndsWith("Event", StringComparison.Ordinal) ? e.Type[..^"Event".Length] : e.Type),
         };
         // Hidden by default: bookkeeping; an event whose payload is empty (it would say nothing
-        // useful, e.g. "Permanent tapped"); a line naming something we cannot name; and a spell
-        // moving from hand to the stack (the cast line says it).
+        // useful); a spell moving from hand to the stack (the cast line says it).
         var minor = Minor.Contains(type)
-            || (!known && IsEmpty(p))
-            || unknownName
+            || IsEmpty(p)
             || (type == "CardMovedEvent" && Str(p, "from") == "Hand" && Str(p, "to") == "Stack");
-        return new LogEntry(e.Seq, e.Type, text, minor);
+        var index = _entries.Count;
+        _entries.Add(new LogEntry(e.Seq, e.Type, text, minor));
+        Fold(type, p, index);
     }
 
-    private static string Unformatted(string type, out bool known)
+    // Lines another line explains.
+    private void Fold(string type, JsonElement p, int index)
     {
-        known = false;
-        return Humanize(type.EndsWith("Event", StringComparison.Ordinal) ? type[..^"Event".Length] : type);
+        switch (type)
+        {
+            case "PermanentTappedEvent" when Id(p, "permanentId") is Guid tapped:
+                _openTaps[tapped] = index;
+                break;
+            case "ManaAbilityActivatedEvent" when Id(p, "sourceId") is Guid source:
+                Explain(source);
+                break;
+            case "AbilityActivatedEvent" when Id(p, "sourceInstanceId") is Guid source:
+                Explain(source);
+                break;
+            case "CreatureAttacksEvent" when Id(p, "attackerId") is Guid attacker:
+                Explain(attacker);
+                break;
+            case "AttackersDeclaredEvent":
+                foreach (var a in Items(p, "attackers"))
+                    if (Id(a, "attackerId") is Guid id) Explain(id);
+                break;
+            case "SpellCastEvent" when Id(p, "stackId") is Guid stack:
+                _casts[stack] = index;
+                break;
+            case "TargetsChosenEvent" when Id(p, "stackId") is Guid stack && _casts.Remove(stack, out var cast):
+                var line = _entries[cast];
+                _entries[cast] = line with { Text = $"{line.Text} targeting {Targets(p)}" };
+                break;
+        }
     }
 
-    private static bool IsEmpty(JsonElement p) =>
-        p.ValueKind != JsonValueKind.Object || !p.EnumerateObject().Any(x => x.Value.ValueKind != JsonValueKind.Null);
-
-    /// <summary>"Goblin Guide trigger" becomes "Goblin Guide's triggered ability resolves".</summary>
-    private static string Resolved(JsonElement p)
+    private void Explain(Guid permanent)
     {
-        var description = Str(p, "description") ?? "?";
-        const string trigger = " trigger";
-        if (Str(p, "kind") == "TriggeredAbility" && description.EndsWith(trigger, StringComparison.Ordinal))
-            return $"{description[..^trigger.Length]}'s triggered ability resolves";
-        return $"{description} resolves";
+        if (!_openTaps.Remove(permanent, out var tap)) return;
+        _entries[tap] = _entries[tap] with { IsMinor = true };
     }
 
-    private static string Moved(JsonElement p, Func<string, string?, string> name)
+    // ── Pieces ────────────────────────────────────────────────────────────
+
+    private bool IsYou(Guid? id) => id is Guid g && g == viewerId;
+
+    private string PlayerName(Guid? id) =>
+        id is Guid g && nameOf(g) is { Length: > 0 } n ? n : "The opponent";
+
+    /// <summary>"You" or the player's name, as a sentence subject.</summary>
+    private string Subject(JsonElement p, string idProp) => IsYou(Id(p, idProp)) ? "You" : PlayerName(Id(p, idProp));
+
+    /// <summary>"you" or the player's name, as an object.</summary>
+    private string Object(Guid? id) => IsYou(id) ? "you" : PlayerName(id) is var n && n == "The opponent" ? "the opponent" : PlayerName(id);
+
+    private string Possessive(Guid? id) => IsYou(id) ? "Your" : $"{PlayerName(id)}'s";
+
+    /// <summary>Second-person agreement: "You draw" / "Bot draws".</summary>
+    private string Verb(JsonElement p, string idProp, string bare, string? third = null) =>
+        IsYou(Id(p, idProp)) ? bare : third ?? bare + "s";
+
+    /// <summary>A card's name from the payload, else from what we have seen, else <paramref name="fallback"/>.</summary>
+    private string Card(JsonElement p, string idProp, string? nameProp, string fallback = "a card")
+    {
+        if (nameProp != null && Str(p, nameProp) is { Length: > 0 } n) return n;
+        if (Id(p, idProp) is Guid id && nameOf(id) is { Length: > 0 } seen) return seen;
+        return fallback;
+    }
+
+    private string Target(JsonElement p, string idProp, bool isPlayer) =>
+        isPlayer ? Object(Id(p, idProp)) : Card(p, idProp, null, "a permanent");
+
+    private string Defender(JsonElement p) =>
+        Id(p, "defendingPermanentId") is Guid perm ? nameOf(perm) ?? "a permanent" : Object(Id(p, "defendingPlayerId"));
+
+    private string Targets(JsonElement p)
+    {
+        var names = Items(p, "targets").Select(t =>
+        {
+            var id = Id(t, "id");
+            return Str(t, "kind") switch
+            {
+                "Player" => Object(id),
+                "Spell" => id is Guid s && nameOf(s) is { Length: > 0 } n ? n : "a spell",
+                _ => id is Guid c && nameOf(c) is { Length: > 0 } n ? n : "a card",
+            };
+        }).ToList();
+        return names.Count == 0 ? "nothing" : JoinAnd(names);
+    }
+
+    private string Tapped(JsonElement p)
+    {
+        var who = Id(p, "causedById") ?? Id(p, "controllerId");
+        var name = Card(p, "permanentId", "permanentName", "a permanent");
+        if (who == null) return $"{name} becomes tapped";
+        return $"{(IsYou(who) ? "You" : PlayerName(who))} {(IsYou(who) ? "tap" : "taps")} {name}";
+    }
+
+    private string ManaAbility(JsonElement p)
+    {
+        var source = Card(p, "sourceId", "sourceName", "a permanent");
+        var mana = Str(p, "mana") is { Length: > 0 } m ? m : "mana";
+        // Tapped for it (the usual case: the tap line just before is folded into this one).
+        var tapped = Id(p, "sourceId") is Guid s && _openTaps.ContainsKey(s);
+        var verb = tapped ? "tap" : "activate";
+        return $"{Subject(p, "playerId")} {Verb(p, "playerId", verb)} {source} for {mana}";
+    }
+
+    private string Countered(JsonElement p)
+    {
+        var spell = Card(p, "cardId", "cardName", "a spell");
+        return Id(p, "counteringControllerId") is Guid by
+            ? $"{(IsYou(by) ? "You" : PlayerName(by))} {(IsYou(by) ? "counter" : "counters")} {spell}"
+            : $"{spell} is countered";
+    }
+
+    private string Surveil(JsonElement p)
+    {
+        var n = Int(p, "n") ?? 0;
+        var toGrave = Items(p, "toGraveyard").Select(c => Str(c, "cardName") is { Length: > 0 } s ? s : "a card").ToList();
+        var toTop = Int(p, "toTopCount") ?? 0;
+        var parts = new List<string>();
+        if (toGrave.Count > 0) parts.Add($"{JoinAnd(toGrave)} to the graveyard");
+        if (toTop > 0) parts.Add($"{toTop} on top");
+        return $"{Subject(p, "playerId")} {Verb(p, "playerId", "surveil")} {n}" + (parts.Count > 0 ? ": " + string.Join(", ", parts) : "");
+    }
+
+    private string Moved(JsonElement p)
     {
         var from = Str(p, "from") ?? "?";
         var to = Str(p, "to") ?? "?";
-        if (Bool(p, "hidden")) return $"{name("ownerId", null)} moves a card from {Zone(from)} to {Zone(to)}";
-        var card = name("cardId", "cardName");
+        if (Bool(p, "hidden"))
+            return $"{Subject(p, "ownerId")} {Verb(p, "ownerId", "move")} a card from {Zone(from)} to {Zone(to)}";
+        var card = Card(p, "cardId", "cardName");
         return to switch
         {
             "Battlefield" => $"{card} enters the battlefield",
@@ -115,6 +260,26 @@ internal static class GameLog
             "Hand" => $"{card} is put into a hand from {Zone(from)}",
             _ => $"{card} moves from {Zone(from)} to {Zone(to)}",
         };
+    }
+
+    private static string JoinAnd(IReadOnlyList<string> items) => items.Count switch
+    {
+        0 => "",
+        1 => items[0],
+        _ => $"{string.Join(", ", items.Take(items.Count - 1))} and {items[^1]}",
+    };
+
+    private static bool IsEmpty(JsonElement p) =>
+        p.ValueKind != JsonValueKind.Object || !p.EnumerateObject().Any(x => x.Value.ValueKind != JsonValueKind.Null);
+
+    /// <summary>"Goblin Guide trigger" becomes "Goblin Guide's triggered ability resolves".</summary>
+    private static string Resolved(JsonElement p)
+    {
+        var description = Str(p, "description") ?? "An ability";
+        const string trigger = " trigger";
+        if (Str(p, "kind") == "TriggeredAbility" && description.EndsWith(trigger, StringComparison.Ordinal))
+            return $"{description[..^trigger.Length]}'s triggered ability resolves";
+        return $"{description} resolves";
     }
 
     private static string Zone(string zone) => zone.ToLowerInvariant() switch
@@ -139,6 +304,8 @@ internal static class GameLog
         return sb.ToString();
     }
 
+    // ── JSON access (property names are matched case-insensitively) ─────
+
     private static JsonElement? Prop(JsonElement payload, string name)
     {
         if (payload.ValueKind != JsonValueKind.Object) return null;
@@ -148,15 +315,21 @@ internal static class GameLog
         return null;
     }
 
-    private static string? Str(JsonElement p, string name) =>
+    internal static string? Str(JsonElement p, string name) =>
         Prop(p, name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : Prop(p, name)?.ToString();
 
-    private static int? Int(JsonElement p, string name) =>
+    internal static int? Int(JsonElement p, string name) =>
         Prop(p, name) is { ValueKind: JsonValueKind.Number } v && v.TryGetInt32(out var n) ? n : null;
 
-    private static Guid? Id(JsonElement p, string name) =>
+    internal static Guid? Id(JsonElement p, string name) =>
         Prop(p, name) is { ValueKind: JsonValueKind.String } v && v.TryGetGuid(out var g) && g != Guid.Empty ? g : null;
 
-    private static bool Bool(JsonElement p, string name) =>
+    internal static bool Bool(JsonElement p, string name) =>
         Prop(p, name) is { ValueKind: JsonValueKind.True };
+
+    private static IEnumerable<JsonElement> Items(JsonElement p, string name) =>
+        Prop(p, name) is { ValueKind: JsonValueKind.Array } a ? a.EnumerateArray() : [];
+
+    private static IEnumerable<string> Strings(JsonElement p, string name) =>
+        Items(p, name).Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString() ?? "");
 }

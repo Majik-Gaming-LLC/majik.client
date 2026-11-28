@@ -13,8 +13,11 @@ namespace Majik.Client.Presentation.Match;
 /// <param name="TurnNumber">CR 500 turn counter; 0 during the mulligan.</param>
 /// <param name="Phase">Engine phase/step label (e.g. <c>PreCombatMain</c>, <c>DeclareAttackers</c>); null before the game starts.</param>
 /// <param name="ActivePlayerId">Whose turn it is.</param>
-/// <param name="PriorityPlayerId">Who holds priority (CR 117), from the snapshot; the viewer
-/// whenever a priority prompt is waiting on them; null when nobody holds it.</param>
+/// <param name="PriorityPlayerId">The player whose priority decision (CR 117) the engine is
+/// waiting for right now: the viewer whenever a priority prompt is pending for them, else the
+/// snapshot's <c>GameStateDto.PriorityPlayerId</c>. Null at every other time (state-based
+/// actions, triggers going on the stack, resolution, a non-priority prompt). Never use it to hide
+/// or disable a prompt: a prompt for the viewer is authoritative.</param>
 /// <param name="You">The viewer.</param>
 /// <param name="Opponent">The other seat.</param>
 /// <param name="Stack">The stack, top first (CR 405).</param>
@@ -136,9 +139,13 @@ public sealed record CardView(
 /// <param name="Kind">Engine kind (spell, triggered or activated ability).</param>
 /// <param name="Description">Engine description (card name for a spell).</param>
 /// <param name="IsSelectable">The current targets prompt offers this spell as a target.</param>
-/// <param name="Targets">Its chosen targets in announcement order (CR 601.2c); empty when it has none.</param>
+/// <param name="Targets">Its chosen targets in announcement order (CR 601.2c); empty when it has
+/// none. While it is being cast these are the targets chosen so far.</param>
+/// <param name="IsBeingCast">A spell still being cast (CR 601.2a-h): it moved to the stack as the
+/// first step and its caster is choosing modes, X, targets or paying. Always the top item; it
+/// keeps its id once cast, and disappears if the cast is cancelled.</param>
 public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, string Description, bool IsSelectable,
-    IReadOnlyList<StackTargetView> Targets)
+    IReadOnlyList<StackTargetView> Targets, bool IsBeingCast = false)
 {
     public StackItemView(Guid id, string kind, Guid? controllerId, string description, bool isSelectable)
         : this(id, kind, controllerId, description, isSelectable, []) { }

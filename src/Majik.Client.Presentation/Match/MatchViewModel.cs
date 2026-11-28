@@ -27,7 +27,7 @@ public sealed class MatchViewModel
     private readonly IGameSession _session;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
     private readonly ConcurrentQueue<Action> _deferred = new();
-    private readonly List<LogEntry> _log = new();
+    private readonly GameLog _log;
     private readonly Dictionary<Guid, string> _names = new();
     private GameStateDto? _state;
     private long _lastSeq;
@@ -37,6 +37,7 @@ public sealed class MatchViewModel
         _session = session ?? throw new ArgumentNullException(nameof(session));
         Cards = cards ?? throw new ArgumentNullException(nameof(cards));
         View = MatchView.Empty(session.ViewerId);
+        _log = new GameLog(session.ViewerId, NameOf);
     }
 
     /// <summary>The seat this screen shows.</summary>
@@ -61,8 +62,14 @@ public sealed class MatchViewModel
     /// <summary>A command is in flight.</summary>
     public bool IsSubmitting { get; private set; }
 
-    /// <summary>Every log line so far, oldest first. Grows by appending only.</summary>
-    public IReadOnlyList<LogEntry> Log => _log;
+    /// <summary>Every log line so far, oldest first (formatted by <see cref="GameLog"/>). Grows by
+    /// appending; a later event may rewrite a recent line (a tap folded into its mana ability or
+    /// attack becomes minor; chosen targets are appended to the cast line).</summary>
+    public IReadOnlyList<LogEntry> Log => _log.Entries;
+
+    /// <summary>What the engine was last seen doing, from the events (e.g. "Resolving Lightning
+    /// Bolt"); null when the latest events say nothing useful. See <see cref="EngineActivity"/>.</summary>
+    public string? Activity { get; private set; }
 
     /// <summary>Events drained by the most recent pump that changed something (animation cues).</summary>
     public IReadOnlyList<EventDto> LastEvents { get; private set; } = [];
@@ -111,7 +118,8 @@ public sealed class MatchViewModel
             foreach (var e in events)
             {
                 GameLog.Learn(e, _names);
-                _log.Add(GameLog.Format(e, NameOf));
+                _log.Add(e);
+                Activity = EngineActivity.After(e, Activity, NameOf);
             }
             LastEvents = events;
         }
@@ -195,6 +203,7 @@ public sealed class MatchViewModel
                 foreach (var c in zone.Cards)
                     if (c.InstanceId != Guid.Empty) _names[c.InstanceId] = c.Name;
         }
+        foreach (var s in state.Stack) _names[s.Id] = s.Description;
         Rebuild();
         return true;
     }
@@ -210,7 +219,7 @@ public sealed class MatchViewModel
     private void LogDefect(PromptModel prompt)
     {
         var why = prompt is UnknownPrompt u ? u.Reason : "a required pick with nothing offered";
-        _log.Add(new LogEntry(_lastSeq, GameLog.PromptDefect,
-            $"Engine prompt defect ({why}); expected [{string.Join(", ", prompt.Raw.ExpectedKinds)}]. You can concede.", IsMinor: false));
+        _log.AddDefect(_lastSeq,
+            $"Engine prompt defect ({why}); expected [{string.Join(", ", prompt.Raw.ExpectedKinds)}]. You can concede.");
     }
 }
