@@ -30,6 +30,8 @@ public partial class Match : Control
     private LogPanel _log = null!;
     private PreviewPanel _preview = null!;
     private TableInlay _inlay = null!;
+    private ArenaSurface? _arena;
+    private Control _oppLands = null!, _yourLands = null!;
     private Control _oppFront = null!;
     private Control _yourFront = null!;
     private Control _centre = null!;
@@ -105,8 +107,23 @@ public partial class Match : Control
 
     private void Build()
     {
-        AddChild(new TableBackground().Full());
+        var table = new TableBackground().Full();
+        AddChild(table);
+        // --table=b1|b2: the arena surface (#27) in place of the teal table and its inlay.
+        var variant = SessionHost.Instance.Args.Get("table") switch
+        {
+            "b1" => TableVariant.B1,
+            "b2" => TableVariant.B2,
+            _ => TableVariant.Current,
+        };
+        if (variant != TableVariant.Current)
+        {
+            _arena = new ArenaSurface(variant) { Still = Settings.ReduceMotion }.Full();
+            AddChild(_arena);
+            table.Visible = false;
+        }
         _inlay = new TableInlay().Full();
+        _inlay.Visible = _arena == null;
         AddChild(_inlay);
         _oppHand = new OppHandRow();
         AddChild(_oppHand);
@@ -119,10 +136,10 @@ public partial class Match : Control
 
         // ── Centre: the battlefield rows and the hand band ──────────────
         Control Region(float h) => new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0, h) };
-        var oppLands = Region(100);
+        var oppLands = _oppLands = Region(100);
         _oppFront = Region(166);
         _yourFront = Region(166);
-        var yourLands = Region(100);
+        var yourLands = _yourLands = Region(100);
         // The band starts LiftPlayable below the room's top, so a raised (playable) card reaches
         // the room's top and no higher: it never covers your lands (layout audit, no-overlap).
         var handRoom = Region(Tokens.HandRoom);
@@ -271,6 +288,12 @@ public partial class Match : Control
         foreach (var e in events)
         {
             // Debug motion trace: damage has no cue of its own (life and the P/T plaque change).
+            // The arena: combat damage to a player flashes their half's edge.
+            if (_arena != null && e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal)
+                && e.Payload.TryGetProperty("targetIsPlayer", out var toPlayer) && toPlayer.GetBoolean()
+                && e.Payload.TryGetProperty("damageType", out var kind) && kind.GetString() is { } k && k.Contains("Combat", StringComparison.OrdinalIgnoreCase)
+                && IdOf(e, "targetInstanceId") is Guid player)
+                _arena.Hit(player == Vm.View.You.Id);
             if (e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal))
                 Debug.MotionTrace.Mark("damage", IdOf(e, "targetInstanceId") is Guid hit ? Board.NodeOf(hit) : null,
                     e.Payload.TryGetProperty("amount", out var amount) ? $"{amount} damage" : "");
@@ -383,6 +406,7 @@ public partial class Match : Control
         var o = _inlay.GetGlobalRect().Position;
         var combat = Vm.CurrentPrompt is AttackersPrompt or BlockersPrompt;
         _inlay.SetLine((a.End.Y + b.Position.Y) / 2 - o.Y, c.Position.X - o.X, c.End.X - o.X, combat);
+        if (_arena != null) UpdateArena(a, b, c, (a.End.Y + b.Position.Y) / 2);
         // The opponent's hand over the top edge, across the battlefield column.
         _oppHand.Position = new Vector2(c.Position.X - o.X, 0);
         _oppHand.Size = new Vector2(c.Size.X, OppHandRow.Peek + 4);
@@ -390,6 +414,47 @@ public partial class Match : Control
     }
 
     private OppHandRow _oppHand = null!;
+    private FrameTint? _youDeck, _oppDeck;
+
+    // The arena (#27): the battlefield column as the floor, the four ranks, the plates the light
+    // pools toward, whose turn it is and whether attackers are declared.
+    private void UpdateArena(Rect2 oppFront, Rect2 yourFront, Rect2 centre, float lineY)
+    {
+        var v = Vm.View;
+        var o = _arena!.GetGlobalRect().Position;
+        Rect2 Local(Rect2 r) => new(r.Position - o, r.Size);
+        var bottom = _yourLands.GetGlobalRect().End.Y;
+        var field = new Rect2(centre.Position.X - o.X, centre.Position.Y - o.Y, centre.Size.X, bottom - centre.Position.Y);
+        _youDeck ??= DeckOf(SessionHost.Instance.Args.Has("gallery") ? null : SessionHost.Instance.Options?.PlayerDeck);
+        _oppDeck ??= DeckOf(SessionHost.Instance.Args.Has("gallery") ? null : SessionHost.Instance.Options?.BotDeck)
+            ?? DeckOf(DeckNamed(v.Opponent.Name));
+        _arena.SetIdentities(_youDeck ?? VisibleDeck(v.You), _oppDeck ?? VisibleDeck(v.Opponent));
+        var attacking = v.You.NonLands.Concat(v.Opponent.NonLands)
+            .Any(card => _controller.Tag(card, BoardZone.Battlefield).Text == "Attacking");
+        _arena.Layout(field, lineY - o.Y, Local(_oppLands.GetGlobalRect()), Local(oppFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
+            Centre(YourPlate.LifeRing) - o, Centre(OppPlate.LifeRing) - o, v.You.IsActive, attacking,
+            (v.Opponent.Lands.Count == 0, v.Opponent.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
+    }
+
+    // The bot's plate names its deck ("Bot — Burn"): a scripted board's opponent has a list too.
+    private static string? DeckNamed(string plate)
+    {
+        var cut = plate.IndexOf(" — ", StringComparison.Ordinal);
+        var deck = cut < 0 ? null : plate[(cut + 3)..];
+        return deck != null && Majik.Client.Session.BuiltInDecks.Names.Contains(deck) ? deck : null;
+    }
+
+    // A deck's colours from its list (a real game), else null (a scripted board: its visible cards).
+    private FrameTint? DeckOf(string? deck) =>
+        deck == null ? null : IdentityOf(Majik.Client.Session.BuiltInDecks.GetCardNames(deck));
+
+    private FrameTint VisibleDeck(PlayerView p) =>
+        IdentityOf(p.Hand.Concat(p.Lands).Concat(p.NonLands).Concat(p.Graveyard).Where(c => !c.IsHidden).Select(c => c.Name));
+
+    private FrameTint IdentityOf(IEnumerable<string> names) =>
+        DeckIdentity.Of(names.Select(n => Vm.Cards.Get(n) is { } info
+            ? (info.ColorIdentity, info.TypeLine.Contains("Land", StringComparison.Ordinal))
+            : ((string?)null, false)));
 
     /// <summary>The opponent's card backs and count, global (layout audit).</summary>
     public Rect2? HiddenHandRect => _oppHand.OccupiedGlobal;

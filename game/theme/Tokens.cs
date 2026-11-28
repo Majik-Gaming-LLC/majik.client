@@ -232,5 +232,42 @@ public static class Tokens
     /// <summary>One gentle glow pulse (seconds, there and back).</summary>
     public const double PulseSeconds = 1.6;
 
+    // ── Arena (#27, --table=b1|b2): two territories lit in each deck's colours ─
+    /// <summary>Territory light per colour; black is a violet shadow (it must show on a dark table),
+    /// three or more colours are gold, colourless is steel.</summary>
+    public static readonly Color ArenaW = Rgb(0xe9dcae);
+    public static readonly Color ArenaU = Rgb(0x3f8fd8);
+    public static readonly Color ArenaB = Rgb(0x8a5fa6);
+    public static readonly Color ArenaR = Rgb(0xe2552c);
+    public static readonly Color ArenaG = Rgb(0x3fae6a);
+    public static readonly Color ArenaGold = Rgb(0xd9a441);
+    public static readonly Color ArenaSteel = Rgb(0x8ea4b8);
+    /// <summary>The arena's night floor, from its lit centre out to the walls.</summary>
+    public static readonly Color ArenaCentre = Rgb(0x1d4558);
+    public static readonly Color ArenaMid = Rgb(0x112a3b);
+    public static readonly Color ArenaEdge = Rgb(0x04080e);
+    /// <summary>Corner radius of the floor and the spacing of the tiers around it (px).</summary>
+    public const float ArenaFloorRadius = 28;
+    public const float ArenaTierStep = 26;
+    /// <summary>Empty-rank slots: how many, their alpha, the dash and gap (px).</summary>
+    public const int ArenaGhostSlots = 3;
+    public const float ArenaGhostAlpha = 0.16f;
+    public const float ArenaDash = 6, ArenaDashGap = 5;
+    /// <summary>Combat reactions: the front line's flare in and the defending edge's flash (s).</summary>
+    public const double ArenaFlareSeconds = 0.35, ArenaHitSeconds = 0.7;
+
+    /// <summary>How strongly an arena variant reads (shader gains; 0 = off).</summary>
+    public sealed record ArenaLook(float Wash, float Pool, float LineCore, float LineGlow, float LineGain, float Band,
+        float BandEdge, float Tiers, float Rim, float Energy, float FlareGain, float HitGain, float Lift, float Ghost, float Saturation);
+
+    /// <summary>b1, restrained: a low wash, a thin line, faint ranks, the enclosure only hinted.</summary>
+    public static readonly ArenaLook ArenaRestrained = new(Wash: 0.10f, Pool: 0.06f, LineCore: 1.1f, LineGlow: 9f, LineGain: 0.55f,
+        Band: 0.035f, BandEdge: 0f, Tiers: 0f, Rim: 0.16f, Energy: 0f, FlareGain: 0.6f, HitGain: 0.35f, Lift: 0.05f, Ghost: 0.8f, Saturation: 0.5f);
+
+    /// <summary>b2, bold: lit territories pooling toward the plates, a strong line with energy where the
+    /// colours meet, brass-edged ranks, tiers in the surround, a flare on attack and a flash on damage.</summary>
+    public static readonly ArenaLook ArenaBold = new(Wash: 0.20f, Pool: 0.24f, LineCore: 1.8f, LineGlow: 20f, LineGain: 1.0f,
+        Band: 0.075f, BandEdge: 0.32f, Tiers: 0.10f, Rim: 0.34f, Energy: 0.45f, FlareGain: 1.1f, HitGain: 0.85f, Lift: 0.08f, Ghost: 1f, Saturation: 0.72f);
+
     public static Color Rgb(int rgb) => new(((rgb >> 16) & 0xff) / 255f, ((rgb >> 8) & 0xff) / 255f, (rgb & 0xff) / 255f);
 }

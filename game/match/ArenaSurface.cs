@@ -1,0 +1,290 @@
+using Godot;
+using Majik.Client.Game.Theme;
+using Majik.Client.Ui.Board;
+
+namespace Majik.Client.Game.Table;
+
+/// <summary>Which battlefield surface to draw (<c>--table=current|b1|b2</c>, #27; the owner picks).</summary>
+public enum TableVariant
+{
+    /// <summary>The teal table with the brass combat line and rings.</summary>
+    Current,
+
+    /// <summary>Two territories in an arena, restrained (<see cref="Tokens.ArenaRestrained"/>).</summary>
+    B1,
+
+    /// <summary>Two territories in an arena, bold (<see cref="Tokens.ArenaBold"/>).</summary>
+    B2,
+}
+
+/// <summary>
+/// The arena (option B, #27): an enclosed floor under the battlefield column, each player's half lit
+/// in their deck's colours (<see cref="DeckIdentity"/>), a glowing front line where the halves meet
+/// (it flares while attackers are declared), a back rank (lands) and a front rank (creatures) per
+/// side with ghost slots while a rank is empty, the active player's half a little brighter, and the
+/// defending half's edge flashing when combat damage lands. All procedural: one shader for the
+/// floor, <see cref="Control._Draw"/> for the ghost slots; every value is in <see cref="Tokens"/>.
+/// Display only: it reads the layout and the view, never decides anything.
+/// </summary>
+public partial class ArenaSurface : Control
+{
+    private static readonly Shader FloorShader = new()
+    {
+        Code = """
+            shader_type canvas_item;
+            uniform vec2 size;
+            uniform vec4 field;            // x0, y0, x1, y1 of the battlefield column (px)
+            uniform float line_y;
+            uniform vec4 you_a : source_color;
+            uniform vec4 you_b : source_color;
+            uniform vec4 opp_a : source_color;
+            uniform vec4 opp_b : source_color;
+            uniform vec4 centre_c : source_color;
+            uniform vec4 mid_c : source_color;
+            uniform vec4 edge_c : source_color;
+            uniform vec4 brass : source_color;
+            uniform vec4 ember : source_color;
+            uniform vec2 opp_back;  uniform vec2 opp_front;   // y0, y1 of each rank
+            uniform vec2 you_front; uniform vec2 you_back;
+            uniform vec2 plate_you; uniform vec2 plate_opp;
+            uniform float active;          // +1 your turn, -1 theirs
+            uniform float flare;           // 0..1 attackers declared
+            uniform float hit_you; uniform float hit_opp;
+            uniform float t;
+            uniform float radius; uniform float tier_step;
+            uniform float wash; uniform float pool; uniform float line_core; uniform float line_glow; uniform float line_gain;
+            uniform float band; uniform float band_edge; uniform float tiers; uniform float rim; uniform float energy;
+            uniform float flare_gain; uniform float hit_gain; uniform float lift; uniform float sat;
+
+            float sdbox(vec2 p, vec2 c, vec2 h, float r) {
+                vec2 q = abs(p - c) - h + r;
+                return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+            }
+            float hair(float y, float at) { return 1.0 - smoothstep(0.5, 1.6, abs(y - at)); }
+            float inrank(vec2 p, vec2 r, float x0, float x1) {
+                float v = smoothstep(r.x - 6.0, r.x + 6.0, p.y) * (1.0 - smoothstep(r.y - 6.0, r.y + 6.0, p.y));
+                return v * smoothstep(x0, x0 + 40.0, p.x) * (1.0 - smoothstep(x1 - 40.0, x1, p.x));
+            }
+
+            void fragment() {
+                vec2 p = UV * size;
+                vec2 fc = (field.xy + field.zw) * 0.5;
+                vec2 fh = max((field.zw - field.xy) * 0.5, vec2(1.0));
+                // The night around the arena: lit at the front line's centre, falling to the walls.
+                float r = length((p - vec2(fc.x, line_y)) / vec2(fh.x * 1.3, fh.y * 1.15));
+                vec3 col = mix(centre_c.rgb, mid_c.rgb, smoothstep(0.0, 0.75, r));
+                col = mix(col, edge_c.rgb, smoothstep(0.65, 1.6, r));
+
+                float d = sdbox(p, fc, fh, radius);           // < 0 on the floor
+                float floor_m = 1.0 - smoothstep(-20.0, 6.0, d);
+                float you = step(line_y, p.y);
+                float gx = clamp((p.x - field.x) / (field.z - field.x), 0.0, 1.0);
+                const vec3 lum = vec3(0.299, 0.587, 0.114);
+                vec3 tint_you = mix(you_a.rgb, you_b.rgb, smoothstep(0.15, 0.85, gx));
+                vec3 tint_opp = mix(opp_a.rgb, opp_b.rgb, smoothstep(0.15, 0.85, gx));
+                tint_you = mix(vec3(dot(tint_you, lum)), tint_you, sat);
+                tint_opp = mix(vec3(dot(tint_opp, lum)), tint_opp, sat);
+                // The floor is neutral night: the territories carry the colour, not the teal.
+                col = mix(col, vec3(dot(col, lum)) * vec3(0.92, 0.97, 1.06), 0.75 * floor_m);
+                vec3 tint = mix(tint_opp, tint_you, you);
+                float act = you > 0.5 ? max(active, 0.0) : max(-active, 0.0);
+
+                // Territory light: a wash strongest near the front line, pooling toward the plate.
+                float dl = abs(p.y - line_y);
+                float half_h = max(you > 0.5 ? field.w - line_y : line_y - field.y, 1.0);
+                float near = 1.0 - clamp(dl / half_h, 0.0, 1.0);
+                vec2 plate = you > 0.5 ? plate_you : plate_opp;
+                float pl = exp(-length(p - plate) / (fh.y * 0.95));
+                float light = (wash * (0.45 + 0.55 * near) + pool * pl) * floor_m;
+                col += tint * light;
+                col *= 1.0 + lift * act * floor_m;            // the active player's half, a little brighter
+
+                // The ranks: lands at the back (darker), creatures at the front (lit), brass edges.
+                float back = inrank(p, opp_back, field.x, field.z) + inrank(p, you_back, field.x, field.z);
+                float front = inrank(p, opp_front, field.x, field.z) + inrank(p, you_front, field.x, field.z);
+                col = mix(col, col * 0.78, band * 3.0 * back * floor_m);
+                col += tint * band * front * floor_m;
+                float xm = smoothstep(field.x + 10.0, field.x + 90.0, p.x) * (1.0 - smoothstep(field.z - 90.0, field.z - 10.0, p.x));
+                float edges = hair(p.y, opp_back.x) + hair(p.y, opp_front.y) + hair(p.y, you_front.x) + hair(p.y, you_back.y);
+                col += brass.rgb * band_edge * 0.35 * edges * xm;
+
+                // The front line: both identities blended, brass at its heart; energy where they meet.
+                vec3 lt = mix(mix(tint_opp, tint_you, 0.5), brass.rgb, 0.4);
+                float g = 1.0 + flare * flare_gain;
+                float core = exp(-pow(dl / line_core, 2.0));
+                float glow = exp(-dl / (line_glow * (1.0 + 0.5 * flare)));
+                float en = energy * (0.55 + 0.45 * sin(p.x * 0.045 + t * 1.7) * sin(p.x * 0.017 - t * 1.1)) * exp(-dl / (line_glow * 0.5));
+                col += lt * (core * 0.9 + glow * 0.4 + en) * line_gain * g * xm;
+
+                // The defending half's outer edge flashes when combat damage lands.
+                float rim_band = exp(-abs(d) / 12.0);
+                col += ember.rgb * hit_gain * rim_band * (hit_you * you + hit_opp * (1.0 - you));
+
+                // The enclosure: a brass rim round the floor and tiers stepping out into the dark.
+                col += brass.rgb * rim * 0.3 * (1.0 - smoothstep(0.0, 1.4, abs(d)));
+                float out_m = step(0.0, d) * exp(-d / 110.0);
+                float s = fract(d / tier_step);
+                col *= 1.0 - tiers * 2.2 * s * out_m;
+                col += brass.rgb * tiers * 0.5 * (1.0 - smoothstep(0.0, 0.06, s)) * out_m;
+
+                // A soft vignette at the window edges.
+                vec2 e = min(p, size - p) / min(size.x, size.y);
+                col *= mix(0.72, 1.0, smoothstep(0.0, 0.18, min(e.x, e.y)));
+                COLOR = vec4(col, 1.0);
+            }
+            """,
+    };
+
+    private readonly ColorRect _floor = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly ShaderMaterial _material = new() { Shader = FloorShader };
+    private readonly Tokens.ArenaLook _look;
+    private readonly List<(Rect2 Rank, bool Front, bool You)> _ghosts = new();
+    private (Color A, Color B) _you = (Tokens.ArenaSteel, Tokens.ArenaSteel), _opp = (Tokens.ArenaSteel, Tokens.ArenaSteel);
+    private float _flare, _flareTarget, _hitYou, _hitOpp;
+    private double _clock;
+
+    public ArenaSurface(TableVariant variant)
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        Variant = variant;
+        _look = variant == TableVariant.B2 ? Tokens.ArenaBold : Tokens.ArenaRestrained;
+        _floor.Material = _material;
+        AddChild(_floor);
+        _floor.SetAnchorsPreset(LayoutPreset.FullRect);
+        var l = _look;
+        Set("wash", l.Wash); Set("pool", l.Pool); Set("line_core", l.LineCore); Set("line_glow", l.LineGlow);
+        Set("line_gain", l.LineGain); Set("band", l.Band); Set("band_edge", l.BandEdge); Set("tiers", l.Tiers);
+        Set("rim", l.Rim); Set("energy", l.Energy); Set("flare_gain", l.FlareGain); Set("hit_gain", l.HitGain); Set("lift", l.Lift); Set("sat", l.Saturation);
+        Set("radius", Tokens.ArenaFloorRadius); Set("tier_step", Tokens.ArenaTierStep);
+        Set("centre_c", Tokens.ArenaCentre); Set("mid_c", Tokens.ArenaMid); Set("edge_c", Tokens.ArenaEdge);
+        Set("brass", Tokens.Brass); Set("ember", Tokens.EmberDeep);
+        // The ghost slots draw over the floor (this control draws under its children).
+        var ghosts = new GhostLayer(this) { MouseFilter = MouseFilterEnum.Ignore };
+        AddChild(ghosts);
+        ghosts.SetAnchorsPreset(LayoutPreset.FullRect);
+        _ghostLayer = ghosts;
+    }
+
+    private readonly GhostLayer _ghostLayer;
+
+    public TableVariant Variant { get; }
+
+    /// <summary>Motion off (Reduce motion, golden mode): no drifting energy, no flashes, no easing.</summary>
+    public bool Still { get; set; }
+
+    private void Set(string name, Variant value) => _material.SetShaderParameter(name, value);
+
+    /// <summary>Each side's deck colours (null keeps steel).</summary>
+    public void SetIdentities(FrameTint you, FrameTint opp)
+    {
+        _you = Colours(you);
+        _opp = Colours(opp);
+        Set("you_a", _you.A); Set("you_b", _you.B); Set("opp_a", _opp.A); Set("opp_b", _opp.B);
+        _ghostLayer.QueueRedraw();
+    }
+
+    /// <summary>A deck's territory light: mono one colour, a pair a gradient across the floor, three or
+    /// more gold, colourless steel.</summary>
+    public static (Color A, Color B) Colours(FrameTint tint) => tint.Kind switch
+    {
+        FrameKind.Mono => (Of(tint.Colours[0]), Of(tint.Colours[0])),
+        FrameKind.Pair => (Of(tint.Colours[0]), Of(tint.Colours[1])),
+        FrameKind.Gold => (Tokens.ArenaGold, Tokens.ArenaGold),
+        _ => (Tokens.ArenaSteel, Tokens.ArenaSteel),
+    };
+
+    private static Color Of(char letter) => letter switch
+    {
+        'W' => Tokens.ArenaW,
+        'U' => Tokens.ArenaU,
+        'B' => Tokens.ArenaB,
+        'R' => Tokens.ArenaR,
+        'G' => Tokens.ArenaG,
+        _ => Tokens.ArenaSteel,
+    };
+
+    /// <summary>The layout (in this control's coordinates) and the state the floor reacts to.</summary>
+    public void Layout(Rect2 field, float lineY, Rect2 oppBack, Rect2 oppFront, Rect2 youFront, Rect2 youBack,
+        Vector2 plateYou, Vector2 plateOpp, bool yourTurn, bool attacking, (bool Back, bool Front) oppEmpty, (bool Back, bool Front) youEmpty)
+    {
+        Set("size", Size);
+        Set("field", new Vector4(field.Position.X, field.Position.Y, field.End.X, field.End.Y));
+        Set("line_y", lineY);
+        Set("opp_back", new Vector2(oppBack.Position.Y, oppBack.End.Y));
+        Set("opp_front", new Vector2(oppFront.Position.Y, oppFront.End.Y));
+        Set("you_front", new Vector2(youFront.Position.Y, youFront.End.Y));
+        Set("you_back", new Vector2(youBack.Position.Y, youBack.End.Y));
+        Set("plate_you", plateYou);
+        Set("plate_opp", plateOpp);
+        Set("active", yourTurn ? 1f : -1f);
+        _flareTarget = attacking ? 1f : 0f;
+        if (Still) _flare = _flareTarget;
+        _ghosts.Clear();
+        if (oppEmpty.Back) _ghosts.Add((oppBack, false, false));
+        if (oppEmpty.Front) _ghosts.Add((oppFront, true, false));
+        if (youEmpty.Front) _ghosts.Add((youFront, true, true));
+        if (youEmpty.Back) _ghosts.Add((youBack, false, true));
+        _ghostLayer.QueueRedraw();
+    }
+
+    /// <summary>Combat damage landed on a player: their half's edge flashes (skipped when still).</summary>
+    public void Hit(bool you)
+    {
+        if (Still) return;
+        if (you) _hitYou = 1f;
+        else _hitOpp = 1f;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Still) _clock += delta;
+        var flareStep = (float)(delta / Tokens.ArenaFlareSeconds);
+        _flare = Mathf.MoveToward(_flare, _flareTarget, flareStep);
+        var hitStep = (float)(delta / Tokens.ArenaHitSeconds);
+        _hitYou = Mathf.MoveToward(_hitYou, 0, hitStep);
+        _hitOpp = Mathf.MoveToward(_hitOpp, 0, hitStep);
+        Set("flare", _flare);
+        Set("hit_you", _hitYou * _hitYou);
+        Set("hit_opp", _hitOpp * _hitOpp);
+        Set("t", (float)_clock);
+    }
+
+    /// <summary>Where a card will go while a rank is empty: a few dashed card outlines, in that
+    /// side's colour; they vanish once the rank holds a card.</summary>
+    private sealed partial class GhostLayer(ArenaSurface arena) : Control
+    {
+        public override void _Draw()
+        {
+            foreach (var (rank, front, you) in arena._ghosts)
+            {
+                var h = rank.Size.Y * (front ? 0.86f : 0.78f);
+                if (h < 24) continue;
+                var w = h * Tokens.CardHand.X / Tokens.CardHand.Y;
+                if (!front) w = h * 0.95f; // land rank: a squarer slot
+                const float gap = 18;
+                var n = Tokens.ArenaGhostSlots;
+                var total = n * w + (n - 1) * gap;
+                if (total > rank.Size.X) continue;
+                var x = rank.Position.X + (rank.Size.X - total) / 2;
+                var y = rank.Position.Y + (rank.Size.Y - h) / 2;
+                var (a, b) = you ? arena._you : arena._opp;
+                var colour = a.Lerp(b, 0.5f).Lightened(0.35f) with { A = Tokens.ArenaGhostAlpha * arena._look.Ghost };
+                for (var i = 0; i < n; i++) Dashed(new Rect2(x + i * (w + gap), y, w, h), colour);
+            }
+        }
+
+        private void Dashed(Rect2 r, Color c)
+        {
+            var corners = new[] { r.Position, new Vector2(r.End.X, r.Position.Y), r.End, new Vector2(r.Position.X, r.End.Y) };
+            for (var i = 0; i < 4; i++)
+            {
+                var from = corners[i];
+                var to = corners[(i + 1) % 4];
+                var len = from.DistanceTo(to);
+                var dir = (to - from) / len;
+                for (var s = 0f; s < len; s += Tokens.ArenaDash + Tokens.ArenaDashGap)
+                    DrawLine(from + dir * s, from + dir * Mathf.Min(len, s + Tokens.ArenaDash), c, 1.5f, true);
+            }
+        }
+    }
+}

@@ -205,6 +205,15 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   and a game prints `[faces]` stats on exit. Screenshots read the viewport texture, the same image
   the window shows. `tools/visual-check.ps1` clears only what its tier writes (crops in
   `artifacts/visual-check/aa/` and other folders stay).
+- Table (#27, owner to pick): `--table=current|b1|b2`, default `current`. b1/b2 are the arena
+  (`match/ArenaSurface`): a floor under the battlefield column, each half lit in its deck's
+  colours (`Ui.Board.DeckIdentity` from the deck list's colour identity, lands left out, a colour
+  counts at 15% of coloured spells; a scripted board uses the plate's deck name, else the visible
+  cards; mono / pair gradient / gold / steel), a front line blending both, back rank (lands) and
+  front rank (creatures) with dashed ghost slots while empty, the active half a little brighter,
+  the line flaring while attackers are declared and the defending edge flashing on combat damage
+  to a player. b1 restrained, b2 bold (`Tokens.ArenaRestrained` / `ArenaBold`). Reduce motion
+  freezes the energy and drops the flash.
 - Motion: tweens are 150-250 ms and never block input; Settings > Reduce motion
   (`Settings.ReduceMotion`) makes every move, pulse, flash and fade instant. Event cues
   (`Match.Cue`): a countered spell flashes and fades; a trigger's source pulses once.

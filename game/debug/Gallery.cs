@@ -723,5 +723,14 @@ public static class DemoBoards
         };
         var mulligan = Board(1, "Untap", me, 20, 20, opening, [], [], oppHand: 7, oppLibrary: 53, myLibrary: 53, oppGrave: 0, myGrave: 0);
         yield return ("94-mock-mulligan", mulligan, P(me, "MulliganCommand"));
+
+        // Turn 1, nothing on the battlefield yet (the arena's empty ranks, #27).
+        var firstMountain = Land("Mountain", "R");
+        var turnOne = Board(1, "PreCombatMain", me, 20, 20, [opening[0], opening[1], firstMountain, opening[3], opening[4], opening[5]], [], [],
+            oppHand: 7, oppLibrary: 53, myLibrary: 53, oppGrave: 0, myGrave: 0);
+        yield return ("95-turn-one", turnOne, P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([firstMountain.InstanceId], [], []),
+        });
     }
 }
