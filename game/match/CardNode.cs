@@ -117,6 +117,8 @@ public partial class CardNode : Control
 
         _focusRing.Size = Canonical;
         AddChild(_focusRing);
+        _sourceRing.Size = Canonical;
+        AddChild(_sourceRing);
         FocusEntered += () =>
         {
             var width = Mathf.Clamp(Mathf.RoundToInt(2 / _scale), 2, 5);
@@ -172,6 +174,18 @@ public partial class CardNode : Control
 
     private bool? _keyboardFocusable;
     private readonly Panel _focusRing = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+    private readonly Panel _sourceRing = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+
+    /// <summary>Ring this permanent as the source of the hovered stack object (ember: the stack).</summary>
+    public void SetSourceMark(bool on)
+    {
+        if (on)
+        {
+            var width = Mathf.Clamp(Mathf.RoundToInt(3 / _scale), 3, 6);
+            _sourceRing.AddThemeStyleboxOverride("panel", NightglassTheme.FocusRing(Mathf.RoundToInt(Canonical.X * Tokens.CardCornerFraction) + 4, width, Tokens.Ember));
+        }
+        _sourceRing.Visible = on;
+    }
 
     private void UpdateFocusable()
     {
@@ -294,6 +308,9 @@ public partial class CardNode : Control
 
     /// <summary>Last shown as a spell being cast (a cancelled cast may return it to the hand).</summary>
     public bool WasBeingCast { get; set; }
+
+    /// <summary>A stack node: the card it comes from (<c>StackItemView.SourceCardId</c>).</summary>
+    public Guid? SourceCardId { get; set; }
 
     // Keep text legible on scaled-down cards: a card shown smaller than its canonical size
     // drops the rules text (the hover preview shows it) and grows the remaining labels so they

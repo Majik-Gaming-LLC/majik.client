@@ -60,15 +60,23 @@ public partial class PreviewPanel : Control
         AddChild(_card);
         _hint = Label("Hover any card to enlarge it", V.Muted, HorizontalAlignment.Center, wrap: true);
         AddChild(_hint);
+        _note.Visible = false;
+        AddChild(_note);
         Resized += Layout;
     }
 
     public void Show(Majik.Client.Ui.Board.CardFace? face)
     {
-        if (face == null || face.IsHidden)
+        // A face-down permanent: its controller looks at the real card (CR 708.6); anyone else
+        // sees the back and what it is (a 2/2 creature), never more.
+        _note.Visible = face is { IsFaceDown: true };
+        _note.Text = face?.Peek != null ? "Face-down: only you can see this" : "Face-down permanent: a creature with no name";
+        if (face?.Peek is { } peek) face = peek;
+        if (face == null || (face.IsHidden && !face.IsFaceDown))
         {
             _card.Visible = false;
             _hint.Visible = true;
+            _note.Visible = false;
             return;
         }
         _card.SetFace(face);
@@ -78,18 +86,24 @@ public partial class PreviewPanel : Control
         Layout();
     }
 
+    private readonly Label _note = Label("", V.Small, HorizontalAlignment.Center, wrap: true);
+
     private void Layout()
     {
         var w = Mathf.Min(Size.X, Tokens.CardPreview.X);
         var h = w * CardNode.Canonical.Y / CardNode.Canonical.X;
-        if (h > Size.Y - 8)
+        var room = Size.Y - 8 - (_note.Visible ? 46 : 0);
+        if (h > room)
         {
-            h = Size.Y - 8;
+            h = room;
             w = h * CardNode.Canonical.X / CardNode.Canonical.Y;
         }
         var x = (Size.X - w) / 2;
         var y = Mathf.Max(0, (Size.Y - h) / 2);
         _card.MoveTo(new Majik.Client.Ui.Layout.Placement(new Majik.Client.Ui.Layout.Box(x, y, w, h), 0, 0), false);
+        // Under the card (two lines fit in the narrow column), else over its bottom edge.
+        _note.Size = new Vector2(Size.X, 40);
+        _note.Position = new Vector2(0, Mathf.Min(y + h + 6, Size.Y - 40));
         _hint.Position = new Vector2(0, y + h / 2 - 10);
         _hint.Size = new Vector2(Size.X, 20);
     }

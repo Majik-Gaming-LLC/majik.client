@@ -24,6 +24,9 @@ public partial class GameOver : Control
             return;
         }
         var outcome = r.Ended.Outcome;
+        // The loop safety net ends a runaway game as a draw (both players lose at once, CR 104.4a):
+        // a draw in the neutral layout, but said to be an engine fault, with the log to save.
+        var safetyNet = outcome == GameOutcome.Draw && r.SafetyNet != null;
         var centre = outcome switch
         {
             GameOutcome.Won => Tokens.VictoryCentre,
@@ -46,6 +49,7 @@ public partial class GameOver : Control
             GameOutcome.Won => "The bot lost the game.",
             GameOutcome.Lost when view.You.Life <= 0 => "Your life reached 0.",
             GameOutcome.Lost => "You lost the game.",
+            GameOutcome.Draw when safetyNet => "The game was stopped as a draw because it stopped making progress. This is an engine fault.",
             GameOutcome.Draw when view.TurnNumber >= r.Options.MaxTurns => $"The game reached the {r.Options.MaxTurns}-turn limit.",
             GameOutcome.Draw => "The game was drawn.",
             _ => "The rules engine hit an error and the game could not continue. This is a defect, not your doing.",
@@ -76,7 +80,7 @@ public partial class GameOver : Control
             Button("Play again", V.Primary, PlayAgain, 64),
             Button("Change decks", V.Secondary, () => Host.GoTo(Screens.DeckSelect), 52),
             Button("Review the game log", V.Secondary, () => AddChild(new LogModal(r.Log)), 52),
-            Button(outcome == GameOutcome.Faulted ? "Save the log to a file" : "Save the log", V.Secondary, () => status.Text = SaveLog(r), 52),
+            Button(outcome == GameOutcome.Faulted || safetyNet ? "Save the log to a file" : "Save the log", V.Secondary, () => status.Text = SaveLog(r), 52),
             Button("Back to menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52)).MinSize(340, 0);
         buttons.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         column.AddChild(Spacer());
@@ -106,6 +110,7 @@ public partial class GameOver : Control
         if (f == null) return $"Could not write {path}.";
         f.StoreLine($"{r.Options.PlayerDeck} against {r.Options.BotDeck}, seed {r.Options.Seed}: {r.Ended.Outcome}");
         if (r.Ended.FaultText is { } fault) f.StoreLine("Fault: " + fault);
+        if (r.SafetyNet is { } net) f.StoreLine("Loop safety net: " + net);
         foreach (var e in r.Log) f.StoreLine($"[{e.Seq}] {e.Text}");
         return "Saved to " + ProjectSettings.GlobalizePath(path);
     }

@@ -19,7 +19,7 @@ public class GameLogTests
 
     public GameLogTests()
     {
-        _session.State = State(Me, Player(Me, "Alice", battlefield: Zone(_swiftspear)), Player(Bot, "Bot", battlefield: Zone(_guide, _mountain)));
+        _session.State = State(Me, Player(Me, "Alice", battlefield: Zone(_swiftspear)), Player(Bot, "Bot — Burn", battlefield: Zone(_guide, _mountain)));
         _vm = new MatchViewModel(_session, CardInfoService.Shared);
     }
 
@@ -42,6 +42,51 @@ public class GameLogTests
             .Should().Equal("Bot taps Mountain for {R}");
         _vm.Log.Should().HaveCount(2, "the tap line is kept, folded (minor)");
     }
+
+    [Fact]
+    public void ConsecutiveManaAbilitiesOfOnePayment_ReadAsOneLine()
+    {
+        var vents = Guid.NewGuid();
+        var mountain = Guid.NewGuid();
+        Visible(
+            ("PermanentTappedEvent", new { permanentId = vents, permanentName = "Steam Vents", controllerId = Me, causedById = Me }),
+            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = vents, sourceName = "Steam Vents", mana = "{U}" }),
+            ("PermanentTappedEvent", new { permanentId = mountain, permanentName = "Mountain", controllerId = Me, causedById = Me }),
+            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = mountain, sourceName = "Mountain", mana = "{R}" }))
+            .Should().Equal("You tap Steam Vents and Mountain for {U}{R}");
+    }
+
+    [Fact]
+    public void ManaLinesSeparatedByAnotherLine_StaySeparate()
+    {
+        var stack = Guid.NewGuid();
+        Visible(
+            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = Guid.NewGuid(), sourceName = "Mountain", mana = "{R}" }),
+            ("SpellCastEvent", new { stackId = stack, controllerId = Me, kind = "Spell", description = "Lava Dart", cardId = Guid.NewGuid(), cardName = "Lava Dart" }),
+            ("ManaAbilityActivatedEvent", new { playerId = Me, sourceId = Guid.NewGuid(), sourceName = "Steam Vents", mana = "{U}" }))
+            .Should().Equal("You activate Mountain for {R}", "You cast Lava Dart", "You activate Steam Vents for {U}");
+    }
+
+    [Fact]
+    public void OpponentGoesByTheirShortName() =>
+        Line("LifePaidEvent", new { playerId = Bot, amount = 3, wasCost = true }).Should().Be("Bot pays 3 life");
+
+    [Fact]
+    public void SpellCountered_ByANamedSource() =>
+        Line("SpellCounteredEvent", new { stackId = Guid.NewGuid(), cardId = Guid.NewGuid(), cardName = "Lightning Bolt", controllerId = Bot,
+                counteringControllerId = Me, counteringStackId = Guid.NewGuid(), counteringName = "Counterspell", reason = "CounteredByEffect" })
+            .Should().Be("Counterspell counters Lightning Bolt");
+
+    [Fact]
+    public void SpellCountered_BecauseItsTargetsAreGone() =>
+        Line("SpellCounteredEvent", new { stackId = Guid.NewGuid(), cardId = Guid.NewGuid(), cardName = "Lightning Bolt", controllerId = Bot,
+                reason = "AllTargetsIllegal" })
+            .Should().Be("Lightning Bolt is countered: its targets are gone");
+
+    [Fact]
+    public void LoopSafetyNet_IsSaidPlainly() =>
+        Line("LoopSafetyNetTrippedEvent", new { message = "No progress", actionsThisStep = 5000, stackDepth = 0 })
+            .Should().Be("The game was stopped as a draw: it stopped making progress (an engine fault)");
 
     [Fact]
     public void PermanentTapped_ByAnEffect_IsItsOwnLine() =>

@@ -51,6 +51,7 @@ public partial class Gallery : Node
                 break;
             case 1 when _wait > 0.5 && GetTree().CurrentScene is MatchScreen match && match.Vm == host.ViewModel:
                 match.DebugStage();
+                if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
                 if (DemoBoards.Refusals.TryGetValue(_scenes[_index].Name, out var refusal))
                 {
                     // Answer with the scripted (refused) command, then capture the message.
@@ -71,13 +72,34 @@ public partial class Gallery : Node
             case 2 when !_shots!.Busy:
                 Next();
                 break;
+            case 5 when _wait > 0.6 && GetTree().CurrentScene is Scenes.GameOver:
+                _shots!.Take("70-gameover-safety-net");
+                _phase = 6;
+                break;
+            case 6 when !_shots!.Busy:
+                Next();
+                break;
         }
     }
+
+    private bool WantsGameOver => SessionHost.Instance.Args.Get("only") is not { } only
+        || "70-gameover-safety-net".Contains(only, StringComparison.OrdinalIgnoreCase);
 
     private void Next()
     {
         _index++;
         _wait = 0;
+        if (_index >= _scenes.Count && _phase < 5 && WantsGameOver)
+        {
+            // Last: the game-over screen of a game the loop safety net stopped (a draw that is an engine fault).
+            GD.Print("[gallery] 70-gameover-safety-net");
+            var host = SessionHost.Instance;
+            var view = host.ViewModel!.View;
+            host.FinishMatch(new MatchResult(new EndedMessage(GameOutcome.Draw, null, null), view, host.ViewModel.Log.ToList(),
+                new LocalGameOptions("You", "Prowess", "Burn", 0), "Runaway loop: 5000 actions this step"));
+            _phase = 5;
+            return;
+        }
         if (_index >= _scenes.Count)
         {
             GD.Print("[gallery] done: exit 0");
@@ -148,6 +170,9 @@ public static class DemoBoards
     /// <summary>Scenes captured after an answer the session refuses: scene name, the answer, the reason.</summary>
     public static Dictionary<string, (GameCommand Command, string Reason)> Refusals { get; } = new();
 
+    /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
+    public static Dictionary<string, Guid> Hovers { get; } = new();
+
     public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot)
     {
         // A mid-game board: Prowess (you) against Burn (the bot).
@@ -173,7 +198,7 @@ public static class DemoBoards
             IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4) =>
             new(Game, 6, "PreCombatMain", me,
                 [
-                    new PlayerDto(bot, "Bot", 14, false, ManaPoolDto.Empty, Hiddens(oppHand),
+                    new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, Hiddens(oppHand),
                         Z(oppField ?? [guide, eidolon, .. oppLands]), Z([C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
                         Hiddens(44), Z([])),
                     new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
@@ -214,6 +239,29 @@ public static class DemoBoards
                 new ModeOptionDto(3, "Kolaghan's Command deals 2 damage to any target."),
             ],
         });
+        // Several modes (CR 700.2): one ChoiceCommand prompt whose options are the modes.
+        PromptDto Modes(string[] texts, int min, int max)
+        {
+            var opts = texts.Select(t => new ChoiceOptionDto(Guid.NewGuid(), "Mode", t)).ToList();
+            return P(me, "ChoiceCommand") with
+            {
+                Label = "Choose modes",
+                ChoiceView = new ChoiceViewDto("PickN", min, max),
+                ChoiceOptions = opts,
+                ModeOptions = texts.Select((t, i) => new ModeOptionDto(i, t)).ToList(),
+                MinModes = min,
+                MaxModes = max,
+            };
+        }
+        yield return ("33b-modal-list-choose-two", board, Modes(
+        [
+            "Prevent all damage target instant or sorcery spell would deal this turn.",
+            "Target player sacrifices an enchantment of their choice.",
+            "Put a +1/+1 counter on target creature.",
+            "Target creature you control fights target creature you don't control.",
+        ], 2, 2));
+        yield return ("33c-modal-list-one-or-both", board, Modes(
+            ["Tap target creature.", "Target creature gets -2/-4 until end of turn."], 1, 2));
         var options = new[] { "Bot", "You" }.Select(n => new ChoiceOptionDto(Guid.NewGuid(), "Player", n)).ToList();
         yield return ("34-modal-list-choice", board, P(me, "ChoiceCommand") with
         {
@@ -308,12 +356,15 @@ public static class DemoBoards
         yield return ("47-bot-casting", botCasting, new PromptDto(Game, bot, ["ChooseManaCommand"]));
 
         // Two firings of the same trigger: two entries with their own ids (engine e3be9ba0).
+        var secondFiring = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger", []) { SourceCardId = swiftspear.InstanceId };
         var twoTriggers = State(stack:
         [
-            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger", []),
-            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger", []),
+            new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger", []) { SourceCardId = swiftspear.InstanceId },
+            secondFiring,
             new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart", [new TargetRefDto(guide.InstanceId, "Card")]),
         ]) with { PriorityPlayerId = me };
+        // Hovering the second firing rings its source, Monastery Swiftspear.
+        Hovers["48-two-firings-same-trigger"] = secondFiring.Id;
         yield return ("48-two-firings-same-trigger", twoTriggers, P(me, "PassPriorityCommand") with
         {
             LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
@@ -328,6 +379,20 @@ public static class DemoBoards
             ChoiceOptions = pickTwo.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
             Candidates = pickTwo,
         });
+
+        // Face-down permanents (CR 708): the bot's is a masked 2/2; yours carries the real card (CR 708.6).
+        var theirFaceDown = C("Face-down permanent", "", ["Creature"], 2, 2) with { IsFaceDown = true };
+        var yourFaceDown = C("Face-down permanent", "", ["Creature"], 2, 2) with
+        {
+            IsFaceDown = true,
+            FaceDownCard = C("Gurmag Angler", "{6}{B}", ["Creature"], 5, 5),
+        };
+        var faceDown = State(myField: [swiftspear, yourFaceDown, .. myLands], oppField: [guide, theirFaceDown, .. oppLands]);
+        var castable = new LegalActionsDto([], [hand[0].InstanceId], []);
+        yield return ("49a-face-down-yours", faceDown, P(me, "PassPriorityCommand") with { LegalActions = castable });
+        Hovers["49a-face-down-yours"] = yourFaceDown.InstanceId;
+        yield return ("49b-face-down-theirs", faceDown, P(me, "PassPriorityCommand") with { LegalActions = castable });
+        Hovers["49b-face-down-theirs"] = theirFaceDown.InstanceId;
 
         // Manual mana payment (auto-pay off) with cancel.
         yield return ("43-pay-mana", targeting, P(me, "ChooseManaCommand") with { ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"] });

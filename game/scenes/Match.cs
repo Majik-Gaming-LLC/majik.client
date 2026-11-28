@@ -125,17 +125,7 @@ public partial class Match : Control
             if (button == MouseButton.Right) { _preview.Show(node.Face); return; }
             if (!Vm.IsSubmitting) _controller.CardClicked(node);
         };
-        Board.HoverChanged += node =>
-        {
-            if (node != null) _preview.Show(node.Face);
-            var stackHover = node is { Zone: BoardZone.Stack } ? node.Key : (Guid?)null;
-            if (stackHover != _hoverStack)
-            {
-                _hoverStack = stackHover;
-                UpdateArrows();
-            }
-            _controller.Hover(node);
-        };
+        Board.HoverChanged += OnBoardHover;
         Board.LaidOut += UpdateArrows;
         AddChild(Board);
 
@@ -149,6 +139,25 @@ public partial class Match : Control
         OppPlate.ZoneClicked += ShowZone;
         YourPlate.ZoneClicked += ShowZone;
         Cluster.Concede += () => _ = Vm.Concede();
+    }
+
+    /// <summary>Gallery: act as if the pointer were over the card or stack object <paramref name="key"/>.</summary>
+    public void DebugHover(Guid key) => OnBoardHover(Board.NodeOf(key));
+
+    private void OnBoardHover(CardNode? node)
+    {
+        if (node != null) _preview.Show(node.Face);
+        var stackHover = node is { Zone: BoardZone.Stack } ? node.Key : (Guid?)null;
+        if (stackHover != _hoverStack)
+        {
+            if (_sourceMarked is Guid was) Board.NodeOf(was)?.SetSourceMark(false);
+            _sourceMarked = node is { Zone: BoardZone.Stack, SourceCardId: Guid source } && Board.NodeOf(source) is { } src
+                && src.Zone != BoardZone.Stack ? source : null;
+            if (_sourceMarked is Guid now) Board.NodeOf(now)?.SetSourceMark(true);
+            _hoverStack = stackHover;
+            UpdateArrows();
+        }
+        _controller.Hover(node);
     }
 
     /// <summary>Centre of a control in board coordinates.</summary>
@@ -222,10 +231,10 @@ public partial class Match : Control
         _stackCaption.Modulate = v.Stack.Count > 0 ? Colors.White : Colors.Transparent;
         _stackInfo.Text = v.Stack.Count == 0 ? ""
             : (v.Stack[0].IsBeingCast
-                ? $"{(v.Stack[0].ControllerId == v.ViewerId ? "You are" : $"{v.Opponent.Name} is")} casting {v.Stack[0].Description}"
-                : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : $"{v.Opponent.Name}'s")}: {v.Stack[0].Description}")
+                ? $"{(v.Stack[0].ControllerId == v.ViewerId ? "You are" : $"{v.Opponent.ShortName} is")} casting {v.Stack[0].Description}"
+                : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : $"{v.Opponent.ShortName}'s")}: {v.Stack[0].Description}")
               + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more below" : "");
-        _log.Render(Vm.Log, v.You.Name, v.Opponent.Name);
+        _log.Render(Vm.Log, v.You.Name, v.Opponent.ShortName);
         Cluster.SetPhase(v.Phase, v.IsYourTurn);
         Cluster.SetRejection(Rejection);
         CallDeferred(MethodName.UpdateInlay);
@@ -238,7 +247,7 @@ public partial class Match : Control
     {
         if (Board.NodeOf(id) is { Face.IsHidden: false } n && n.Face.Name.Length > 0) return n.Face.Name;
         var v = Vm.View;
-        return id == v.You.Id ? "you" : id == v.Opponent.Id ? v.Opponent.Name : null;
+        return id == v.You.Id ? "you" : id == v.Opponent.Id ? v.Opponent.ShortName : null;
     }
 
     private void RenderPlates(MatchView v)
@@ -270,6 +279,7 @@ public partial class Match : Control
     }
 
     private Guid? _hoverStack;
+    private Guid? _sourceMarked;
 
     private void UpdateArrows() => Arrows.SetArrows(_controller.Arrows().Concat(StackArrows()).ToList());
 
@@ -348,7 +358,7 @@ public partial class Match : Control
         {
             _endedFor = double.MinValue;
             var host = SessionHost.Instance;
-            host.FinishMatch(new MatchResult(Vm.Ended!, Vm.View, Vm.Log.ToList(), host.Options!));
+            host.FinishMatch(new MatchResult(Vm.Ended!, Vm.View, Vm.Log.ToList(), host.Options!, Vm.SafetyNetMessage));
         }
     }
 

@@ -67,6 +67,19 @@ public sealed record PlayerView(
     bool IsSelectable)
 {
     public int HandCount => Hand.Count;
+
+    /// <summary>The name for sentences and status text: the engine names the bot seat
+    /// "Bot — Burn" (name, dash, deck), so the part before " — " ("Bot"). The plate shows
+    /// <see cref="Name"/> in full.</summary>
+    public string ShortName => Short(Name);
+
+    /// <summary>"Bot — Burn" → "Bot"; a name without the separator is returned as is.</summary>
+    public static string Short(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var cut = name.IndexOf(" — ", StringComparison.Ordinal);
+        return cut > 0 ? name[..cut] : name;
+    }
     public int GraveyardCount => Graveyard.Count;
     public int ExileCount => Exile.Count;
 
@@ -108,6 +121,10 @@ public enum CardHighlight
 /// <param name="Attached">Cards exiled with / imprinted on this permanent (CR 702.49).</param>
 /// <param name="ProducedManaColors">Colours its mana abilities can make, WUBRG then C (the snapshot's
 /// <see cref="CardSnapshotDto.ProducedManaColors"/>); the colour argument of a mana activation.</param>
+/// <param name="IsFaceDown">A face-down permanent (CR 708.2). Unless <paramref name="FaceDownCard"/>
+/// is set, the name and text are only what the rules let the viewer see ("Face-down permanent", a
+/// 2/2 creature): never show anything else.</param>
+/// <param name="FaceDownCard">The real card, given only to its controller (CR 708.6), for a peek.</param>
 public sealed record CardView(
     Guid InstanceId,
     string Name,
@@ -122,7 +139,9 @@ public sealed record CardView(
     IReadOnlyList<AbilityRefDto> Activatable,
     IReadOnlyList<CardView> Attached,
     CardHighlight Highlight,
-    string ProducedManaColors = "")
+    string ProducedManaColors = "",
+    bool IsFaceDown = false,
+    CardView? FaceDownCard = null)
 {
     /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;
@@ -144,8 +163,11 @@ public sealed record CardView(
 /// <param name="IsBeingCast">A spell still being cast (CR 601.2a-h): it moved to the stack as the
 /// first step and its caster is choosing modes, X, targets or paying. Always the top item; it
 /// keeps its id once cast, and disappears if the cast is cancelled.</param>
+/// <param name="SourceCardId">The card it comes from (the spell's card, an ability's source),
+/// the instance id the viewer saw in a hand or on the battlefield; null when there is none or
+/// it is in a zone hidden from the viewer.</param>
 public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, string Description, bool IsSelectable,
-    IReadOnlyList<StackTargetView> Targets, bool IsBeingCast = false)
+    IReadOnlyList<StackTargetView> Targets, bool IsBeingCast = false, Guid? SourceCardId = null)
 {
     public StackItemView(Guid id, string kind, Guid? controllerId, string description, bool isSelectable)
         : this(id, kind, controllerId, description, isSelectable, []) { }

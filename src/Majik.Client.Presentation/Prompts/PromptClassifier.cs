@@ -62,6 +62,10 @@ public static class PromptClassifier
         if (Has(nameof(ChoiceCommand)))
             return prompt.ChoiceView is { } choice
                 ? new ChoicePrompt(prompt, choice.Kind, choice.Min, choice.Max, prompt.Label, prompt.ChoiceOptions ?? [], prompt.Candidates ?? [])
+                {
+                    // A modal spell choosing several modes (CR 700.2): the modes are the options.
+                    Modes = prompt.ModeOptions ?? [],
+                }
                 : new UnknownPrompt(prompt, "choice prompt without ChoiceView");
         if (Has(nameof(ChooseDamageDivisionCommand)))
             return prompt.DamageDivisionView is { } division

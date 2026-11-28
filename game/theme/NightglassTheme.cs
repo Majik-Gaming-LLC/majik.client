@@ -213,9 +213,9 @@ public static class NightglassTheme
     }
 
     /// <summary>The keyboard focus ring (pale, never a gameplay colour).</summary>
-    public static StyleBoxFlat FocusRing(int radius, int width = 2)
+    public static StyleBoxFlat FocusRing(int radius, int width = 2, Color? colour = null)
     {
-        var f = Box(new Color(0, 0, 0, 0), Focus, width, radius + 3);
+        var f = Box(new Color(0, 0, 0, 0), colour ?? Focus, width, radius + 3);
         f.DrawCenter = false;
         f.SetExpandMarginAll(3);
         return f;

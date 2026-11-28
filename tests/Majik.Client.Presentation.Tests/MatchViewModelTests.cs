@@ -177,6 +177,27 @@ public class MatchViewModelTests
     }
 
     [Fact]
+    public void ASafetyNetDraw_IsADraw_NotALossOrAFault_AndSaysWhy()
+    {
+        _session.Event("LoopSafetyNetTrippedEvent", new { message = "Runaway loop", actionsThisStep = 5000, stackDepth = 3 });
+        _session.End(GameOutcome.Draw, null);
+        _vm.Pump();
+
+        _vm.Ended!.Outcome.Should().Be(GameOutcome.Draw);
+        _vm.Ended.WinnerId.Should().BeNull();
+        _vm.SafetyNetMessage.Should().Be("Runaway loop");
+    }
+
+    [Fact]
+    public void AnOrdinaryDraw_HasNoSafetyNetMessage()
+    {
+        _session.End(GameOutcome.Draw, null);
+        _vm.Pump();
+
+        _vm.SafetyNetMessage.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Concede_GoesToTheSession()
     {
         await _vm.Concede();

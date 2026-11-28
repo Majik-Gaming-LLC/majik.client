@@ -178,6 +178,56 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void FaceDown_ForTheOpponent_IsOnlyWhatTheDtoGives_ForTheController_CarriesTheRealCard()
+    {
+        var real = Creature("Gurmag Angler", 5, 5);
+        var masked = Creature("Face-down permanent", 2, 2) with { IsFaceDown = true };
+        var mine = Creature("Face-down permanent", 2, 2) with { IsFaceDown = true, FaceDownCard = real };
+        var state = State(Me, Player(Me, "Me", battlefield: Zone(mine)), Player(Bot, "Bot", battlefield: Zone(masked)));
+
+        var view = MatchViewBuilder.Build(state, Me, null);
+
+        var theirs = view.Opponent.Battlefield.Single();
+        theirs.Should().Match<CardView>(c => c.IsFaceDown && c.FaceDownCard == null && c.Name == "Face-down permanent" && c.Power == 2);
+        var ours = view.You.Battlefield.Single();
+        ours.IsFaceDown.Should().BeTrue();
+        ours.FaceDownCard!.Name.Should().Be("Gurmag Angler");
+    }
+
+    [Fact]
+    public void ChooseTwoModes_IsAChoiceOfModes_WithThePrintedPickWords()
+    {
+        var modes = new[] { "Target player reveals their hand.", "Target creature gets -2/-0.", "Sacrifice a creature.", "Draw a card." };
+        var options = modes.Select((m, i) => new ChoiceOptionDto(Guid.NewGuid(), "Mode", m)).ToList();
+        var dto = Prompt(nameof(ChoiceCommand)) with
+        {
+            Label = "Choose modes",
+            ChoiceView = new ChoiceViewDto("PickN", 2, 2),
+            ChoiceOptions = options,
+            ModeOptions = modes.Select((m, i) => new ModeOptionDto(i, m)).ToList(),
+            MinModes = 2,
+            MaxModes = 2,
+        };
+
+        var prompt = Classify(dto).Should().BeOfType<ChoicePrompt>().Subject;
+
+        prompt.IsModes.Should().BeTrue();
+        prompt.Text.Should().Be("Choose two");
+        (prompt.Min, prompt.Max).Should().Be((2, 2));
+        var command = Intents.Choose(prompt, [options[0].Id, options[3].Id]).Should().BeOfType<ChoiceCommand>().Subject;
+        command.Kind.Should().Be("PickN");
+        command.SelectedInstanceIds.Should().Equal(options[0].Id, options[3].Id);
+    }
+
+    [Theory]
+    [InlineData(1, 2, 2, "Choose one or both")]
+    [InlineData(1, 3, 3, "Choose one or more")]
+    [InlineData(2, 2, 4, "Choose two")]
+    [InlineData(1, 1, 3, "Choose one")]
+    [InlineData(1, 2, 4, "Choose one to two")]
+    public void ModeWords(int min, int max, int count, string words) => ChoicePrompt.ModeWords(min, max, count).Should().Be(words);
+
+    [Fact]
     public void PriorityPrompt_HighlightsExactlyTheListedActions()
     {
         var land = Land("Mountain"); var bolt = Card("Lightning Bolt"); var dead = Card("Uncastable");

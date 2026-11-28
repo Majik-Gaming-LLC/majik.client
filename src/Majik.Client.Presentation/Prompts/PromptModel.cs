@@ -162,9 +162,30 @@ public sealed record ChoicePrompt(PromptDto Raw, string Kind, int Min, int Max, 
     /// <summary>Every option must be listed, in the chosen order.</summary>
     public bool IsOrderAll => string.Equals(Kind, "Order", StringComparison.OrdinalIgnoreCase);
 
-    public override string Text => !string.IsNullOrWhiteSpace(Label) ? Label
+    /// <summary>The printed modes when this choice picks modes of a modal spell (CR 700.2: "choose
+    /// two", "choose one or both", "choose one or more"); each is also an <see cref="Options"/>
+    /// entry, in the same order. Empty for any other choice.</summary>
+    public IReadOnlyList<ModeOptionDto> Modes { get; init; } = [];
+
+    /// <summary>Picks several modes of a modal spell.</summary>
+    public bool IsModes => Modes.Count > 0;
+
+    public override string Text => IsModes ? ModeWords(Min, Max, Options.Count)
+        : !string.IsNullOrWhiteSpace(Label) ? Label
         : IsYesNo ? "Choose yes or no"
         : Min == Max ? $"Choose {Min}" : $"Choose {Min}-{Max}";
+
+    private static readonly string[] Numbers = ["zero", "one", "two", "three", "four", "five", "six"];
+
+    private static string Word(int n) => n >= 0 && n < Numbers.Length ? Numbers[n] : n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The printed pick words: "Choose two", "Choose one or both", "Choose one or more",
+    /// else "Choose one to three".</summary>
+    public static string ModeWords(int min, int max, int count) =>
+        min == max ? $"Choose {Word(min)}"
+        : min == 1 && max == 2 && count == 2 ? "Choose one or both"
+        : min == 1 && max >= count ? "Choose one or more"
+        : $"Choose {Word(min)} to {Word(max)}";
 
     public override bool IsEmptyRequired => !IsYesNo && (IsOrderAll ? Options.Count == 0 : Min > Options.Count);
 }

@@ -99,6 +99,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             "DiscardedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "discard")} {Card(p, "cardId", "cardName")}",
             "PermanentSacrificedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "sacrifice")} {Card(p, "cardId", "cardName", "a permanent")}",
             "SpellCounteredEvent" => Countered(p),
+            "LoopSafetyNetTrippedEvent" => "The game was stopped as a draw: it stopped making progress (an engine fault)",
             "TriggeredAbilityCounteredEvent" => $"{Card(p, "sourceId", "sourceName", "A permanent")}'s triggered ability is removed from the stack",
             "LifePaidEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "pay")} {Int(p, "amount")} life",
             "CostsPaidEvent" => $"Costs paid: {string.Join(", ", Strings(p, "costs"))}",
@@ -119,9 +120,49 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             || IsEmpty(p)
             || (type == "CardMovedEvent" && Str(p, "from") == "Hand" && Str(p, "to") == "Stack");
         var index = _entries.Count;
+        if (type == "ManaAbilityActivatedEvent" && MergeMana(p, e))
+        {
+            Fold(type, p, _entries.Count - 1);
+            return;
+        }
+        // A tap waits to be folded into the next mana ability, so it does not end a mana line.
+        if (!minor && type != "PermanentTappedEvent") _mana = null;
         _entries.Add(new LogEntry(e.Seq, e.Type, text, minor));
+        if (type == "ManaAbilityActivatedEvent") _mana = new ManaLine(index, Id(p, "playerId"), [ManaSource(p)], [ManaOf(p)], ManaVerb(p));
         Fold(type, p, index);
     }
+
+    // Consecutive mana abilities of one player (one payment) read as one line:
+    // "You tap Steam Vents and Mountain for {U}{R}". Only bookkeeping lines may sit between.
+    private sealed record ManaLine(int Index, Guid? Player, List<string> Sources, List<string> Mana, string Verb);
+
+    private ManaLine? _mana;
+
+    private bool MergeMana(JsonElement p, EventDto e)
+    {
+        if (_mana is not { } line || line.Player != Id(p, "playerId")) return false;
+        var tapOfThis = Id(p, "sourceId") is Guid s && _openTaps.TryGetValue(s, out var t) ? t : -1;
+        for (var i = line.Index + 1; i < _entries.Count; i++)
+            if (!_entries[i].IsMinor && i != tapOfThis) return false;
+        line.Sources.Add(ManaSource(p));
+        line.Mana.Add(ManaOf(p));
+        var verb = line.Verb == ManaVerb(p) ? line.Verb : "use";
+        _mana = line with { Verb = verb };
+        var who = Subject(p, "playerId");
+        var v = IsYou(Id(p, "playerId")) ? verb : verb + "s";
+        _entries[line.Index] = _entries[line.Index] with
+        {
+            Text = $"{who} {v} {JoinAnd(line.Sources)} for {string.Concat(line.Mana)}",
+        };
+        _entries.Add(new LogEntry(e.Seq, e.Type, "(folded into the mana line above)", IsMinor: true));
+        return true;
+    }
+
+    private string ManaSource(JsonElement p) => Card(p, "sourceId", "sourceName", "a permanent");
+
+    private static string ManaOf(JsonElement p) => Str(p, "mana") is { Length: > 0 } m ? m : "mana";
+
+    private string ManaVerb(JsonElement p) => Id(p, "sourceId") is Guid s && _openTaps.ContainsKey(s) ? "tap" : "activate";
 
     // Lines another line explains.
     private void Fold(string type, JsonElement p, int index)
@@ -229,6 +270,9 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     private string Countered(JsonElement p)
     {
         var spell = Card(p, "cardId", "cardName", "a spell");
+        // CR 608.2b: every target was illegal on resolution.
+        if (Str(p, "reason") == "AllTargetsIllegal") return $"{spell} is countered: its targets are gone";
+        if (Str(p, "counteringName") is { Length: > 0 } by0) return $"{by0} counters {spell}";
         return Id(p, "counteringControllerId") is Guid by
             ? $"{(IsYou(by) ? "You" : PlayerName(by))} {(IsYou(by) ? "counter" : "counters")} {spell}"
             : $"{spell} is countered";

@@ -242,38 +242,28 @@ public partial class BoardView : Control
         LaidOut?.Invoke();
     }
 
-    /// <summary>
-    /// One continuous object from hand to stack and back: a spell being cast appears on the stack
-    /// under its stack id while its card leaves your hand under the card id (CR 601.2a), so the
-    /// hand node is re-keyed to the stack entry and glides there instead of one fading out and
-    /// another fading in; a cancelled cast (CR 732) does the reverse. Matched by name between
-    /// the card that just left your hand and the entry that just appeared: a purely visual
-    /// pairing (the stack DTO carries no card id), never used for any game decision.
-    /// </summary>
+    /// <summary>One continuous node from hand to stack and back (see <see cref="CastContinuity"/>):
+    /// paired by the stack entry's <c>SourceCardId</c>, never by name. Visual only.</summary>
     private void Continue(List<Want> wants)
     {
         var wanted = wants.Select(w => w.Key).ToHashSet();
-        foreach (var w in wants)
+        var orphans = _nodes.Where(kv => !wanted.Contains(kv.Key) && !kv.Value.Leaving
+                && kv.Value.Zone is BoardZone.Hand or BoardZone.Stack)
+            .Select(kv => new CastContinuity.Orphan(kv.Key, kv.Value.Zone == BoardZone.Hand, kv.Value.WasBeingCast, kv.Value.SourceCardId))
+            .ToList();
+        if (orphans.Count == 0) return;
+        bool New(Guid key) => !_nodes.TryGetValue(key, out var n) || n.Leaving;
+        var pairs = CastContinuity.Pair(orphans,
+            wants.Where(w => w.Item != null && New(w.Key)).Select(w => w.Item!),
+            wants.Where(w => w.Zone == BoardZone.Hand && w.Card != null && New(w.Key)).Select(w => w.Key),
+            _view!.ViewerId);
+        foreach (var (to, fromKey) in pairs)
         {
-            if (_nodes.TryGetValue(w.Key, out var existing) && !existing.Leaving) continue;
-            CardNode? from = null;
-            Guid fromKey = default;
-            foreach (var (key, node) in _nodes)
-            {
-                if (wanted.Contains(key) || node.Leaving) continue;
-                var toStack = w.Item is { IsBeingCast: true } item && item.ControllerId == _view!.ViewerId
-                    && node.Zone == BoardZone.Hand && node.Face.Name == item.Description;
-                var backToHand = w.Zone == BoardZone.Hand && w.Card is { } card
-                    && node.Zone == BoardZone.Stack && node.WasBeingCast && node.Face.Name == card.Name;
-                if (!toStack && !backToHand) continue;
-                (from, fromKey) = (node, key);
-                break;
-            }
-            if (from == null) continue;
+            var from = _nodes[fromKey];
             _nodes.Remove(fromKey);
             if (_hoverKey == fromKey) _hoverKey = null;
-            from.Key = w.Key;
-            _nodes[w.Key] = from;
+            from.Key = to;
+            _nodes[to] = from;
         }
     }
 
@@ -290,12 +280,14 @@ public partial class BoardView : Control
             node.SetLook(look.Glow, look.Dim);
             node.SetCasting(item.IsBeingCast);
             node.WasBeingCast = item.IsBeingCast;
+            node.SourceCardId = item.SourceCardId;
             node.SetBadges(item.IsBeingCast ? "Casting…" : null, CardGlow.Attacking, 0);
             return;
         }
         var card = w.Card!;
         node.SetCasting(false);
         node.WasBeingCast = false;
+        node.SourceCardId = null;
         node.SetFace(CardFace.From(card, Cards));
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
         node.SetLook(l.Glow, l.Dim);
@@ -304,6 +296,11 @@ public partial class BoardView : Control
             && _view!.You.NonLands.Contains(card))
         {
             tag = "Came in this turn";
+            colour = CardGlow.None;
+        }
+        if (tag == null && card.IsFaceDown && w.Zone == BoardZone.Battlefield)
+        {
+            tag = card.FaceDownCard != null ? "Face-down · yours to see" : "Face-down";
             colour = CardGlow.None;
         }
         node.SetBadges(tag, colour, w.Pile);

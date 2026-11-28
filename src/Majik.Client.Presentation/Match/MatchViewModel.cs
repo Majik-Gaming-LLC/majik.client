@@ -71,6 +71,11 @@ public sealed class MatchViewModel
     /// Bolt"); null when the latest events say nothing useful. See <see cref="EngineActivity"/>.</summary>
     public string? Activity { get; private set; }
 
+    /// <summary>The engine's loop safety net ended the game as a draw (its message), else null.
+    /// The session reports such a game as <see cref="GameOutcome.Draw"/> (both players lose at
+    /// once, no winner, CR 104.4a); this tells it apart from an ordinary draw.</summary>
+    public string? SafetyNetMessage { get; private set; }
+
     /// <summary>Events drained by the most recent pump that changed something (animation cues).</summary>
     public IReadOnlyList<EventDto> LastEvents { get; private set; } = [];
 
@@ -119,6 +124,8 @@ public sealed class MatchViewModel
             {
                 GameLog.Learn(e, _names);
                 _log.Add(e);
+                if (e.Type == "LoopSafetyNetTrippedEvent")
+                    SafetyNetMessage = GameLog.Str(e.Payload, "message") is { Length: > 0 } m ? m : "The game stopped making progress.";
                 Activity = EngineActivity.After(e, Activity, NameOf);
             }
             LastEvents = events;
@@ -198,7 +205,7 @@ public sealed class MatchViewModel
         _state = state;
         foreach (var p in state.Players)
         {
-            _names[p.Id] = p.Name;
+            _names[p.Id] = PlayerView.Short(p.Name);
             foreach (var zone in new[] { p.Hand, p.Battlefield, p.Graveyard, p.Exile })
                 foreach (var c in zone.Cards)
                     if (c.InstanceId != Guid.Empty) _names[c.InstanceId] = c.Name;

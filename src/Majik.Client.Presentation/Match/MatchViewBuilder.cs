@@ -35,7 +35,7 @@ public static class MatchViewBuilder
             // array); the view is top first (CR 405.2: the last object put on resolves first).
             Stack: state.Stack.Reverse()
                 .Select(s => new StackItemView(s.Id, s.Kind, s.ControllerId, s.Description, marks.Selectable.Contains(s.Id),
-                    (s.Targets ?? []).Select(t => new StackTargetView(t.Id, t.Kind)).ToList(), s.IsBeingCast))
+                    (s.Targets ?? []).Select(t => new StackTargetView(t.Id, t.Kind)).ToList(), s.IsBeingCast, s.SourceCardId))
                 .ToList(),
             Seq: state.Seq);
     }
@@ -74,7 +74,9 @@ public static class MatchViewBuilder
             marks.Abilities.TryGetValue(c.InstanceId, out var abilities) ? abilities : [],
             (c.ImprintedCards ?? []).Select(i => Card(i, Marks.None)).ToList(),
             highlight,
-            c.ProducedManaColors ?? "");
+            c.ProducedManaColors ?? "",
+            c.IsFaceDown,
+            c.FaceDownCard is { } real ? Card(real, Marks.None) : null);
     }
 
     /// <summary>The id sets a prompt highlights.</summary>

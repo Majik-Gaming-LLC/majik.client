@@ -349,8 +349,12 @@ public sealed class ListController : ModalController
 
             case ChoicePrompt c:
                 var picked = OrderedPick ? (IReadOnlyList<Guid>)_ordered : _picks!.Picked;
-                shell.Set("Choose", c.Text, (c.Min == c.Max ? $"Choose {c.Min}" : $"Choose {c.Min} to {c.Max}")
-                    + (OrderedPick ? ", in order" : "") + $". {picked.Count} chosen.");
+                if (c.IsModes)
+                    // CR 700.2d: each mode at most once; the count comes from the printed pick words.
+                    shell.Set("Choose modes", c.Text, $"{picked.Count} chosen{(c.Min == c.Max ? $" of {c.Max}" : $", up to {c.Max}")}. Each mode can be chosen once.");
+                else
+                    shell.Set("Choose", c.Text, (c.Min == c.Max ? $"Choose {c.Min}" : $"Choose {c.Min} to {c.Max}")
+                        + (OrderedPick ? ", in order" : "") + $". {picked.Count} chosen.");
                 foreach (var o in c.Options)
                 {
                     var at = OrderedPick ? _ordered.IndexOf(o.Id) : -1;
@@ -365,6 +369,9 @@ public sealed class ListController : ModalController
                     }, 48);
                     b.ToggleMode = true;
                     b.SetPressedNoSignal(OrderedPick ? at >= 0 : _picks!.IsPicked(o.Id));
+                    // Full: the rest are disabled until one is taken back.
+                    if (!OrderedPick && c.Max > 1 && !_picks!.IsPicked(o.Id) && _picks.Picked.Count >= c.Max) b.Disabled = true;
+                    b.AutowrapMode = TextServer.AutowrapMode.WordSmart;
                     b.Alignment = HorizontalAlignment.Left;
                     list.AddChild(b);
                 }
@@ -381,6 +388,9 @@ public sealed class ListController : ModalController
     public override void DebugStage()
     {
         if (_order is { Items.Count: > 1 }) _order.MoveDown(0);
+        // Modes: one chosen, so "choose two" shows Confirm disabled.
+        if (Prompt is ChoicePrompt { IsModes: true } c && _picks != null)
+            _picks.Toggle(c.Options[0].Id);
         Rebuild();
     }
 }

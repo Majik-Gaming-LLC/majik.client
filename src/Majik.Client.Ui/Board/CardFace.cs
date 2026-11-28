@@ -16,11 +16,27 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
 {
     public static readonly CardFace Hidden = new("", "", "", "", null, null, null, true);
 
+    /// <summary>A face-down permanent (CR 708.2): drawn as a card back with its P/T and counters.</summary>
+    public bool IsFaceDown { get; init; }
+
+    /// <summary>For the face-down permanent's controller only (CR 708.6): the real card, for the
+    /// enlarged preview. Null for everyone else.</summary>
+    public CardFace? Peek { get; init; }
+
     public static CardFace From(CardView card, ICardInfoService cards)
     {
         ArgumentNullException.ThrowIfNull(card);
         ArgumentNullException.ThrowIfNull(cards);
         if (card.IsHidden) return Hidden;
+        if (card.IsFaceDown)
+            // Never a name, cost or text the DTO does not give: a back, the current P/T, counters.
+            return Hidden with
+            {
+                PowerToughness = card.Power is int fp && card.Toughness is int ft ? $"{fp}/{ft}" : null,
+                Counters = CountersText(card.Counters),
+                IsFaceDown = true,
+                Peek = card.FaceDownCard is { } real ? From(real, cards) : null,
+            };
         var info = cards.Get(card.Name);
         var pt = card.Power is int p && card.Toughness is int t ? $"{p}/{t}" : null;
         return new CardFace(

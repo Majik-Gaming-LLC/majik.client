@@ -102,7 +102,7 @@ public abstract class PromptController : IBoardOverlay
 
     protected string NameOf(Guid id) =>
         View.FindCard(id)?.Name
-        ?? (id == View.You.Id ? "you" : id == View.Opponent.Id ? View.Opponent.Name : null)
+        ?? (id == View.You.Id ? "you" : id == View.Opponent.Id ? View.Opponent.ShortName : null)
         ?? View.Stack.FirstOrDefault(s => s.Id == id)?.Description
         ?? "?";
 

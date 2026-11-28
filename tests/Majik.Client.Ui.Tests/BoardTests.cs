@@ -54,6 +54,38 @@ public class BoardTests
     }
 
     [Fact]
+    public void CardFace_FaceDown_IsABackWithItsStats_AndNoName()
+    {
+        // The opponent's DTO: only what CR 708.2 allows. The pool has a card named nothing like it.
+        var cards = new Make.Cards(new CardInfo("Gurmag Angler", "{6}{B}", "Creature — Zombie Fish", "Delve", "5", "5"));
+        var masked = Make.Card("Face-down permanent", land: false, power: 2, toughness: 2) with { IsFaceDown = true, ManaCost = "" };
+
+        var face = CardFace.From(masked, cards);
+
+        face.IsHidden.Should().BeTrue("it renders as a card back");
+        face.IsFaceDown.Should().BeTrue();
+        face.Name.Should().BeEmpty();
+        face.ImageName.Should().BeNull();
+        face.PowerToughness.Should().Be("2/2");
+        face.Peek.Should().BeNull();
+    }
+
+    [Fact]
+    public void CardFace_FaceDown_ForItsController_PeeksAtTheRealCard()
+    {
+        var cards = new Make.Cards(new CardInfo("Gurmag Angler", "{6}{B}", "Creature — Zombie Fish", "Delve", "5", "5"));
+        var real = Make.Card("Gurmag Angler", land: false, power: 5, toughness: 5);
+        var mine = Make.Card("Face-down permanent", land: false, power: 2, toughness: 2) with { IsFaceDown = true, FaceDownCard = real };
+
+        var face = CardFace.From(mine, cards);
+
+        face.IsHidden.Should().BeTrue();
+        face.PowerToughness.Should().Be("2/2", "the board shows what it is now, a 2/2");
+        face.Peek!.Name.Should().Be("Gurmag Angler");
+        face.Peek.ImageName.Should().Be("Gurmag Angler");
+    }
+
+    [Fact]
     public void CardFace_Hidden_HasNoImage()
     {
         var hidden = Make.Card("(hidden)", id: Guid.Empty);
