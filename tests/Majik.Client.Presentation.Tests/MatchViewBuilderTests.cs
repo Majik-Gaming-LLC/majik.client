@@ -195,6 +195,65 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void PayMana_WithItsPaymentView_SaysWhatItPaysFor()
+    {
+        var bolt = Guid.NewGuid();
+        var entry = Guid.NewGuid();
+        var prompt = Classify(Prompt(nameof(ChooseManaCommand), nameof(CancelCastCommand)) with
+        {
+            ManaPayment = new ManaPaymentViewDto(entry, bolt, "Lightning Bolt", "{1}{R}", "{R}", AutoPayAvailable: false),
+        }).Should().BeOfType<PayManaPrompt>().Subject;
+
+        prompt.Heading.Should().Be("Pay {1}{R} for Lightning Bolt");
+        prompt.Remaining.Should().Be("Remaining: {R}");
+        prompt.CanAutoPay.Should().BeFalse();
+        prompt.PaysFor!.Value.StackEntryId.Should().Be(entry);
+        prompt.PaysFor.Value.SourceCardId.Should().Be(bolt);
+        prompt.CanCancel.Should().BeTrue();
+    }
+
+    [Fact]
+    public void PayMana_NothingPaidYet_OrNoView()
+    {
+        var full = (PayManaPrompt)Classify(Prompt(nameof(ChooseManaCommand)) with
+        {
+            ManaPayment = new ManaPaymentViewDto(null, Guid.NewGuid(), "Lava Dart", "{R}", "{R}", true),
+        });
+        full.Remaining.Should().BeNull("nothing is paid yet: the heading says the whole cost");
+        full.CanAutoPay.Should().BeTrue();
+
+        var bare = (PayManaPrompt)Classify(Prompt(nameof(ChooseManaCommand)));
+        bare.Heading.Should().BeNull("the controller keeps today's wording");
+        bare.Remaining.Should().BeNull();
+        bare.CanAutoPay.Should().BeTrue();
+        bare.PaysFor.Should().BeNull();
+    }
+
+    [Fact]
+    public void Modes_ThatCannotBeChosen_CarryTheirReason()
+    {
+        var options = new[] { "Counter target spell.", "Destroy target creature." }.Select(m => new ChoiceOptionDto(Guid.NewGuid(), "Mode", m)).ToList();
+        var dto = Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceView = new ChoiceViewDto("PickN", 1, 2),
+            ChoiceOptions = options,
+            ModeOptions = [new ModeOptionDto(0, "Counter target spell.", false, "No legal target: target spell."), new ModeOptionDto(1, "Destroy target creature.")],
+            MinModes = 1,
+            MaxModes = 2,
+        };
+
+        var prompt = Classify(dto).Should().BeOfType<ChoicePrompt>().Subject;
+
+        prompt.Unavailable(options[0].Id).Should().Be("No legal target: target spell.");
+        prompt.Unavailable(options[1].Id).Should().BeNull();
+        var single = Classify(Prompt(nameof(ChooseModeCommand)) with
+        {
+            ModeOptions = [new ModeOptionDto(0, "Counter target spell.", false, "No legal target: target spell."), new ModeOptionDto(1, "Draw.")],
+        }).Should().BeOfType<ModePrompt>().Subject;
+        single.Modes.Select(m => m.IsChoosable).Should().Equal(false, true);
+    }
+
+    [Fact]
     public void ChooseTwoModes_IsAChoiceOfModes_WithThePrintedPickWords()
     {
         var modes = new[] { "Target player reveals their hand.", "Target creature gets -2/-0.", "Sacrifice a creature.", "Draw a card." };

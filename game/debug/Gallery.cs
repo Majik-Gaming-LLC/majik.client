@@ -263,6 +263,16 @@ public static class DemoBoards
                 new ModeOptionDto(3, "Kolaghan's Command deals 2 damage to any target."),
             ],
         });
+        // A mode with no legal target (CR 700.2): shown disabled, with the engine's reason.
+        yield return ("33d-modal-list-mode-unavailable", board, P(me, "ChooseModeCommand") with
+        {
+            ModeOptions =
+            [
+                new ModeOptionDto(0, "Counter target spell with mana value less than or equal to the number of cards in its controller's graveyard.", false, "No legal target: target spell."),
+                new ModeOptionDto(1, "Destroy target creature with mana value less than or equal to the number of cards in its controller's graveyard."),
+                new ModeOptionDto(2, "Add {C}{C}, then {R} more."),
+            ],
+        });
         // Several modes (CR 700.2): one ChoiceCommand prompt whose options are the modes.
         PromptDto Modes(string[] texts, int min, int max)
         {
@@ -437,6 +447,12 @@ public static class DemoBoards
 
         // Manual mana payment (auto-pay off) with cancel.
         yield return ("43-pay-mana", targeting, P(me, "ChooseManaCommand") with { ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"] });
+        // With the engine's payment view (CR 601.2g-h): what it pays for, the cost left, the entry lit.
+        yield return ("43b-pay-mana-context", targeting, P(me, "ChooseManaCommand") with
+        {
+            ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
+            ManaPayment = new ManaPaymentViewDto(onStack.Id, Guid.NewGuid(), "Lightning Bolt", "{1}{R}", "{R}", AutoPayAvailable: true),
+        });
 
         // Stress: 35 permanents in play, 15 cards in hand, three objects on the stack.
         var names = new[] { "Monastery Swiftspear", "Dragon's Rage Channeler", "Slickshot Show-Off", "Goblin Guide", "Eidolon of the Great Revel", "Mishra's Bauble" };

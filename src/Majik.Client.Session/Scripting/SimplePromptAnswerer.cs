@@ -128,11 +128,15 @@ public sealed class SimplePromptAnswerer
         return new ChooseTargetsCommand(first is Guid id ? [id] : []);
     }
 
-    // CR 700.2 — the first mode the engine offers.
-    private static ChooseModeCommand Mode(PromptDto prompt) =>
-        prompt.ModeOptions is { Count: > 0 } modes
-            ? new ChooseModeCommand(modes[0].Index)
-            : throw new UnanswerablePromptException(prompt, "choose-mode prompt without ModeOptions");
+    // CR 700.2 — the first mode the engine offers that it says can be chosen.
+    private static ChooseModeCommand Mode(PromptDto prompt)
+    {
+        if (prompt.ModeOptions is not { Count: > 0 } modes)
+            throw new UnanswerablePromptException(prompt, "choose-mode prompt without ModeOptions");
+        return modes.FirstOrDefault(m => m.IsChoosable) is { } mode
+            ? new ChooseModeCommand(mode.Index)
+            : throw new UnanswerablePromptException(prompt, "no mode can be chosen: " + string.Join("; ", modes.Select(m => m.UnavailableReason)));
+    }
 
     // CR 603.3b — every trigger exactly once, in the order shown (the engine's default order).
     private static OrderTriggersCommand OrderTriggers(PromptDto prompt) =>
@@ -184,7 +188,16 @@ public sealed class SimplePromptAnswerer
         if (needed > options.Count)
             throw new UnanswerablePromptException(prompt,
                 $"{view.Kind} needs at least {view.Min} pick(s) but the prompt offers {options.Count} option(s)");
-        return new ChoiceCommand(view.Kind, options.Take(needed).Select(o => o.Id).ToList());
+        // Several modes (CR 700.2): ChoiceOptions are the modes in ModeOptions order; skip the
+        // ones the engine marks unchoosable.
+        IEnumerable<ChoiceOptionDto> offered = options;
+        if (prompt.ModeOptions is { } modes && modes.Count == options.Count)
+            offered = options.Where((_, i) => modes[i].IsChoosable);
+        var pickable = offered.ToList();
+        if (needed > pickable.Count)
+            throw new UnanswerablePromptException(prompt,
+                $"{view.Kind} needs {needed} pick(s) but only {pickable.Count} option(s) can be chosen");
+        return new ChoiceCommand(view.Kind, pickable.Take(needed).Select(o => o.Id).ToList());
     }
 
     // CR 601.2d — at least 1 to each target, the rest spread as evenly as possible, first targets first.

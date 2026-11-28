@@ -318,13 +318,10 @@ public sealed class ListController : ModalController
         {
             case ModePrompt m:
                 shell.Set("Choose a mode", m.Text, "Click the mode you want.");
+                // CR 700.2: a mode the engine marks unchoosable is shown, disabled, with its reason.
                 foreach (var mode in m.Modes)
-                {
-                    var b = Button(mode.Text, V.Row, () => Submit(Intents.ChooseMode(mode)), 52);
-                    b.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                    b.Alignment = HorizontalAlignment.Left;
-                    list.AddChild(b);
-                }
+                    list.AddChild(new RichRow(mode.Text, () => Submit(Intents.ChooseMode(mode)),
+                        mode.IsChoosable ? null : mode.UnavailableReason ?? "This mode can't be chosen now.", 52) { Disabled = !mode.IsChoosable });
                 break;
 
             case OrderTriggersPrompt or ChoicePrompt { IsOrderAll: true }:
@@ -359,7 +356,8 @@ public sealed class ListController : ModalController
                 foreach (var o in c.Options)
                 {
                     var at = OrderedPick ? _ordered.IndexOf(o.Id) : -1;
-                    var b = Button((at >= 0 ? $"{at + 1}.  " : "") + o.Label, V.Row, () =>
+                    var unavailable = c.Unavailable(o.Id);
+                    var b = new RichRow((at >= 0 ? $"{at + 1}.  " : "") + o.Label, () =>
                     {
                         if (OrderedPick)
                         {
@@ -367,13 +365,12 @@ public sealed class ListController : ModalController
                         }
                         else _picks!.Toggle(o.Id);
                         Rebuild();
-                    }, 48);
+                    }, unavailable);
                     b.ToggleMode = true;
                     b.SetPressedNoSignal(OrderedPick ? at >= 0 : _picks!.IsPicked(o.Id));
                     // Full: the rest are disabled until one is taken back.
                     if (!OrderedPick && c.Max > 1 && !_picks!.IsPicked(o.Id) && _picks.Picked.Count >= c.Max) b.Disabled = true;
-                    b.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-                    b.Alignment = HorizontalAlignment.Left;
+                    if (unavailable != null) b.Disabled = true;
                     list.AddChild(b);
                 }
                 var ok = OrderedPick ? _ordered.Count >= c.Min && _ordered.Count <= c.Max : _picks!.CanConfirm;

@@ -100,6 +100,35 @@ public class SimplePromptAnswererTests
         Answer(Prompt(nameof(ChooseXCommand))).Should().Be(new ChooseXCommand(0) { PlayerId = Me });
 
     [Fact]
+    public void ChooseMode_SkipsModesThatCannotBeChosen() =>
+        Answer(Prompt(nameof(ChooseModeCommand)) with
+        {
+            ModeOptions = [new ModeOptionDto(0, "counter target spell", false, "No legal target: target spell."), new ModeOptionDto(1, "draw a card")],
+            MinModes = 1, MaxModes = 1,
+        }).Should().Be(new ChooseModeCommand(1) { PlayerId = Me });
+
+    [Fact]
+    public void ChooseMode_NoChoosableMode_IsUnanswerable() =>
+        FluentActions.Invoking(() => Answer(Prompt(nameof(ChooseModeCommand)) with
+        {
+            ModeOptions = [new ModeOptionDto(0, "counter target spell", false, "No legal target")], MinModes = 1, MaxModes = 1,
+        })).Should().Throw<UnanswerablePromptException>();
+
+    [Fact]
+    public void ChooseModes_PicksOnlyChoosableOnes()
+    {
+        var options = new List<ChoiceOptionDto> { new(Guid.NewGuid(), "Value", "counter"), new(Guid.NewGuid(), "Value", "damage"), new(Guid.NewGuid(), "Value", "draw") };
+        var cmd = Answer(Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceOptions = options,
+            ChoiceView = new ChoiceViewDto("PickN", 2, 2),
+            ModeOptions = [new ModeOptionDto(0, "counter", false, "No legal target"), new ModeOptionDto(1, "damage"), new ModeOptionDto(2, "draw")],
+            MinModes = 2, MaxModes = 2,
+        }).Should().BeOfType<ChoiceCommand>().Subject;
+        cmd.SelectedInstanceIds.Should().Equal(options[1].Id, options[2].Id);
+    }
+
+    [Fact]
     public void ChooseMode_IsTheFirstOfferedMode() =>
         Answer(Prompt(nameof(ChooseModeCommand)) with
         {

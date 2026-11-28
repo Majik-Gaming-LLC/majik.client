@@ -88,7 +88,23 @@ public sealed record ModePrompt(PromptDto Raw, IReadOnlyList<ModeOptionDto> Mode
 /// <summary>Pay a mana cost: auto-pay, or choose sources; cancel when the engine allows it.</summary>
 public sealed record PayManaPrompt(PromptDto Raw, bool CanCancel) : PromptModel(Raw)
 {
-    public override string Text => "Pay mana";
+    public override string Text => Heading ?? "Pay mana";
+
+    private ManaPaymentViewDto? Payment => Raw.ManaPayment;
+
+    /// <summary>"Pay {1}{R} for Lightning Bolt" (CR 601.2g-h), or null without a payment view.</summary>
+    public string? Heading => Payment is { } p ? $"Pay {p.TotalCost} for {p.SourceName}" : null;
+
+    /// <summary>"Remaining: {R}" once part of the cost is covered; null before (the heading says it all).</summary>
+    public string? Remaining => Payment is { } p && p.RemainingCost != p.TotalCost
+        ? p.RemainingCost == "{0}" ? "Nothing left to pay" : $"Remaining: {p.RemainingCost}"
+        : null;
+
+    /// <summary>Whether "Pay automatically" pays the cost (the engine says; true without a view).</summary>
+    public bool CanAutoPay => Payment?.AutoPayAvailable ?? true;
+
+    /// <summary>What is being paid for: the stack entry it will have, and its card.</summary>
+    public (Guid? StackEntryId, Guid SourceCardId)? PaysFor => Payment is { } p ? (p.StackEntryId, p.SourceCardId) : null;
 }
 
 /// <summary>Order simultaneous triggers (CR 603.3b); <paramref name="Triggers"/> is the engine's default order.</summary>
@@ -169,6 +185,17 @@ public sealed record ChoicePrompt(PromptDto Raw, string Kind, int Min, int Max, 
 
     /// <summary>Picks several modes of a modal spell.</summary>
     public bool IsModes => Modes.Count > 0;
+
+    /// <summary>Why the option cannot be picked (CR 700.2: a mode the engine marks unchoosable,
+    /// matched by position), or null when it can.</summary>
+    public string? Unavailable(Guid optionId)
+    {
+        if (Modes.Count != Options.Count) return null;
+        for (var i = 0; i < Options.Count; i++)
+            if (Options[i].Id == optionId)
+                return Modes[i].IsChoosable ? null : Modes[i].UnavailableReason ?? "This mode can't be chosen now.";
+        return null;
+    }
 
     public override string Text => IsModes ? ModeWords(Min, Max, Options.Count)
         : !string.IsNullOrWhiteSpace(Label) ? Label

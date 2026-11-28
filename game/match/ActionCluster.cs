@@ -18,6 +18,8 @@ public sealed record SecondaryAction(string Text, Action OnPressed, bool Enabled
 public partial class ActionCluster : VBoxContainer
 {
     private readonly Label _heading;
+    // The heading when it holds mana symbols ("Pay {1}{R} for Lightning Bolt"): drawn with pips.
+    private readonly RichTextLabel _headingPips;
     private readonly Label _hint;
     private readonly PanelContainer _info;
     private readonly RichTextLabel _infoText;
@@ -35,6 +37,7 @@ public partial class ActionCluster : VBoxContainer
         Alignment = AlignmentMode.End;
         _heading = Label("", V.Heading, HorizontalAlignment.Right, wrap: true);
         _hint = Label("", V.Small, HorizontalAlignment.Right, wrap: true);
+        _headingPips = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, MouseFilter = MouseFilterEnum.Ignore, Visible = false };
         _infoText = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, MouseFilter = MouseFilterEnum.Ignore };
         _info = Panel(V.Info, _infoText);
         _rejection = Label("", V.Warning, HorizontalAlignment.Right, wrap: true);
@@ -70,6 +73,7 @@ public partial class ActionCluster : VBoxContainer
         _concede.SizeFlagsHorizontal = SizeFlags.ExpandFill;
 
         AddChild(_heading);
+        AddChild(_headingPips);
         AddChild(_hint);
         AddChild(_info);
         AddChild(_rejection);
@@ -87,6 +91,15 @@ public partial class ActionCluster : VBoxContainer
     public void Set(string heading, string hint, string? infoBbcode = null)
     {
         _heading.Text = heading;
+        var pips = heading.Contains('{');
+        _heading.Visible = !pips;
+        _headingPips.Visible = pips;
+        if (pips)
+        {
+            _headingPips.AddThemeFontOverride("normal_font", _heading.GetThemeFont("font"));
+            _headingPips.AddThemeFontSizeOverride("normal_font_size", _heading.GetThemeFontSize("font_size"));
+            _headingPips.Text = "[right]" + ManaBbcode.Pips(heading.Replace("[", "[lb]")) + "[/right]";
+        }
         _hint.Text = hint;
         _hint.Visible = hint.Length > 0;
         _infoText.Text = infoBbcode ?? "";

@@ -168,6 +168,10 @@ public static class NightglassTheme
         t.SetColor("font_color", "TooltipLabel", Text);
 
         t.SetStylebox("panel", "ScrollContainer", new StyleBoxEmpty());
+        // Mana chips are [bgcolor] runs: no highlight padding, or a chip covers the commas and
+        // spaces beside it.
+        t.SetConstant("text_highlight_h_padding", "RichTextLabel", 0);
+        t.SetConstant("text_highlight_v_padding", "RichTextLabel", 1);
         t.SetStylebox("scroll", "VScrollBar", Box(new Color(0, 0, 0, 0.2f), new Color(0, 0, 0, 0), 0, 4));
         t.SetStylebox("grabber", "VScrollBar", Box(BrassLine, BrassLine, 0, 4));
         t.SetStylebox("grabber_highlight", "VScrollBar", Box(BrassLineStrong, BrassLineStrong, 0, 4));

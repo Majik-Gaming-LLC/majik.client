@@ -14,7 +14,7 @@ namespace Majik.Client.Game.Table.Prompts;
 /// one of its listed abilities; the big button passes (or lets the top of the stack resolve).</summary>
 public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt) : PromptController(screen)
 {
-    private PopupMenu? _menu;
+    private PopupPanel? _menu;
 
     public override void Enter()
     {
@@ -79,13 +79,17 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
             return;
         }
         if (choices.Count == 0) return;
+        // A small list of rows with pips ("Add {C}"), keyboard-focusable; Esc closes it.
         _menu?.QueueFree();
-        _menu = new PopupMenu();
-        for (var i = 0; i < choices.Count; i++) _menu.AddItem(choices[i].Label, i);
-        _menu.IdPressed += id => choices[(int)id].Do();
-        Screen.ModalLayer.AddChild(_menu);
-        _menu.Position = (Vector2I)GetMouse();
-        _menu.Popup();
+        var menu = _menu = new PopupPanel();
+        var rows = UiKit.VBox(4);
+        foreach (var (label, act) in choices)
+            rows.AddChild(new RichRow(label, () => { menu.Hide(); act(); }, minHeight: 40).MinSize(260, 0));
+        menu.AddChild(UiKit.Margin(rows, 6, 6, 6, 6));
+        Screen.ModalLayer.AddChild(menu);
+        menu.Position = (Vector2I)GetMouse();
+        menu.Popup();
+        ((Control)rows.GetChild(0)).CallDeferred(Control.MethodName.GrabFocus);
     }
 
     private Vector2 GetMouse() => Screen.GetViewport().GetMousePosition() + Screen.GetWindow().Position;
@@ -360,7 +364,8 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
 
     public override void Enter()
     {
-        if (Screen.Settings.AutoPayMana && !Debug.Autoplay.Active)
+        // Scripted runs (autoplay, gallery) always show the payment prompt.
+        if (Screen.Settings.AutoPayMana && !Debug.Autoplay.Active && !Autoload.SessionHost.Instance.Args.Has("gallery"))
         {
             Cluster.Set("Paying mana", "");
             Cluster.SetPrimary("Paying", null);
@@ -372,20 +377,29 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
 
     public override void Refresh()
     {
-        if (!Screen.Settings.AutoPayMana || Vm.LastRejection != null) Show();
+        if (!Screen.Settings.AutoPayMana || Debug.Autoplay.Active || Autoload.SessionHost.Instance.Args.Has("gallery") || Vm.LastRejection != null) Show();
     }
 
     private void Show()
     {
+        // The engine's payment view when it sends one ("Pay {1}{R} for Lightning Bolt"); else
+        // today's wording from the stack.
         var spell = View.Stack.FirstOrDefault(s => s.ControllerId == View.ViewerId)?.Description;
-        Cluster.Set(spell != null ? $"Pay for {spell}" : "Pay the cost",
-            "Pay automatically, or click your lands and other mana sources to choose them.",
-            _sources.Count == 0 ? null : "[b]Chosen:[/b] " + string.Join(", ", _sources.Select(NameOf)));
-        Cluster.SetPrimary("Pay automatically  ·  Space", () => Submit(Intents.AutoPayMana()));
-        var actions = new List<SecondaryAction>
+        var heading = prompt.Heading ?? (spell != null ? $"Pay for {spell}" : "Pay the cost");
+        var info = new List<string>();
+        if (prompt.Remaining is { } remaining) info.Add(ManaBbcode.Pips(remaining));
+        if (_sources.Count > 0) info.Add("[b]Chosen:[/b] " + string.Join(", ", _sources.Select(NameOf)));
+        Cluster.Set(heading,
+            prompt.CanAutoPay ? "Pay automatically, or click your lands and other mana sources to choose them."
+                : "Click your lands and other mana sources to choose them.",
+            info.Count == 0 ? null : string.Join(System.Environment.NewLine, info));
+        var actions = new List<SecondaryAction>();
+        if (prompt.CanAutoPay)
         {
-            new($"Pay with {_sources.Count} chosen", () => Submit(Intents.PayMana(_sources)), _sources.Count > 0),
-        };
+            Cluster.SetPrimary("Pay automatically  ·  Space", () => Submit(Intents.AutoPayMana()));
+            actions.Add(new($"Pay with {_sources.Count} chosen", () => Submit(Intents.PayMana(_sources)), _sources.Count > 0));
+        }
+        else Cluster.SetPrimary($"Pay with {_sources.Count} chosen  ·  Space", _sources.Count > 0 ? () => Submit(Intents.PayMana(_sources)) : null);
         if (prompt.CanCancel) actions.Add(new SecondaryAction("Cancel  ·  Esc", () => Submit(Intents.CancelCast())));
         Cluster.SetSecondary(actions.ToArray());
     }
@@ -404,5 +418,18 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
     }
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback) =>
-        _sources.Contains(card.InstanceId) ? new CardLook(CardGlow.Chosen, false) : fallback;
+        _sources.Contains(card.InstanceId) ? new CardLook(CardGlow.Chosen, false)
+        // What is being paid for, when it is not on the stack yet (an ability's source permanent,
+        // or the spell's card): ember, the stack's colour.
+        : prompt.PaysFor is { } pays && card.InstanceId == pays.SourceCardId && !PaidEntryOnStack ? new CardLook(CardGlow.Attacking, false)
+        : fallback;
+
+    private bool PaidEntryOnStack => prompt.PaysFor is { StackEntryId: Guid e } && View.Stack.Any(s => s.Id == e);
+
+    // On the stack: the entry being paid for stays lit; the rest dim.
+    public override CardLook StackLook(StackItemView item, CardLook fallback) =>
+        prompt.PaysFor is { } pays && (PaidEntryOnStack || View.Stack.Any(s => s.SourceCardId == pays.SourceCardId))
+            ? item.Id == pays.StackEntryId || (!PaidEntryOnStack && item.SourceCardId == pays.SourceCardId)
+                ? new CardLook(CardGlow.Attacking, false) : fallback with { Dim = true }
+            : fallback;
 }

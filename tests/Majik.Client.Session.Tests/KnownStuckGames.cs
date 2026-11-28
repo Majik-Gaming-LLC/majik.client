@@ -20,6 +20,14 @@ public static class KnownStuckGames
     /// </summary>
     public static IReadOnlyList<(string[] Signature, string Reason)> IntermittentFaults { get; } =
     [
+        // Engine c09744ae. Repro: DimirMidrange vs Belcher, seed 1, Active, turn 15 (also vs
+        // RubyStorm / EldraziTron / LivingEnd / SultaiMidrange seed 1; several seed 2 games late).
+        // Drown in the Loch is listed in CastableCardIds, then its mode prompt marks both modes
+        // IsChoosable = false ("No legal target: target spell." / "... target creature.") and
+        // offers only ChooseModeCommand: no legal answer and no CancelCastCommand (CR 601.2c /
+        // 700.2; the engine should not offer the cast, or should let it be cancelled).
+        (["unanswerable prompt: no mode can be chosen", "ChooseModeCommand"],
+            "Engine: a castable modal spell whose every mode is unchoosable, with no way to cancel the cast (Drown in the Loch)"),
     ];
 
     /// <summary>The reason a full-game failure message matches a known intermittent engine defect, or null.</summary>
