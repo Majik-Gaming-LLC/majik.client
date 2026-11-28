@@ -116,9 +116,10 @@ public static class LayoutAuditRules
     public const string HiddenHandClear = "hidden-hand-clear";
     public const string NoTruncatedTab = "no-truncated-hand-tab";
     public const string Ellipsis = "ellipsis";
+    public const string TextApart = "text-apart";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, Ellipsis];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, Ellipsis, TextApart];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -144,6 +145,7 @@ public static class LayoutAuditRules
         CheckDefectText(frame, findings);
         CheckColumns(frame, findings);
         CheckRealGame(frame, findings);
+        CheckTextApart(frame, findings);
         return findings;
     }
 
@@ -169,6 +171,23 @@ public static class LayoutAuditRules
         {
             if (n.Area == "hand-tab") o.Add(Hard(f, NoTruncatedTab, n, $"a hand tab shows a cut name: \"{Short(n.Text)}\""));
             else if (n.Area != "log") o.Add(new(f.Scene, Ellipsis, Severity.Warning, n.Path, n.Rect, $"text cut with an ellipsis: \"{Short(n.Text)}\""));
+        }
+    }
+
+    // ── Text apart ───────────────────────────────────────────────────────
+    // Two pieces of text never run into each other (a stack caption into the prompt's heading).
+    // Not checked: text printed on cards, under a modal, or in a scroll container.
+    private static void CheckTextApart(AuditFrame f, List<AuditFinding> o)
+    {
+        var texts = f.Nodes.Where(n => n.Role == AuditRole.Text && !n.OnCard && !n.InModal && !n.InScroll
+            && n.Area == null && !string.IsNullOrWhiteSpace(n.Text)).ToList();
+        for (var i = 0; i < texts.Count; i++)
+        for (var j = i + 1; j < texts.Count; j++)
+        {
+            var (a, b) = (texts[i], texts[j]);
+            if (IsAncestor(a.Path, b.Path) || IsAncestor(b.Path, a.Path)) continue;
+            if (OverlapArea(a.Rect, b.Rect, Tolerance) > 0)
+                o.Add(Hard(f, TextApart, a, $"\"{Short(a.Text)}\" runs into \"{Short(b.Text)}\""));
         }
     }
 

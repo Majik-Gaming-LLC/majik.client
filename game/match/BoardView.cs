@@ -264,7 +264,9 @@ public partial class BoardView : Control
         var combatLine = (BoxOf(OppFront).Bottom + BoxOf(YourFront).Y) / 2;
         // Room is kept at the column's top for the "On the stack" caption over the highest entry.
         var column = BoxOf(StackColumn);
-        column = column with { Y = column.Y + Tokens.StackCaptionRoom, Height = column.Height - Tokens.StackCaptionRoom };
+        // Room for the caption above and the info line (two lines, under the tag pill) below, so
+        // neither runs into the prompt's heading under the column (layout audit, text-apart).
+        column = column with { Y = column.Y + Tokens.StackCaptionRoom, Height = column.Height - Tokens.StackCaptionRoom - Tokens.StackInfoRoom };
         var stack = StackLayout.Arrange(view.Stack.Count, column, Tokens.CardStack.X, Tokens.CardStack.Y, anchorY: combatLine);
         StackTop = stack.Count > 0 ? stack[0].Rect : null;
         StackHighest = stack.Count > 0 ? stack.Min(p => p.Rect.Y) - Tokens.CardStack.Y * 0.04f : 0; // tilt allowance

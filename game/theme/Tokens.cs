@@ -165,6 +165,7 @@ public static class Tokens
     public const int LogEntryGap = 5;     // the blank between entries (a font size)
     public const int LogMargin = 6;       // narrow log: the text gets the width (type stays at the 13 px floor)
     public const int StackInfoGap = 44;
+    public const int StackInfoRoom = 84;    // kept under the stack for its info line (StackInfoGap + two lines)
     public const int StackCaptionRoom = 34; // kept above the stack for its caption   // the stack's info line sits under the top card's tag pill
 
     // ── The preview (enlarged card at the left) ──

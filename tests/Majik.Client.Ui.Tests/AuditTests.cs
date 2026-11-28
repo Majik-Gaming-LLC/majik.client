@@ -130,6 +130,16 @@ public class LayoutAuditRulesTests
     }
 
     [Fact]
+    public void TwoTexts_RunningIntoEachOther_IsAFinding()
+    {
+        var info = new AuditNode("info", AuditRole.Text, new Box(880, 600, 240, 20)) { Text = "You are casting Lightning Bolt", FontPx = 13, FontLogicalPx = 13,
+            Foreground = new Rgba(1, 1, 1), Background = new Rgba(0, 0, 0) };
+        var heading = info with { Path = "heading", Rect = new Box(1000, 610, 280, 26), Text = "Choose targets: any target" };
+        Check(info, heading).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextApart);
+        Check(info, heading with { Rect = new Box(1000, 640, 280, 26) }).Should().BeEmpty();
+    }
+
+    [Fact]
     public void ControlInside_IsClean() => Check(Button("a", new Box(10, 10, 100, 40))).Should().BeEmpty();
 
     [Fact]
