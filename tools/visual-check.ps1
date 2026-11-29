@@ -3,9 +3,11 @@
   Render the client and check it by machine (periodic validation, not part of the inner loop).
 .DESCRIPTION
   Tiers:
-    -Quick (default)  layout audit over the gallery + golden-image compare (1440x900 and 1280x720).
+    -Quick (default)  layout audit over the gallery + golden-image compare at 1920x1080 (the design
+                      size) and 1280x720 (the tightest), #39.
                       Run after a UI change. Target: under about two minutes.
-    -Full             everything: build + Ui/Presentation tests, gallery golden + audit, via-UI
+    -Full             everything: build + Ui/Presentation tests, gallery golden + audit at all four
+                      sizes (1280x720, 1440x900, 1920x1080, 2560x1440), via-UI
                       playthroughs (3 deck pairs x seeds 1-2, mouse and keyboard) with the audit at
                       every prompt, the UI scenario tests, then the review pack. Run before a
                       milestone or after a larger feature.
@@ -76,7 +78,7 @@ if ($DesignReview) {
     if (-not $NoBuild) { dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null }
     $plays = @(@('Prowess', 'Burn', 1), @('DimirMidrange', 'AzoriusControl', 2))
     $worst = 0
-    foreach ($size in '1440x900', '1280x720') {
+    foreach ($size in '1920x1080', '1280x720') {
         $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
         Invoke-Godot --path $game '--' @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery", "--audit=$dr\audit\gallery-$size", "--audit-layer=gallery-$size") + $only) *> "$dr\gallery-$size.log"
         Write-Host "   gallery $size exit $LASTEXITCODE"
@@ -122,9 +124,10 @@ if ($tier -eq 'Full') {
     }
 }
 
-# ── Layers 1 + 3: the gallery, golden mode, audited, at both sizes ──
+# ── Layers 1 + 3: the gallery, golden mode, audited: Quick at 1920x1080 and 1280x720, Full at all four (#39) ──
 $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
-foreach ($size in '1440x900', '1280x720') {
+$sizes = if ($tier -eq 'Full') { @('1280x720', '1440x900', '1920x1080', '2560x1440') } else { @('1920x1080', '1280x720') }
+foreach ($size in $sizes) {
     Step "gallery $size (golden + audit)" {
         $args_ = @('--gallery', '--golden', '--offline', "--resolution=$size",
             "--shots=$art\golden\actual\$size", "--audit=$art\audit\gallery-$size", "--audit-layer=gallery-$size") + $only
@@ -156,6 +159,18 @@ if ($tier -eq 'Full') {
             }
             $worst
         }
+    }
+    # #39: one mouse playthrough at each of the other sizes (the runs above use the project's 1440x900).
+    Step 'via-ui sizes' {
+        $worst = 0
+        foreach ($size in '1280x720', '1920x1080', '2560x1440') {
+            $run = "via-ui-mouse-prowess-s1-$size"
+            $code = Godot @('--autoplay', '--via-ui=mouse', '--seed=1', '--deck=Prowess', '--bot=Burn', '--offline', "--resolution=$size",
+                '--timeout-s=60', "--audit=$art\audit\$run", "--audit-layer=$run", '--audit-every') "$art\$run.log"
+            Write-Host "   $run exit $code"
+            $worst = [math]::Max($worst, $code)
+        }
+        $worst
     }
 }
 

@@ -46,7 +46,7 @@ public partial class Screenshots : Node
         if (_pending == null) return;
         _wait += delta;
         if (++_frames < 4 || _wait < Settle) return;
-        var image = GetViewport().GetTexture().GetImage();
+        using var image = GetViewport().GetTexture().GetImage(); // freed now, not at the next GC
         var path = System.IO.Path.Combine(_dir, _pending + ".png");
         var err = image.SavePng(path);
         GD.Print($"[shot] {_pending} {image.GetWidth()}x{image.GetHeight()} -> {path} ({err})");

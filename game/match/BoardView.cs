@@ -268,8 +268,9 @@ public partial class BoardView : Control
             var box = at ?? BoxOf(region);
             // With no creatures, a land row also takes the empty creature row (larger lands, and
             // no ring of empty table).
-            if (region == OppLands && view.Opponent.Creatures.Count == 0) box = Union(box, BoxOf(OppFront));
-            if (region == YourLands && view.You.Creatures.Count == 0) box = Union(box, BoxOf(YourFront));
+            // Not across a half row or past a planeswalker in its spot: the lands would run over them (via-UI audit, #34).
+            if (region == OppLands && view.Opponent.Creatures.Count == 0 && view.Opponent.Others.Count == 0 && view.Opponent.Attackables.Count == 0) box = Union(box, BoxOf(OppFront));
+            if (region == YourLands && view.You.Creatures.Count == 0 && view.You.Others.Count == 0 && view.You.Attackables.Count == 0) box = Union(box, BoxOf(YourFront));
             // Keep the creature rows' tags ("Came in this turn" hangs under a creature) clear of
             // the land rows, which grow to fill their height.
             // With a half row between them, the tags hang into the half row's top margin instead and the

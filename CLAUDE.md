@@ -122,6 +122,27 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Painted surfaces (card frames, art windows, card backs, glows) come from `theme/Paints.cs`,
   rasterised by `Ui/Paint/Painter` (CSS-style gradients, inset rings, Gaussian shadows) and
   cached; 9-slice textures are painted at 1x.
+- Window size and scale (#39, owner-approved rule; `Ui.Layout.UiScale`, `BoardSizes`,
+  `WindowPlacement`, applied by `SessionHost.ApplyScale`): the design size is 1920x1080 logical.
+  - **Factor.** `min(w/1920, h/1080)`, snapped down to 1, 4/3, 3/2 or 2 at or above the design size, so
+    2560x1440 is 1920x1080 at exactly 4/3. Below the design size the factor is 1, except under 800 px
+    tall, where it is h/800 and never below `Tokens.MinUiScale` 0.9.
+  - **How it is applied.** The base size is the window (`ContentScaleSize`), so the stretch is 1 and
+    `ContentScaleFactor` is the factor.
+  - **Play area.** At most 16:9, centred (`Match.CentrePlayArea`); on an ultrawide the table runs on to
+    the edges.
+  - **Sizes.** Card and column sizes (`Tokens.CardBattlefield`, `FrontRowMax`, `CardHand`, `HandRoom`,
+    `CardPreview`, `CardModal*`, `CardMulligan`, `RightColumn`, `LogWideByDefault`) are properties set
+    from `BoardSizes.For(logical canvas)`. They are designed at 1920x1080 and never below today's
+    values (`BoardSizes.Minimum`, what 1440x900 and 1280x720 get), growing smoothly in between. The
+    log starts wide from a 1800 px play width.
+  - **What stays absolute.** Type sizes, hit areas and paddings.
+  - **Faces.** `CardNode.Canonical` (the size faces are built at) stays 156x218. `CardNode.BakeScale` is
+    `UiScale.BakeScale(factor)` (2, 3 at 4/3 and 3/2, 4 at 2), and every face re-bakes when it changes.
+  - **Person's run.** It opens at the remembered size and mode (`ClientSettings.WindowMode` /
+    `WindowSize`), else 1920x1080 when the display's usable area fits it, else the largest supported
+    size that fits. F11 and Alt+Enter toggle full screen. Debug runs (gallery, autoplay, scenario,
+    `--resolution`) never touch the saved window.
 - Buttons (#28): one component, `theme/ButtonBox` (a StyleBox), for every button variant
   (primary gold / combat ember / block green, secondary glass, destructive, off, phase stop and
   the current stop, chip, small chip, icon, zone, row, tile, the life sphere). Each variant is a
@@ -353,8 +374,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Headless runs (`--headless`, `dotnet test`) need nothing. `tools/run.ps1` is for a person and
   shows a normal window. Never start a bare Godot window from an automated task.
 
-- `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens, about 1.5 min; `-Full`:
-  plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-DesignReview`:
+- `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens at 1920x1080 and 1280x720, #39;
+  `-Full`: the gallery at all four sizes (1280x720, 1440x900, 1920x1080, 2560x1440), plus via-UI play
+  by mouse and keyboard and one mouse game at each size, UI scenario tests, review pack; `-DesignReview`:
   online gallery + two via-UI playthroughs at both sizes with sidecars and contact sheets; `-Motion`
   (also in Full): a `--write-movie` .avi, then three via-UI games at `--fixed-fps 60` with
   `--motion=dir` (`debug/MotionRecorder`: a 30-frame burst after each `debug/MotionTrace` mark

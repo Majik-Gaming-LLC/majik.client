@@ -196,7 +196,11 @@ public partial class Match : Control
         oppLands.SizeFlagsVertical = SizeFlags.ExpandFill;
         yourLands.SizeFlagsVertical = SizeFlags.ExpandFill;
         _centre = VBox(0, oppLands, _oppOthers, _oppFront, Region(Tokens.CombatGap), _yourFront, _yourOthers, yourLands, handRoom).Expand(true, true);
-        Resized += () => { if (Vm?.View != null) UpdateOthersRows(); };
+        Resized += () =>
+        {
+            CentrePlayArea();
+            if (Vm?.View != null) UpdateOthersRows();
+        };
 
         // ── Right: stack and log above the action cluster ───────────────
         var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
@@ -224,7 +228,8 @@ public partial class Match : Control
         CallDeferred(MethodName.UpdateLogWidth);
         right.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
 
-        AddChild(Margin(HBox(18, left, _centre, right), 14, MarginTop, 14, MarginBottom).Full());
+        _outer = Margin(HBox(18, left, _centre, right), 14, MarginTop, 14, MarginBottom).Full();
+        AddChild(_outer);
 
         Board = new BoardView
         {
@@ -464,7 +469,7 @@ public partial class Match : Control
         var r = _stackCaption.GetGlobalRect();
         var col = _stackCol.GetGlobalRect();
         var size = label.GetCombinedMinimumSize();
-        var x = Mathf.Clamp(r.Position.X, col.Position.X, col.End.X - size.X);
+        var x = Mathf.Clamp(r.Position.X, col.Position.X, Mathf.Max(col.Position.X, col.End.X - size.X));
         label.Position = new Vector2(x, r.Position.Y) - GetGlobalRect().Position;
         var hold = CardNode.FreezeCues ? 30.0 : 1.4;
         var t = CreateTween();
@@ -716,7 +721,19 @@ public partial class Match : Control
     private VBoxContainer _stackCol = null!;
     private VBoxContainer _right = null!;
     private bool _logCollapsed;
-    private bool _logWide;
+    private bool _logWide = Tokens.LogWideByDefault;
+    private MarginContainer? _outer;
+
+    /// <summary>#39: on an ultrawide the play area (plates, board, right column) is at most 16:9,
+    /// centred; the table surface behind it runs on to the edges.</summary>
+    private void CentrePlayArea()
+    {
+        if (_outer == null) return;
+        var (left, _) = Majik.Client.Ui.Layout.UiScale.PlayArea(Size.X, Size.Y);
+        var side = 14 + Mathf.Floor(left);
+        _outer.AddThemeConstantOverride("margin_left", (int)side);
+        _outer.AddThemeConstantOverride("margin_right", (int)side);
+    }
 
     /// <summary>The right side (board E): the action cluster's width, split into the stack column
     /// and a narrow log column above it. The log's widen button gives it the stack column's spare

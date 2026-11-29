@@ -244,7 +244,7 @@ public static class Tokens
     };
 
     // ── Sizes (logical pixels at the 1440x900 base) ──────────────────────
-    public static readonly Vector2 CardBattlefield = new(116, 162);
+    public static Vector2 CardBattlefield { get; private set; } = new(116, 162);
     public static readonly Vector2 CardLand = new(72, 100);
 
     // ── Compact tiles (#34): the half row of permanents that are neither creatures nor lands ──
@@ -291,7 +291,7 @@ public static class Tokens
     public const float LandRowMinShared = 90;
     /// <summary>A creature row's least height and the most it uses (a battlefield card and its tag).</summary>
     public const float FrontRowMin = 120;
-    public const float FrontRowMax = 166;
+    public static float FrontRowMax { get; private set; } = 166;
     /// <summary>The combat line's gap between the two creature rows.</summary>
     public const float CombatGap = 40;
     /// <summary>The gap between the planeswalker / battle spot and the creatures in the front rank.</summary>
@@ -308,11 +308,11 @@ public static class Tokens
     public const float HiddenHandGap = 16;
     public const float ArrowRingGap = 4;     // a player-target arrow stops this far above the life sphere
     public const float LandRowGap = 30;      // between a creature row (with its hanging tag) and the land row   // opponent's land row stops this far before their hidden hand
-    public static readonly Vector2 CardHand = new(156, 218); // mockup: large, rising from the bottom edge
+    public static Vector2 CardHand { get; private set; } = new(156, 218); // mockup: large, rising from the bottom edge
     public static readonly Vector2 CardStack = new(140, 195); // mockup: the stack card is large
 
     // ── Right side (board E): a narrow log column, the stack beside the combat line ──
-    public const int RightColumn = 416;   // the action cluster's width; stack + gap + log above it
+    public static int RightColumn { get; private set; } = 416;   // the action cluster's width; stack + gap + log above it
     public const int LogCompact = 122;    // mockup: about 120 px of text
     public const int LogWide = 252;       // widened with the log's button
     public const int ColumnGap = 14;
@@ -344,13 +344,38 @@ public static class Tokens
     public static readonly Vector2 KeycapPad = new(7, 3);
     public const int KeycapGap = 10;        // the least space between a label and its keycap (#23)
     public const int FontPrimaryMin = 20;   // the primary label shrinks to this before the keycap goes
-    public static readonly Vector2 CardPreview = new(220, 307);
-    public static readonly Vector2 CardModal = new(150, 209);
-    public static readonly Vector2 CardModalSmall = new(104, 145);
+    public static Vector2 CardPreview { get; private set; } = new(220, 307);
+    public static Vector2 CardModal { get; private set; } = new(150, 209);
+    public static Vector2 CardModalSmall { get; private set; } = new(104, 145);
     /// <summary>The band under your lands for the hand fan: the lifted cards' visible tops
     /// (HandFanLayout.MinRestVisible of CardHand, plus arc, tilt and lift) fit without covering the lands.</summary>
-    public const int HandRoom = 192;
-    public static readonly Vector2 CardMulligan = new(164, 229); // the opening hand, large (sheet)
+    public static int HandRoom { get; private set; } = 192;
+    public static Vector2 CardMulligan { get; private set; } = new(164, 229); // the opening hand, large (sheet)
+
+    /// <summary>The log starts wide (#39: at the 1080p design size).</summary>
+    public static bool LogWideByDefault { get; private set; }
+
+    /// <summary>The scale factor in force (#39, <c>Ui.Layout.UiScale</c>).</summary>
+    public static float UiFactor { get; private set; } = 1;
+
+    /// <summary>#39: card and column sizes are the sizing rule's output for the logical canvas
+    /// (<c>Ui.Layout.BoardSizes</c>: designed at 1920x1080, never below today's). Card heights keep
+    /// each card's aspect. Called by SessionHost before a screen is built and on resize.</summary>
+    public static void ApplySizes(Majik.Client.Ui.Layout.BoardSizes s, float factor)
+    {
+        static Vector2 W(Vector2 today, float width) => new(width, Mathf.Round(width * today.Y / today.X));
+        CardBattlefield = W(new Vector2(116, 162), s.CardBattlefieldWidth);
+        FrontRowMax = s.FrontRowMax;
+        CardHand = W(new Vector2(156, 218), s.CardHandWidth);
+        HandRoom = (int)s.HandRoom;
+        CardPreview = W(new Vector2(220, 307), s.CardPreviewWidth);
+        CardModal = W(new Vector2(150, 209), s.CardModalWidth);
+        CardModalSmall = W(new Vector2(104, 145), s.CardModalSmallWidth);
+        CardMulligan = W(new Vector2(164, 229), s.CardMulliganWidth);
+        RightColumn = (int)s.RightColumn;
+        LogWideByDefault = s.LogWideByDefault;
+        UiFactor = factor;
+    }
 
     /// <summary>Card corner radius as a fraction of the card width (4.75% in the mockups).</summary>
     public const float CardCornerFraction = 0.0475f;
@@ -362,11 +387,9 @@ public static class Tokens
     /// least 11.7 physical pixels on a 1280x720 window.</summary>
     public const int FontBodyMin = 13;
 
-    /// <summary>Base logical sizes: the full one, and a smaller one used when the window would
-    /// otherwise scale the UI below <see cref="MinUiScale"/>.</summary>
-    public static readonly Vector2I BaseSize = new(1440, 900);
-    public static readonly Vector2I CompactBaseSize = new(1280, 800);
-    public const float MinUiScale = 0.9f;
+    /// <summary>The smallest UI factor (#39, <c>Ui.Layout.UiScale.MinFactor</c>: under 800 px tall
+    /// the factor is h/800, never below this).</summary>
+    public const float MinUiScale = Majik.Client.Ui.Layout.UiScale.MinFactor;
     public const int FontHeading = 22;
     public const int FontModalTitle = 26;
     public const int FontTitle = 44;

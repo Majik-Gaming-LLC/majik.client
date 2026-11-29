@@ -37,7 +37,7 @@ public static class LayoutAudit
         var viewport = new Box(visible.Position.X, visible.Position.Y, visible.Size.X, visible.Size.Y);
         var win = root.Size;
         var cs = root.ContentScaleSize;
-        var stretch = cs.X > 0 ? Mathf.Min(win.X / (float)cs.X, win.Y / (float)cs.Y) : 1f;
+        var stretch = (cs.X > 0 ? Mathf.Min(win.X / (float)cs.X, win.Y / (float)cs.Y) : 1f) * root.ContentScaleFactor;
         var match = tree.CurrentScene as MatchScreen;
         var nodes = new List<AuditNode>();
         _table = tree.CurrentScene == null ? null : Descendants(tree.CurrentScene).OfType<TableBackground>().FirstOrDefault();

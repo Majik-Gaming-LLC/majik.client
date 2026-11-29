@@ -24,6 +24,12 @@ public sealed class ClientSettings
     /// turn even when you have nothing but mana abilities.</summary>
     public HashSet<string> PhaseStops { get; } = new(StringComparer.Ordinal) { "Combat", "End" };
 
+    /// <summary>The window as last left (#39): "windowed", "maximized" or "fullscreen".</summary>
+    public string WindowMode { get; set; } = "windowed";
+
+    /// <summary>The last windowed size, or null for the default (<c>Ui.Layout.WindowPlacement</c>).</summary>
+    public (int W, int H)? WindowSize { get; set; }
+
     public static ClientSettings Load()
     {
         var s = new ClientSettings();
@@ -34,6 +40,10 @@ public sealed class ClientSettings
         s.DownloadImages = (bool)cfg.GetValue("images", "download", true);
         s.FullControl = (bool)cfg.GetValue("play", "full_control", false);
         var stops = (string)cfg.GetValue("play", "phase_stops", "Combat,End");
+        s.WindowMode = (string)cfg.GetValue("window", "mode", "windowed");
+        var ww = (int)cfg.GetValue("window", "width", 0);
+        var wh = (int)cfg.GetValue("window", "height", 0);
+        s.WindowSize = ww > 0 && wh > 0 ? (ww, wh) : null;
         s.PhaseStops.Clear();
         foreach (var stop in stops.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             s.PhaseStops.Add(stop);
@@ -48,6 +58,8 @@ public sealed class ClientSettings
         cfg.SetValue("images", "download", DownloadImages);
         cfg.SetValue("play", "full_control", FullControl);
         cfg.SetValue("play", "phase_stops", string.Join(",", PhaseStops));
+        cfg.SetValue("window", "mode", WindowMode);
+        if (WindowSize is { } ws) { cfg.SetValue("window", "width", ws.W); cfg.SetValue("window", "height", ws.H); }
         var err = cfg.Save(Path);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
     }

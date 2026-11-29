@@ -814,6 +814,10 @@ public static class DemoBoards
             oppField: [guide, .. oppLands, chandra with { InstanceId = Guid.NewGuid() }]), P(me, "PassPriorityCommand"));
         yield return ("55f-creature-planeswalker-bots-turn", State(myField: [swiftspear, kaitoWalker, .. myLands, Clue()],
             oppField: [guide, .. oppLands, chandra with { InstanceId = Guid.NewGuid() }]) with { ActivePlayerId = bot }, P(me, "PassPriorityCommand"));
+        // Via-UI audit (round 8): with no creatures, a land row takes the empty creature row only
+        // when no half row or planeswalker sits between or in it (Eldrazi v Affinity, turn 2).
+        yield return ("55g-no-creatures-half-row-and-walker", State(myField: [.. myLands, karn with { InstanceId = Guid.NewGuid() }],
+            oppField: [.. oppLands, C("Mishra's Bauble", "{0}", ["Artifact"]), C("Tormod's Crypt", "{0}", ["Artifact"], tapped: true)]), P(me, "PassPriorityCommand"));
         var loneAttacker = guide with { Tapped = true };
         var noBlocks = State(myField: [.. myLands], oppField: [loneAttacker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         Hovers["54-no-blockers-bot-attacks"] = myLands[0].InstanceId;

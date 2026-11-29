@@ -4,6 +4,7 @@ using Majik.Client.Game.Theme;
 using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Session;
+using Majik.Client.Ui.Layout;
 
 namespace Majik.Client.Game.Autoload;
 
@@ -112,8 +113,68 @@ public partial class SessionHost : Node
         if (Args.Get("resolution") is { } res && res.Split('x') is [var w, var h]
             && int.TryParse(w, out var wi) && int.TryParse(h, out var hi))
             GetTree().Root.Size = new Vector2I(wi, hi);
-        GetTree().Root.SizeChanged += FitBaseSize;
-        FitBaseSize();
+        // A person's run (no debug mode, no --resolution) opens at the remembered or default size (#39).
+        _personal = !Args.Has("autoplay") && !Args.Has("gallery") && !Args.Has("scenario-host") && !Args.Has("golden") && Args.Get("resolution") == null;
+        if (_personal) RestoreWindow();
+        GetTree().Root.SizeChanged += ApplyScale;
+        ApplyScale();
+    }
+
+    private bool _personal;
+
+    /// <summary>#39: the remembered window (size, maximised or full screen), else 1920x1080 when the
+    /// display fits it, else the largest supported size that fits.</summary>
+    private void RestoreWindow()
+    {
+        var screen = DisplayServer.WindowGetCurrentScreen();
+        var usable = DisplayServer.ScreenGetUsableRect(screen);
+        var (w, h) = WindowPlacement.Initial(usable.Size.X, usable.Size.Y, Settings.WindowSize);
+        var root = GetTree().Root;
+        root.Size = new Vector2I(w, h);
+        root.Position = usable.Position + (usable.Size - root.Size) / 2;
+        root.Mode = Settings.WindowMode switch
+        {
+            "maximized" => Window.ModeEnum.Maximized,
+            "fullscreen" => Window.ModeEnum.Fullscreen,
+            _ => Window.ModeEnum.Windowed,
+        };
+    }
+
+    /// <summary>Remember the window as the player leaves it (on quit).</summary>
+    public void RememberWindow()
+    {
+        if (!_personal) return;
+        var root = GetTree().Root;
+        Settings.WindowMode = root.Mode switch
+        {
+            Window.ModeEnum.Maximized => "maximized",
+            Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen => "fullscreen",
+            _ => "windowed",
+        };
+        if (root.Mode == Window.ModeEnum.Windowed) Settings.WindowSize = (root.Size.X, root.Size.Y);
+        Settings.Save();
+    }
+
+    /// <summary>F11 and Alt+Enter toggle full screen (#39).</summary>
+    public override void _Input(InputEvent e)
+    {
+        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (key.Keycode == Key.F11 || (key.Keycode is Key.Enter or Key.KpEnter && key.AltPressed))
+        {
+            var root = GetTree().Root;
+            root.Mode = root.Mode is Window.ModeEnum.Fullscreen or Window.ModeEnum.ExclusiveFullscreen
+                ? _beforeFullscreen
+                : Remember(root.Mode);
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    private Window.ModeEnum _beforeFullscreen = Window.ModeEnum.Windowed;
+
+    private Window.ModeEnum Remember(Window.ModeEnum mode)
+    {
+        _beforeFullscreen = mode == Window.ModeEnum.Maximized ? mode : Window.ModeEnum.Windowed;
+        return Window.ModeEnum.Fullscreen;
     }
 
     /// <summary>
@@ -153,15 +214,22 @@ public partial class SessionHost : Node
         GD.Print($"[steady] text-only cards, no motion{(input ? "" : ", input off")}; fonts: {(DirAccess.DirExistsAbsolute("res://assets/fonts") ? "project fonts" : "Godot's default font (project fonts absent)")}");
     }
 
-    /// <summary>Keep text readable on small windows: when the 1440x900 base would be scaled
-    /// below <see cref="Tokens.MinUiScale"/>, lay out at the smaller 1280x800 base instead.</summary>
-    private void FitBaseSize()
+    /// <summary>
+    /// The sizing rule (#39, <see cref="UiScale"/>): the logical canvas is the window divided by a
+    /// factor (1, 4/3, 3/2 or 2 at or above 1920x1080; 1 below; h/800, not below 0.9, under 800 px
+    /// tall). The base size is the window itself, so the stretch is 1 and the factor exact. Card and
+    /// column sizes follow the canvas (<see cref="BoardSizes"/>) and the face bake follows the factor.
+    /// </summary>
+    private void ApplyScale()
     {
         var root = GetTree().Root;
         var size = root.Size;
-        var scale = Mathf.Min(size.X / (float)Tokens.BaseSize.X, size.Y / (float)Tokens.BaseSize.Y);
-        var target = scale < Tokens.MinUiScale ? Tokens.CompactBaseSize : Tokens.BaseSize;
-        if (root.ContentScaleSize != target) root.ContentScaleSize = target;
+        if (size.X <= 0 || size.Y <= 0) return;
+        var s = UiScale.For(size.X, size.Y);
+        if (root.ContentScaleSize != size) root.ContentScaleSize = size;
+        if (!Mathf.IsEqualApprox(root.ContentScaleFactor, s.Factor)) root.ContentScaleFactor = s.Factor;
+        Tokens.ApplySizes(BoardSizes.For(s.LogicalWidth, s.LogicalHeight), s.Factor);
+        Table.CardNode.SetBakeScale(UiScale.BakeScale(s.Factor), GetTree());
     }
 
     public void GoTo(string scene) => CallDeferred(MethodName.ChangeScene, scene);
@@ -296,6 +364,7 @@ public partial class SessionHost : Node
     {
         if (_quitting) return;
         _quitting = true;
+        RememberWindow();
         _abandonStart = true;
         EndMatch();
         if (_starting != null)

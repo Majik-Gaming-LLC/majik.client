@@ -18,7 +18,9 @@ namespace Majik.Client.Game.Table;
 /// </summary>
 public partial class CardNode : Control
 {
-    public static readonly Vector2 Canonical = Tokens.CardHand;
+    /// <summary>The size every face is built at (today's hand card); slots scale it (#39: the hand
+    /// card itself is a sizing-rule output, <see cref="Tokens.CardHand"/>).</summary>
+    public static readonly Vector2 Canonical = new(156, 218);
 
     private static readonly Shader FaceShader = new()
     {
@@ -150,6 +152,11 @@ public partial class CardNode : Control
         _name.AutowrapMode = TextServer.AutowrapMode.Word;
         _name.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         _name.MaxLinesVisible = 2;
+        // Fit again when the bar's real width changes (its cost pips or a neighbour's layout).
+        _name.Resized += () =>
+        {
+            if (Mathf.Abs(_name.Size.X - _fittedNameWidth) > 0.5f) CallDeferred(MethodName.FitName);
+        };
         _name.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _name.SetMeta("audit_area", "name-bar");
         _cost = Label("", V.CardCost);
@@ -266,6 +273,7 @@ public partial class CardNode : Control
         _tapMark = new TapMark { Visible = false };
         AddChild(_tapMark);
         foreach (var b in new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
+        AddToGroup(FacesGroup);
         HookFace(_face);
     }
 
@@ -644,6 +652,7 @@ public partial class CardNode : Control
     }
 
     private int _nameSize = 13;
+    private float _fittedNameWidth = -1;
 
     // The name fits its bar: one line, shrinking a little; else two lines (the bar grows to hold
     // them), shrinking until they hold it. Never cut: a name bar never shows "…".
@@ -653,6 +662,9 @@ public partial class CardNode : Control
         var font = _name.GetThemeFont("font");
         var pips = _costPips.Visible && _costPips.CustomMinimumSize.X > 0 ? _costPips.CustomMinimumSize.X + 4 : 0;
         var room = Canonical.X - Tokens.FramePad * 2 - 16 - pips;
+        // The label's real width when laid out (it can be narrower than the estimate).
+        if (_name.Size.X > 1) room = Mathf.Min(room, _name.Size.X);
+        _fittedNameWidth = _name.Size.X;
         var floor = Mathf.RoundToInt(_nameSize * Tokens.NameShrinkFloor);
         var (_, size) = TextFit.Fit(_name.Text, room, _nameSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
         var lines = 1;
@@ -661,6 +673,10 @@ public partial class CardNode : Control
             (lines, size) = TextFit.FitLines(_name.Text, room - Tokens.NameWrapSlack, _nameSize, 2,
                 (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
         _name.AddThemeFontSizeOverride("font_size", size);
+        // The label's own wrap is the judge: its shaping can break a line earlier than the measure
+        // (seen at 1920x1080, "Dragon's / Rage / Channeler"); shrink until it holds the lines.
+        while (_name.Size.X > 1 && _name.GetLineCount() > lines && size > 8)
+            _name.AddThemeFontSizeOverride("font_size", --size);
         _name.CustomMinimumSize = new Vector2(0, Mathf.Ceil(lines * font.GetHeight(size)));
     }
 
@@ -858,7 +874,18 @@ public partial class CardNode : Control
     // and the casting tint go on the quad, so they never need a bake. Overlays that must stay live
     // (glow, rings, shadow, the badges and the upright name, which counter-rotate to stay upright)
     // are not part of it. The preview draws live (upright, large, a growing frame).
-    public const float BakeScale = 2f;
+    /// <summary>#39: follows the UI factor (<c>Ui.Layout.UiScale.BakeScale</c>), so faces stay sharp at 4/3 and 2.</summary>
+    public static float BakeScale { get; private set; } = 2f;
+
+    /// <summary>Set the bake scale; every face re-bakes when it changes.</summary>
+    public static void SetBakeScale(float scale, SceneTree tree)
+    {
+        if (Mathf.IsEqualApprox(scale, BakeScale)) return;
+        BakeScale = scale;
+        foreach (var n in tree.GetNodesInGroup(FacesGroup)) if (n is CardNode c) c.RequestRebake();
+    }
+
+    private const string FacesGroup = "card-faces";
     public const int BakeMargin = 4;
 
     private readonly Control _face = new() { MouseFilter = MouseFilterEnum.Ignore, Size = Canonical };
@@ -944,6 +971,8 @@ public partial class CardNode : Control
         ApplyCasting();
     }
 
+    private void RequestRebake() => MarkFaceDirty();
+
     private void MarkFaceDirty()
     {
         if (_bakeVp is not { } vp) return;
@@ -975,7 +1004,9 @@ public partial class CardNode : Control
         _bakeQueued = false;
         if (!IsInstanceValid(this) || _bakeVp is not { } vp) return;
         var start = Time.GetTicksUsec();
-        var image = vp.GetTexture().GetImage();
+        // Disposed at once: an undisposed Image keeps its pixels until the GC runs, which a small
+        // managed heap rarely does; at bake 3-4 (#39) that ran a gallery out of memory.
+        using var image = vp.GetTexture().GetImage();
         if (image == null || image.IsEmpty()) { MarkFaceDirty(); return; }
         image.GenerateMipmaps();
         if (_baked != null && _baked.GetSize() == (Vector2)image.GetSize()) _baked.Update(image);
