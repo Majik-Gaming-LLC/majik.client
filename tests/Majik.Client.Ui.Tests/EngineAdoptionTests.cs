@@ -325,4 +325,26 @@ public class EngineAdoptionTests
         CardFace.ForStackItem(new StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Wear // Tear", false), new FaceCards())
             .ManaCost.Should().Be("{1}{R} // {W}");
     }
+
+    [Fact]
+    public void ManaPick_ListsWhatEachChosenSourceMakes_AgainstTheEnginesCost()
+    {
+        ManaPick.Symbols("R").Should().Be("{R}");
+        ManaPick.Symbols("WUBRG").Should().Be("{W}/{U}/{B}/{R}/{G}");
+        ManaPick.ChosenLine([], "{1}{G}").Should().BeNull();
+        ManaPick.ChosenLine([("Forest", "G"), ("Treasure", "WUBRG")], "{1}{G}")
+            .Should().Be("Chosen 2: Forest {G}, Treasure {W}/{U}/{B}/{R}/{G}  ·  cost {1}{G}");
+        ManaPick.ChosenLine([("Forest", "G")], null).Should().Be("Chosen 1: Forest {G}");
+    }
+
+    [Fact]
+    public void XChooser_ForAPayXLifeSpell_TalksAboutLife()
+    {
+        // CR 119.4 / 601.2b: Toxic Deluge's X is life, not mana.
+        XCopy.For("Choose X (at least 0)", null, "Toxic Deluge",
+                "As an additional cost to cast this spell, pay X life.\nAll creatures get -X/-X until end of turn.", 17)
+            .Should().Be(("X is the life you pay for Toxic Deluge.", "You have 17 life."));
+        XCopy.For("Choose X (0-3)", 3, "Green Sun's Zenith", "Search your library for a green creature card with mana value X or less", 17)
+            .Should().Be(("Choose X (0-3)", "You can afford up to 3."));
+    }
 }

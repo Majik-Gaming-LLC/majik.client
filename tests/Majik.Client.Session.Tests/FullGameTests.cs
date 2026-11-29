@@ -22,9 +22,10 @@ public abstract class FullGameTests(ITestOutputHelper output)
     {
         EndedMessage ended;
         var answerer = new SimplePromptAnswerer(policy);
+        var reversals = new CastReversals();
         try
         {
-            ended = await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed), answerer);
+            ended = await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed), answerer, reversals: reversals);
         }
         catch (FullGameFailure failure) when (KnownStuckGames.IntermittentFault(failure.Message) is { } reason)
         {
@@ -35,6 +36,9 @@ public abstract class FullGameTests(ITestOutputHelper output)
         }
         // A cast that changed nothing is reported, not failed (the engine item is the fix).
         foreach (var finding in answerer.Findings) output.WriteLine($"FINDING {deck} vs {botDeck} seed {seed}: {finding}");
+        // The bot's casts the engine took back (it proposed a cast it could not finish).
+        if (reversals.Bot.Count > 0)
+            output.WriteLine($"BOT REVERSALS {reversals.Bot.Count} {deck} vs {botDeck} seed {seed} {policy}: {string.Join(", ", reversals.Bot)}");
         ended.Outcome.Should().BeOneOf(GameOutcome.Won, GameOutcome.Lost, GameOutcome.Draw);
     }
 }

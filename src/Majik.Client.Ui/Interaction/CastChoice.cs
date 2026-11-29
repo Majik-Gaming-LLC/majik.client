@@ -37,9 +37,12 @@ public abstract record CastChoice
     public static string RowText(CastOptionDto option)
     {
         ArgumentNullException.ThrowIfNull(option);
+        // The option's cost is the true total (engine #3833: taxes, reductions and minimums,
+        // CR 601.2f); a label that names the printed cost ("Evoke Solitude for {R/W}{R/W}") gets
+        // the total beside it when the two differ.
         var cost = option.ManaCost;
-        return option.Label.Contains('{', StringComparison.Ordinal) || cost.Length == 0 || cost == "{0}"
-            ? option.Label : $"{option.Label}  {cost}";
+        if (cost.Length == 0 || cost == "{0}" || option.Label.Contains(cost, StringComparison.Ordinal)) return option.Label;
+        return option.Label.Contains('{', StringComparison.Ordinal) ? $"{option.Label}  (total {cost})" : $"{option.Label}  {cost}";
     }
 
     /// <summary>The castable cards a zone pile offers (graveyard or exile), for its glow and count.</summary>

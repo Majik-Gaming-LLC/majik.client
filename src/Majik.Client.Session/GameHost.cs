@@ -10,10 +10,13 @@ namespace Majik.Client.Session;
 /// <param name="ConfigureFacade">Runs after the facade is built and subscribed, before the engine starts.</param>
 /// <param name="OnEngineCallback">Runs at the top of every engine callback (prompt or event).</param>
 /// <param name="AliceDeckCards">Replaces the Alice seat's built-in deck with this card list (no sideboard).</param>
+/// <param name="BobDeckCards">Replaces the Bob seat's built-in deck with this card list (no sideboard);
+/// a bot seat keeps its deck name for its strategy.</param>
 internal sealed record SessionTestHooks(
     Action<GameFacade>? ConfigureFacade = null,
     Action? OnEngineCallback = null,
-    IReadOnlyList<string>? AliceDeckCards = null);
+    IReadOnlyList<string>? AliceDeckCards = null,
+    IReadOnlyList<string>? BobDeckCards = null);
 
 /// <summary>
 /// Owns one engine game: the <see cref="GameFacade"/>, the background task running it, fault
@@ -122,11 +125,14 @@ public sealed class GameHost : IAsyncDisposable
             aliceDeck: hooks.AliceDeckCards is { } custom
                 ? BuiltInDecks.BuildCards(repo, "(custom)", custom)
                 : BuiltInDecks.BuildMain(repo, o.Alice.Deck),
-            bobDeck: BuiltInDecks.BuildMain(repo, o.Bob.Deck),
+            bobDeck: hooks.BobDeckCards is { } customBob
+                ? BuiltInDecks.BuildCards(repo, "(custom)", customBob)
+                : BuiltInDecks.BuildMain(repo, o.Bob.Deck),
             cardRepo: repo);
         if (hooks.AliceDeckCards == null)
             facade.PopulateSideboard(facade.Alice, BuiltInDecks.BuildSideboard(repo, o.Alice.Deck));
-        facade.PopulateSideboard(facade.Bob, BuiltInDecks.BuildSideboard(repo, o.Bob.Deck));
+        if (hooks.BobDeckCards == null)
+            facade.PopulateSideboard(facade.Bob, BuiltInDecks.BuildSideboard(repo, o.Bob.Deck));
 
         var host = new GameHost(facade, o, hooks);
         foreach (var seat in new[] { Seat.Alice, Seat.Bob })

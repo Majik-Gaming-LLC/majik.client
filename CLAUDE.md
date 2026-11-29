@@ -100,7 +100,13 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the prompt lists no sources) as Selectable, so they are clickable and in the Tab ring. With
   `CanAutoPay` false (a Treasure-only cost, an attack tax, escalate) there is never a one-click
   or automatic pay, even with the AutoPayMana setting: pick sources, then "Pay with N chosen",
-  or Cancel / Esc (gallery 43d).
+  or Cancel / Esc (gallery 43d). While picking, Enter or Space on a focused lit source picks it
+  (Space elsewhere pays), and the info line lists what each chosen source can make against the
+  engine's cost (`Ui.Interaction.ManaPick`: "Chosen 2: Forest {G}, Treasure {W}/{U}/{B}/{R}/{G} ·
+  cost {1}{G}"; no client judgement of what pays; gallery 43e).
+- The X chooser's words come from the spell being cast (`Ui.Interaction.XCopy`): a "pay X life"
+  spell (Toxic Deluge, CR 119.4) reads "X is the life you pay for Toxic Deluge" and "You have N
+  life."; otherwise the engine's mana bound (gallery 39b).
 - A split half, fused card or adventure on the stack is named for its face (engine #3813):
   `CardFace.ForStackItem` draws that face (`ICardInfoService.GetFace`: the face's part of the
   joined cost and type line) when the whole-card lookup misses.
@@ -200,7 +206,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Cast options (CR 601.2b, `LegalActionsDto.CastOptions`, `PriorityPrompt.OptionsFor` /
   `CastableFrom`): `Ui.Interaction.CastChoice` reads them; one way casts at once with its id
   (`Intents.Cast(id, optionId)`), several ways open a "How do you cast it?" sheet with the
-  engine's labels in its order (`CastChoice.RowText` adds the cost when the label has none;
+  engine's labels in its order (`CastChoice.RowText` adds the cost when the label has none, and the
+  true total, engine #3833, beside a label naming a different printed cost: "... {R}  (total {1}{R})";
   rows tagged `cast:<option id>`; Cancel / Esc closes it). Cards castable from your graveyard or
   exile light that pile (`V.ZoneLit`, gold, with a count disc); the pile joins the Tab ring and
   its viewer lights those cards (tagged with their id) and casts on click / Enter. A two-faced card's
@@ -504,7 +511,13 @@ cast with no choosable mode or no target offers `CancelCastCommand`, and the scr
 the cast back).
 `AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
 step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
-`DeckPromptCensusTests`: the owner's decks (Yawg and Burn) in both seats, seeds 1-20. Every prompt
-must classify (never `UnknownPrompt`), and the test output is a census of what the games reached
-(prompt kinds, non-normal cast options, abilities, choices, targets, modes): read it to see which
-of the decks' mechanics a game exercised.
+`DeckPromptCensusTests`: the owner's decks (Yawg and Burn), main deck and sideboard, in both
+seats: 20 main-deck games, then sideboard-heavy games (`SessionTestHooks.AliceDeckCards` /
+`BobDeckCards`: the bot plays its whole sideboard, the human every card of its 75 not yet seen)
+until every card of the human's 75 was cast or played and the named mechanics were reached
+(Toxic Deluge's X, an opponent's Sheoldred's Edict pick, a modal spell's mode then targets), at
+most 60. Every prompt must classify (never `UnknownPrompt`). The output is a census (prompt kinds,
+options, choices), a per-card table (`CARD name | uses | how | prompts it produced`), the bot's
+casts and its reversed casts per game (`CastReversals`; the full-game suite prints `BOT REVERSALS`).
+`CastCostCheck` (in the census and `TaxedCastCostTests`, a bot deck of Thalia and Trinisphere)
+asserts that a cast option's cost is what the following mana prompt asks (engine #3833, CR 601.2f).

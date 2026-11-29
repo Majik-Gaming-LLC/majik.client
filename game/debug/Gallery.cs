@@ -560,6 +560,10 @@ public static class DemoBoards
 
         // Number entry.
         yield return ("39-number-x", board, P(me, "ChooseXCommand") with { MinX = 0, MaxX = 3 });
+        // X paid in life (Toxic Deluge, CR 119.4): the engine gives no bound; the words say life.
+        var deluge = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Toxic Deluge") { Targets = [], IsBeingCast = true };
+        yield return ("39b-number-x-life", State(stack: [deluge]) with { PriorityPlayerId = null },
+            P(me, "ChooseXCommand") with { MinX = 0, ExpectedKinds = ["ChooseXCommand", "CancelCastCommand"] });
         yield return ("40-number-damage-division", board, P(me, "ChooseDamageDivisionCommand") with
         {
             DamageDivisionView = new DamageDivisionViewDto("Arc Lightning", 3,
@@ -950,6 +954,14 @@ public static class DemoBoards
         // AutoPayAvailable false): no one-click pay; your untapped mana sources are lit to pick.
         var treasure = C("Treasure", "", ["Artifact"], mana: "WUBRG");
         yield return ("43d-pay-mana-pick-sources", State(myField: [lavamancer, swiftspear, treasure, .. myLands]) with { PriorityPlayerId = null },
+            P(me, "ChooseManaCommand") with
+            {
+                ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
+                ManaPayment = new ManaPaymentViewDto(null, lavamancer.InstanceId, "Grim Lavamancer", "{R}", "{R}", AutoPayAvailable: false),
+            });
+        // The same, with the Treasure picked: what it can make against the cost.
+        Clicks["43e-pay-mana-picked"] = treasure.InstanceId;
+        yield return ("43e-pay-mana-picked", State(myField: [lavamancer, swiftspear, treasure, .. myLands]) with { PriorityPlayerId = null },
             P(me, "ChooseManaCommand") with
             {
                 ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],

@@ -18,9 +18,12 @@ internal static class FullGameRunner
     /// a rejected command, a fault or <see cref="Silence"/> without progress.</summary>
     public static async Task<EndedMessage> PlayAsync(LocalGameOptions options, SimplePromptAnswerer answerer,
         Action<PromptDto, GameCommand>? answered = null,
-        Action<PromptDto, GameCommand, GameStateDto>? answeredWithState = null)
+        Action<PromptDto, GameCommand, GameStateDto>? answeredWithState = null,
+        SessionTestHooks? hooks = null,
+        CastReversals? reversals = null,
+        Action<EventDto>? onEvent = null)
     {
-        await using var session = LocalGameSession.Start(options);
+        await using var session = LocalGameSession.Start(options, hooks ?? new SessionTestHooks());
         var silence = Stopwatch.StartNew();
         PromptDto? lastPrompt = null;
         var turn = 0;
@@ -39,6 +42,11 @@ internal static class FullGameRunner
                 continue;
             }
             silence.Restart();
+            if (message is EventMessage { Event: var seen })
+            {
+                reversals?.See(seen);
+                onEvent?.Invoke(seen);
+            }
 
             switch (message)
             {
@@ -49,6 +57,7 @@ internal static class FullGameRunner
 
                 case PromptMessage { Prompt: var prompt }:
                     lastPrompt = prompt;
+                    reversals?.SetHuman(prompt.PlayerId);
                     prompts++;
                     var state = session.GetState() ?? throw Fail("no state at a prompt", prompt);
                     GameCommand command;
@@ -89,3 +98,34 @@ internal static class FullGameRunner
 
 /// <summary>A scripted-human game that did not complete. The message carries deck, seed, turn and prompt JSON.</summary>
 public sealed class FullGameFailure(string message) : Exception(message);
+
+/// <summary>Casts the engine took back (CR 732.1: the card went to the stack and came back to the
+/// zone it was cast from with no <c>SpellCastEvent</c>), counted per player from the event stream.</summary>
+public sealed class CastReversals
+{
+    private readonly Dictionary<Guid, (string From, Guid? Owner, string Name)> _casting = new();
+    /// <summary>The scripted human's player id (from its first prompt).</summary>
+    public Guid? HumanId { get; private set; }
+
+    /// <summary>The opponent's (the bot's) reversed casts, by card name, in order.</summary>
+    public List<string> Bot { get; } = [];
+
+    /// <summary>The scripted human's (it cancels casts on purpose, e.g. no legal target).</summary>
+    public List<string> Human { get; } = [];
+
+    internal void SetHuman(Guid playerId) => HumanId ??= playerId;
+
+    internal void See(EventDto e)
+    {
+        var p = e.Payload;
+        static string? Str(JsonElement p, string k) => p.ValueKind == JsonValueKind.Object && p.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        static Guid? Id(JsonElement p, string k) => Guid.TryParse(Str(p, k), out var g) ? g : null;
+        if (e.Type == "SpellCastEvent" && Id(p, "cardId") is { } cast) _casting.Remove(cast);
+        if (e.Type != "CardMovedEvent" || Id(p, "cardId") is not { } card) return;
+        var from = Str(p, "from");
+        var to = Str(p, "to");
+        if (to == "Stack" && from != null && from != "Stack") _casting[card] = (from, Id(p, "ownerId"), Str(p, "cardName") ?? "?");
+        else if (from == "Stack" && _casting.Remove(card, out var c) && c.From == to)
+            (c.Owner is { } o && o == HumanId ? Human : Bot).Add(c.Name);
+    }
+}

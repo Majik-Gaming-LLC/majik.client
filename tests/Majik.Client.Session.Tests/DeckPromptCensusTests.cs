@@ -8,76 +8,237 @@ using Xunit.Abstractions;
 namespace Majik.Client.Session.Tests;
 
 /// <summary>
-/// The owner's two decks (Yawg and Burn) played by the scripted player (<see cref="AnswerPolicy.Thorough"/>:
-/// it also activates every ability offered) in both seats: every prompt
-/// it meets is one the client classifies (never <see cref="UnknownPrompt"/>), and the test output
-/// is a census of what the games reached (prompt kinds, cast options by card and kind, abilities
-/// activated, choice labels), so a reviewer can see which of the decks' mechanics a game exercised.
+/// The owner's two decks (Yawg and Burn), main deck and sideboard (the 75), played by the scripted
+/// player (<see cref="AnswerPolicy.Thorough"/>: it also activates every ability offered) in both
+/// seats. Every prompt it meets must be one the client classifies (never <see cref="UnknownPrompt"/>);
+/// every card of the human's 75 must be cast or played; and the mechanics the owner named must be
+/// reached in a real game (not inferred): the pay-X-life chooser (Toxic Deluge), the pick an
+/// opponent's edict asks for (Sheoldred's Edict), and a modal spell's mode followed by its targets.
+/// <para>First the main decks (seeds 1-20); then sideboard-heavy variants (the bot plays its whole
+/// sideboard; the human plays every card of its 75 not yet seen, three copies each, then main-deck
+/// filler) until everything is seen or <see cref="MaxVariantGames"/> is reached. The output is a
+/// census (prompt kinds, options, choices), a per-card table (how often cast or played, the
+/// prompts it produced) and the bot's reversed casts per game.</para>
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]
 public sealed class DeckPromptCensusTests(ITestOutputHelper output)
 {
+    private const int MainGames = 20;
+    private const int MaxVariantGames = 60;
+
+    /// <summary>What a pairing must reach, by the human's deck.</summary>
+    private static readonly Dictionary<string, string[]> Required = new()
+    {
+        ["Yawg"] = ["x: Toxic Deluge", "modes: Sheoldred's Edict"],
+        ["Burn"] = ["pick: bot's Sheoldred's Edict", "modal targets: Boros Charm"],
+    };
+
+    private static readonly HashSet<Type> Unattributed =
+        [typeof(PriorityPrompt), typeof(MulliganPrompt), typeof(AttackersPrompt), typeof(BlockersPrompt)];
+
     [Theory]
     [InlineData("Yawg", "Burn")]
     [InlineData("Burn", "Yawg")]
-    public async Task EveryPrompt_IsOneTheClientClassifies(string deck, string botDeck)
+    public async Task EveryCardOfThe75_IsPlayed_AndEveryPromptClassifies(string deck, string botDeck)
     {
+        var main = BuiltInDecks.GetCardNames(deck);
+        var side = BuiltInDecks.GetSideboardNames(deck);
+        var seventyFive = main.Concat(side).Distinct().OrderBy(n => n, StringComparer.Ordinal).ToList();
         var census = new SortedDictionary<string, int>(StringComparer.Ordinal);
-        var unknown = new List<string>();
-        void Count(string key) => census[key] = census.GetValueOrDefault(key) + 1;
-
-        for (var seed = 1; seed <= 20; seed++)
+        var perCard = seventyFive.ToDictionary(n => n, _ => new CardRecord(), StringComparer.Ordinal);
+        // A game names a card as it is printed in the pool ("Walking Ballista" for the deck's
+        // "Assaultron Invader") and a split card by the half being cast ("Wear").
+        var canon = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var n in seventyFive)
         {
+            canon[n] = n;
+            canon.TryAdd(Majik.Core.CardData.CardNameAliases.Resolve(n), n);
+            foreach (var half in n.Split(" // ")) canon.TryAdd(half, n);
+        }
+        string Canon(string name) => canon.GetValueOrDefault(name, name);
+        var facts = new HashSet<string>(StringComparer.Ordinal);
+        var unknown = new List<string>();
+        var reversalLines = new List<string>();
+        var botCasts = new SortedDictionary<string, int>(StringComparer.Ordinal);
+        var costs = new CastCostCheck();
+        void Count(string key) => census[key] = census.GetValueOrDefault(key) + 1;
+        IEnumerable<string> Unseen() => seventyFive.Where(n => perCard[n].Uses == 0);
+        bool Done() => !Unseen().Any() && Required[deck].All(facts.Contains);
+
+        async Task Play(int seed, SessionTestHooks? hooks)
+        {
+            string? lastAction = null;
+            // The top of the stack as last seen: an object resolving is off the stack, so a
+            // prompt during its resolution (an opponent's edict asking you to pick) belongs to it.
+            string? lastTop = null;
+            string? modeChosenFor = null;
+            var reversals = new CastReversals();
             await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed, MaxTurns: 20),
                 new SimplePromptAnswerer(AnswerPolicy.Thorough),
                 answeredWithState: (prompt, command, state) =>
                 {
                     var names = Names(state);
                     string Name(Guid id) => names.GetValueOrDefault(id, "?");
+                    var me = prompt.PlayerId;
                     var model = PromptClassifier.Classify(prompt);
+                    costs.Saw(prompt, command, state, Name);
                     if (model is UnknownPrompt) unknown.Add($"seed {seed}: {string.Join("/", prompt.ExpectedKinds)} {prompt.Label}");
                     Count($"prompt  {model.GetType().Name} [{string.Join("/", prompt.ExpectedKinds)}]");
-                    foreach (var id in (prompt.LegalActions?.CastableCardIds ?? []).Distinct())
-                        Count($"castable {Name(id)}");
                     foreach (var o in prompt.LegalActions?.CastOptions ?? [])
                         if (o.Kind != "Normal") Count($"offer   {o.Kind}: {Name(o.CardInstanceId)}");
-                    foreach (var a in prompt.LegalActions?.ActivatableAbilities ?? [])
-                        Count($"offer   ability {a.Kind}: {Name(a.PermanentInstanceId)}");
-                    if (prompt.ChoiceView is { } cv)
-                        Count($"choice  {cv.Kind} {cv.Min}-{cv.Max}: {prompt.Label}");
+                    if (prompt.ChoiceView is { } cv) Count($"choice  {cv.Kind} {cv.Min}-{cv.Max}: {prompt.Label}");
                     if (prompt.YesNoView is { } yn) Count($"yes/no  {yn.Question}");
                     if (prompt.Notice is { } notice) Count($"notice  {notice}");
                     if (prompt.ManaPayment is { AutoPayAvailable: false } pay) Count($"mana    no auto-pay: {pay.SourceName} {pay.TotalCost}");
                     if (model is ChoicePrompt cp && cp.Options.Count > 0)
                         Count($"options {cp.Kind}: {string.Join(", ", cp.Options.Select(o => o.Kind).Distinct())}");
+
+                    // The card a prompt belongs to: what is being paid for, else the top of the
+                    // stack (the opponent's marked "bot's"), else the human's last action.
+                    string? subject = null;
+                    var top = state.Stack.Count > 0 ? state.Stack[^1] : null;
+                    var topName = top is null ? null
+                        : (top.ControllerId is { } tc && tc != me ? "bot's " : "")
+                          + (top.SourceCardId is { } src && names.TryGetValue(src, out var n) ? n : top.Description);
+                    if (topName != null) lastTop = topName;
+                    else if (model is PriorityPrompt) lastTop = null;
+                    if (!Unattributed.Contains(model.GetType()))
+                    {
+                        subject = prompt.ManaPayment?.SourceName ?? topName ?? lastTop ?? lastAction;
+                        var what = model switch
+                        {
+                            ChooseXPrompt x => $"X {x.Min}..{x.Max?.ToString() ?? "?"} \"{prompt.Label}\"",
+                            ChoicePrompt c2 => $"{c2.Kind} \"{prompt.Label}\" [{string.Join(", ", c2.Options.Select(o => o.Kind).Distinct())}]",
+                            _ => model.GetType().Name.Replace("Prompt", "", StringComparison.Ordinal),
+                        };
+                        if (subject != null)
+                        {
+                            var key = Canon(subject.StartsWith("bot's ", StringComparison.Ordinal) ? subject[6..] : subject);
+                            var mine = !subject.StartsWith("bot's ", StringComparison.Ordinal);
+                            if (perCard.TryGetValue(key, out var rec))
+                                rec.Prompts[(mine ? "" : "vs bot's: ") + what] = rec.Prompts.GetValueOrDefault((mine ? "" : "vs bot's: ") + what) + 1;
+                            else Count($"other   {subject}: {what}");
+                        }
+                        if (model is ChooseXPrompt) { facts.Add($"x: {subject}"); Count($"x       {subject}: \"{prompt.Label}\" min {prompt.MinX} max {prompt.MaxX?.ToString() ?? "none"}"); }
+                        if (model is ChoicePrompt { Kind: "PickOne" or "PickN" } && subject?.StartsWith("bot's ", StringComparison.Ordinal) == true)
+                            facts.Add($"pick: {subject}");
+                        if (model is TargetsPrompt && modeChosenFor != null && modeChosenFor == subject) facts.Add($"modal targets: {subject}");
+                    }
+
                     switch (command)
                     {
                         case CastSpellCommand c:
-                            Count($"cast    {Name(c.CardInstanceId)} ({c.CastOptionId ?? "normal"}){(c.XValue is int x ? $" X={x}" : "")}");
+                            lastAction = Name(c.CardInstanceId);
+                            Use(lastAction, $"cast ({c.CastOptionId?.Split(':')[0] ?? "normal"})");
                             break;
-                        case ActivateAbilityCommand c:
-                            Count($"ability {Name(c.PermanentInstanceId)}");
+                        case PlayLandCommand l:
+                            lastAction = Name(l.LandInstanceId);
+                            Use(lastAction, "play");
                             break;
-                        case ActivateLoyaltyAbilityCommand c:
-                            Count($"loyalty {Name(c.PermanentInstanceId)}");
+                        case ActivateAbilityCommand a:
+                            lastAction = Name(a.PermanentInstanceId);
+                            Use(lastAction, "ability");
+                            break;
+                        case ActivateLoyaltyAbilityCommand a:
+                            lastAction = Name(a.PermanentInstanceId);
+                            Use(lastAction, "loyalty");
                             break;
                         case ChooseModeCommand m:
-                            Count($"mode    {prompt.ModeOptions?.FirstOrDefault(o => o.Index == m.ModeIndex)?.Text ?? m.ModeIndex.ToString()}");
+                            modeChosenFor = subject;
+                            facts.Add($"modes: {subject}");
+                            Count($"mode    {subject}: {prompt.ModeOptions?.FirstOrDefault(o => o.Index == m.ModeIndex)?.Text ?? m.ModeIndex.ToString()}");
                             break;
-                        case ChoiceCommand:
-                            Count($"answer  choice: {prompt.Label}");
-                            break;
-                        case ChooseTargetsCommand t:
-                            Count($"targets {prompt.Label}: {string.Join(", ", t.TargetInstanceIds.Select(Name))}");
+                        case ChoiceCommand when prompt.ModeOptions is { Count: > 0 }:
+                            modeChosenFor = subject;
+                            facts.Add($"modes: {subject}");
                             break;
                     }
+                },
+                hooks: hooks,
+                reversals: reversals,
+                onEvent: e =>
+                {
+                    if (e.Type == "SpellCastEvent" && e.Payload.TryGetProperty("cardName", out var cn) && cn.ValueKind == JsonValueKind.String
+                        && e.Payload.TryGetProperty("controllerId", out var pid) && pid.GetString() is { } who && reversals.HumanId is { } h && !string.Equals(who, h.ToString(), StringComparison.OrdinalIgnoreCase))
+                        botCasts[cn.GetString()!] = botCasts.GetValueOrDefault(cn.GetString()!) + 1;
                 });
+            reversalLines.Add($"seed {seed,3}{(hooks is null ? "" : " (75)")}: bot {reversals.Bot.Count}"
+                + (reversals.Bot.Count > 0 ? $" [{string.Join(", ", reversals.Bot)}]" : "")
+                + $", human {reversals.Human.Count}");
         }
 
+        void Use(string card, string how)
+        {
+            if (!perCard.TryGetValue(Canon(card), out var rec)) return;
+            rec.Uses++;
+            rec.How[how] = rec.How.GetValueOrDefault(how) + 1;
+        }
+
+        for (var seed = 1; seed <= MainGames; seed++) await Play(seed, null);
+        var variants = 0;
+        for (; variants < MaxVariantGames && !Done(); variants++)
+        {
+            var seed = 101 + variants;
+            await Play(seed, new SessionTestHooks(
+                AliceDeckCards: Variant(deck, Unseen().ToList(), copies: 3, seed),
+                BobDeckCards: Variant(botDeck, BuiltInDecks.GetSideboardNames(botDeck).Distinct().ToList(), copies: 2, seed)));
+        }
+
+        output.WriteLine($"== {deck} (human) vs {botDeck} (bot): {MainGames} main-deck games, {variants} sideboard games");
+        output.WriteLine("== census");
         foreach (var (key, n) in census) output.WriteLine($"{n,5}  {key}");
+        output.WriteLine($"== the 75 of {deck}: uses | how | prompts it produced");
+        foreach (var name in seventyFive)
+        {
+            var r = perCard[name];
+            var where = main.Contains(name) ? (side.Contains(name) ? "main+side" : "main") : "side";
+            output.WriteLine($"CARD {name} ({where}) | {r.Uses} | {string.Join(", ", r.How.Select(h => $"{h.Key} x{h.Value}"))} | "
+                + string.Join("; ", r.Prompts.Select(p => $"{p.Key} x{p.Value}")));
+        }
+        output.WriteLine($"== the bot's casts ({botDeck})");
+        foreach (var (name, n) in botCasts) output.WriteLine($"{n,5}  {name}");
+        output.WriteLine("== facts");
+        foreach (var f in facts.Order(StringComparer.Ordinal)) output.WriteLine($"FACT {f}");
+        output.WriteLine($"== cast option cost = mana prompt cost (engine #3833): {costs.Matches.Values.Sum()} agree, {costs.Taxed} taxed, {costs.Mismatches.Count} differ");
+        foreach (var m in costs.Mismatches) output.WriteLine($"COST MISMATCH {m}");
+        foreach (var (pair, n) in costs.Matches) output.WriteLine($"COST {n,4}  {pair}");
+        output.WriteLine("== the bot's reversed casts per game");
+        foreach (var line in reversalLines) output.WriteLine($"REVERSALS {line}");
+
         unknown.Should().BeEmpty("every prompt the decks reach must be one the client can show");
+        costs.Mismatches.Should().BeEmpty("the cost a cast option shows is what its mana prompt asks (engine #3833)");
+        Unseen().Should().BeEmpty("every card of the 75 must be cast or played in a real game");
+        Required[deck].Where(r => !facts.Contains(r)).Should().BeEmpty("these mechanics must be reached in a real game, not inferred");
     }
+
+    private sealed class CardRecord
+    {
+        public int Uses;
+        public SortedDictionary<string, int> How { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, int> Prompts { get; } = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>A 60-card list: the deck's lands, then <paramref name="first"/> (each name
+    /// <paramref name="copies"/> times, lands skipped), then the main deck's other spells in a seeded
+    /// order, at most four of a name.</summary>
+    private static List<string> Variant(string deck, IReadOnlyList<string> first, int copies, int seed)
+    {
+        var main = BuiltInDecks.GetCardNames(deck);
+        var lands = main.Where(IsLand).ToList();
+        var spells = new List<string>();
+        int Have(string n) => spells.Count(s => s == n);
+        var slots = 60 - lands.Count;
+        foreach (var name in first.Where(n => !IsLand(n)))
+            for (var i = 0; i < copies && spells.Count < slots; i++) spells.Add(name);
+        var rng = new Random(seed);
+        foreach (var name in main.Where(n => !IsLand(n)).OrderBy(_ => rng.Next()))
+            if (spells.Count < slots && Have(name) < 4) spells.Add(name);
+        return [.. lands, .. spells];
+    }
+
+    private static bool IsLand(string name) =>
+        CardPool.Value.GetByName(name)?.TypeLine.Contains("Land", StringComparison.Ordinal) == true;
 
     // Instance id to name for every card the state shows (any zone, nested or not).
     private static Dictionary<Guid, string> Names(GameStateDto state)

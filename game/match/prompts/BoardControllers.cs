@@ -510,13 +510,16 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
         // today's wording from the stack.
         var spell = View.Stack.FirstOrDefault(s => s.ControllerId == View.ViewerId)?.Description;
         var heading = prompt.Heading ?? (spell != null ? $"Pay for {spell}" : "Pay the cost");
-        var info = new List<string>();
-        if (prompt.Remaining is { } remaining) info.Add(ManaBbcode.Pips(remaining));
-        if (_sources.Count > 0) info.Add("[b]Chosen:[/b] " + string.Join(", ", _sources.Select(NameOf)));
+        // What each chosen source can make, against the engine's cost (the engine decides at payment).
+        var chosen = _sources
+            .Select(id => View.You.Battlefield.FirstOrDefault(c => c.InstanceId == id) is { } c ? (NameOf(id), c.ProducedManaColors) : (NameOf(id), ""))
+            .ToList();
+        var info = ManaPick.ChosenLine(chosen, prompt.Raw.ManaPayment?.RemainingCost) ?? prompt.Remaining;
         Cluster.Set(heading,
             prompt.CanAutoPay ? "Pay automatically, or click your lands and other mana sources to choose them."
-                : "This cost can't be paid automatically: click the mana sources to use (lit), then pay." + (prompt.CanCancel ? " Esc cancels." : ""),
-            info.Count == 0 ? null : string.Join(System.Environment.NewLine, info));
+                : "This cost can't be paid automatically: pick the lit mana sources (click, or Enter / Space on one), then pay."
+                  + (prompt.CanCancel ? " Esc cancels." : ""),
+            info == null ? null : ManaBbcode.Pips(info));
         var actions = new List<SecondaryAction>();
         if (prompt.CanAutoPay)
         {
@@ -531,6 +534,19 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
     public override void Cancel()
     {
         if (prompt.CanCancel) Submit(Intents.CancelCast());
+    }
+
+    // Picking by hand (no auto-pay): Space on a focused lit source picks it, as Enter does;
+    // anywhere else Space pays with what is chosen.
+    public override void Primary()
+    {
+        if (!prompt.CanAutoPay && Screen.GetViewport().GuiGetFocusOwner() is CardNode { Card: { Highlight: CardHighlight.Selectable } } node
+            && node.Zone == BoardZone.Battlefield)
+        {
+            CardClicked(node);
+            return;
+        }
+        base.Primary();
     }
 
     public override void CardClicked(CardNode node)

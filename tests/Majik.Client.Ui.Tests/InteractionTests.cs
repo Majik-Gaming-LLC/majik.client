@@ -369,6 +369,10 @@ public class InteractionTests
     [InlineData("Flashback — {2}{R}", "{2}{R}", "Flashback — {2}{R}")]
     [InlineData("Flashback — Sacrifice a Mountain", "{0}", "Flashback — Sacrifice a Mountain")]
     [InlineData("Exile Opt from your hand rather than pay Force of Negation's mana cost", "", "Exile Opt from your hand rather than pay Force of Negation's mana cost")]
+    // Engine #3833: the cost is the true total. Under Trinisphere a free pitch costs {3}; a
+    // printed-cost label gets the total beside it when they differ.
+    [InlineData("Exile Opt from your hand rather than pay Force of Negation's mana cost", "{3}", "Exile Opt from your hand rather than pay Force of Negation's mana cost  {3}")]
+    [InlineData("Cast Skewer the Critics for its spectacle cost {R}", "{1}{R}", "Cast Skewer the Critics for its spectacle cost {R}  (total {1}{R})")]
     public void CastChoice_RowText_AddsTheCost_OnlyWhenTheLabelHasNone(string label, string cost, string expected) =>
         CastChoice.RowText(new CastOptionDto("o", Guid.NewGuid(), "Hand", "Normal", cost, label)).Should().Be(expected);
 
