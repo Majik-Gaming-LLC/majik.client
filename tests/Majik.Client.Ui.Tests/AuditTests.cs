@@ -265,6 +265,17 @@ public class LayoutAuditRulesTests
     }
 
     [Fact]
+    public void RevealedOpponentHandCard_PeeksOverTheTopEdge_ButShowsItsBottom()
+    {
+        // #33: a revealed card sits among the backs, only its bottom 58 px below the top edge.
+        Check(Card("r", new Box(800, -42, 72, 100), BoardZone.OppHand)).Should().BeEmpty();
+        Check(Card("r", new Box(800, -80, 72, 100), BoardZone.OppHand))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.OnScreen);
+        Check(Card("a", new Box(800, -42, 72, 100), BoardZone.OppHand), Card("b", new Box(845, -42, 72, 100), BoardZone.OppHand))
+            .Should().NotContain(f => f.Rule == LayoutAuditRules.NoOverlap, "they overlap like the backs");
+    }
+
+    [Fact]
     public void VisibleFraction_IsTheShareOfHeightInView() =>
         LayoutAuditRules.VisibleFraction(new Box(0, 850, 10, 100), Screen).Should().BeApproximately(0.5f, 0.001f);
 

@@ -34,6 +34,21 @@ public partial class Match : Control
     private Control _oppLands = null!, _yourLands = null!;
     private Control _oppFront = null!;
     private Control _yourFront = null!;
+    private Control _oppOthers = null!, _yourOthers = null!;
+
+    // A half row takes its height only while it has tiles (#34), shared with its land row: both
+    // expand (lands first), each at least Tokens.CompactRowMin, so the creature rows keep theirs.
+    private void UpdateOthersRows()
+    {
+        foreach (var (others, lands, front, has) in new[] { (_oppOthers, _oppLands, _oppFront, Vm.View.Opponent.Others.Count > 0), (_yourOthers, _yourLands, _yourFront, Vm.View.You.Others.Count > 0) })
+        {
+            front.CustomMinimumSize = new Vector2(0, has ? Tokens.FrontRowMinShared : Tokens.FrontRowMin);
+            others.CustomMinimumSize = new Vector2(0, has ? Tokens.CompactRowMin : 0);
+            others.SizeFlagsVertical = has ? SizeFlags.ExpandFill : SizeFlags.Fill;
+            others.SizeFlagsStretchRatio = Tokens.CompactRowShare;
+            lands.CustomMinimumSize = new Vector2(0, has ? Tokens.LandRowMinShared : Tokens.LandRowMin);
+        }
+    }
     private Control _centre = null!;
 
     public MatchViewModel Vm { get; private set; } = null!;
@@ -128,6 +143,8 @@ public partial class Match : Control
         var table = new TableBackground().Full();
         AddChild(table);
         // --table=b1|b2: the arena surface (#27) in place of the teal table and its inlay.
+        // #34, owner to pick: --compact-tap=turn turns a tapped compact tile; default: dim and mark.
+        BoardView.CompactTapTurns = SessionHost.Instance.Args.Get("compact-tap") == "turn";
         var variant = SessionHost.Instance.Args.Get("table") switch
         {
             "b1" => TableVariant.B1,
@@ -154,10 +171,13 @@ public partial class Match : Control
 
         // ── Centre: the battlefield rows and the hand band ──────────────
         Control Region(float h) => new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0, h) };
-        var oppLands = _oppLands = Region(100);
-        _oppFront = Region(166);
-        _yourFront = Region(166);
-        var yourLands = _yourLands = Region(100);
+        var oppLands = _oppLands = Region(Tokens.LandRowMin);
+        _oppFront = Region(Tokens.FrontRowMin);
+        _yourFront = Region(Tokens.FrontRowMin);
+        var yourLands = _yourLands = Region(Tokens.LandRowMin);
+        // The half rows (#34): their height only while they hold tiles (UpdateOthersRows).
+        _oppOthers = Region(0);
+        _yourOthers = Region(0);
         // The band starts LiftPlayable below the room's top, so a raised (playable) card reaches
         // the room's top and no higher: it never covers your lands (layout audit, no-overlap).
         var handRoom = Region(Tokens.HandRoom);
@@ -171,7 +191,7 @@ public partial class Match : Control
         // creature rows stay next to the combat line (mockup).
         oppLands.SizeFlagsVertical = SizeFlags.ExpandFill;
         yourLands.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _centre = VBox(0, oppLands, _oppFront, Region(40), _yourFront, yourLands, handRoom).Expand(true, true);
+        _centre = VBox(0, oppLands, _oppOthers, _oppFront, Region(40), _yourFront, _yourOthers, yourLands, handRoom).Expand(true, true);
 
         // ── Right: stack and log above the action cluster ───────────────
         var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
@@ -210,8 +230,11 @@ public partial class Match : Control
             YourLands = yourLands,
             HandBand = handBand,
             StackColumn = stackRegion,
+            OppHand = _oppHand,
+            OppOthers = _oppOthers,
+            YourOthers = _yourOthers,
             // The hidden hand spans the centre column from its left edge (UpdateInlay).
-            OppLandsLimit = () => _oppHand.LeftEdge(Vm.View.Opponent.HandCount, _centre.Size.X) is float x ? _centre.GetGlobalRect().Position.X + x : null,
+            OppLandsLimit = () => _oppHand.LeftEdge(Vm.View.Opponent.HandRevealed, _centre.Size.X) is float x ? _centre.GetGlobalRect().Position.X + x : null,
         }.Full();
         Board.Destination = Destination;
         Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
@@ -454,6 +477,7 @@ public partial class Match : Control
     public void Redraw()
     {
         var v = Vm.View;
+        UpdateOthersRows();
         Board.Render(v, Vm.CurrentPrompt, _controller);
         RenderPlates(v);
         // Hidden by transparency, not Visible, so the column does not shift when a stack appears.
@@ -516,7 +540,7 @@ public partial class Match : Control
         // The opponent's hand over the top edge, across the battlefield column.
         _oppHand.Position = new Vector2(c.Position.X - o.X, 0);
         _oppHand.Size = new Vector2(c.Size.X, OppHandRow.Peek + 4);
-        _oppHand.SetCount(Vm.View.Opponent.HandCount);
+        _oppHand.SetHand(Vm.View.Opponent.HandRevealed);
     }
 
     private OppHandRow _oppHand = null!;
@@ -566,6 +590,8 @@ public partial class Match : Control
     public Rect2? HiddenHandRect => _oppHand.OccupiedGlobal;
 
     /// <summary>The audit area a control is: "preview" or "log".</summary>
+    public string? PreviewName => _preview.ShownName;
+
     public string? AreaName(Control c) => c == _preview.Card ? "preview" : c == _log ? "log" : null;
 
     // "On the stack" just above the top card, the info line just under it (inside the column).

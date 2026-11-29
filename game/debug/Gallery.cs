@@ -413,10 +413,10 @@ public static class DemoBoards
 
         GameStateDto State(IEnumerable<CardSnapshotDto>? myHand = null, IEnumerable<CardSnapshotDto>? myField = null,
             IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4,
-            IEnumerable<CardSnapshotDto>? myGrave = null) =>
+            IEnumerable<CardSnapshotDto>? myGrave = null, IEnumerable<CardSnapshotDto>? oppHandCards = null) =>
             new(Game, 6, "PreCombatMain", me,
                 [
-                    new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, Hiddens(oppHand),
+                    new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, oppHandCards != null ? Z(oppHandCards) : Hiddens(oppHand),
                         Z(oppField ?? [guide, eidolon, .. oppLands]), Z([C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
                         Hiddens(44), Z([])),
                     new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
@@ -527,6 +527,13 @@ public static class DemoBoards
             LegalActions = new LegalActionsDto([], [hand[3].InstanceId], []),
         });
         var revealed = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2) };
+        // Revealed hand cards (CR 701.20, #33): the engine sends a card the viewer may see in full,
+        // in its hand position (bg9m9r/majik#3637); the rest stay backs. Only the state decides.
+        var oppKnown = new[] { C("Searing Blaze", "{R}{R}", ["Instant"]), C("Skewer the Critics", "{2}{R}", ["Sorcery"]),
+            C("Boros Charm", "{R}{W}", ["Instant"]), C("Lightning Helix", "{R}{W}", ["Instant"]), Land("Sacred Foundry", "RW") };
+        yield return ("36b-opp-hand-one-revealed", State(oppHandCards: [Hidden(), Hidden(), oppKnown[0], Hidden(), Hidden()]), P(me, "PassPriorityCommand"));
+        yield return ("36c-opp-hand-all-revealed", State(oppHandCards: oppKnown), P(me, "PassPriorityCommand"));
+        yield return ("36d-opp-hand-reveal-ended", State(oppHand: 5), P(me, "PassPriorityCommand"));
         yield return ("36-modal-row-reveal", board, P(me, "ChooseFromRevealedCommand") with
         {
             RevealView = new RevealView(revealed, new HashSet<Guid> { revealed[0].InstanceId, revealed[2].InstanceId }, true, "Put a revealed card into your hand"),
@@ -755,6 +762,31 @@ public static class DemoBoards
         var tenLands = new[] { "Sacred Foundry", "Mountain", "Arid Mesa", "Inspiring Vantage", "Plains", "Sunbaked Canyon",
             "Battlefield Forge", "Rugged Prairie", "Clifftop Retreat", "Sundown Pass" }.Select(n => Land(n, "RW")).ToList();
         yield return ("50b-stress-opp-lands-hidden-hand", State(oppField: tenLands, oppHand: 7), P(me, "PassPriorityCommand"));
+        // #34: permanents that are neither creatures nor lands sit in a half row of compact tiles
+        // between the land and creature ranks (placement from current types only); identical
+        // tokens pile up with a count. Both sides; tapped tiles dim with a "Tapped" mark (or turn,
+        // with --compact-tap=turn).
+        CardSnapshotDto Clue(bool tapped = false) => C("Clue", "", ["Artifact"], tapped: tapped);
+        CardSnapshotDto Treasure(bool tapped = false) => C("Treasure", "", ["Artifact"], tapped: tapped);
+        yield return ("55-others-clues", State(myField: [swiftspear, drc, slickshot, .. myLands, Clue(), Clue(), Clue(tapped: true)],
+            oppField: [guide, eidolon, .. oppLands, Clue(), Clue()]), P(me, "PassPriorityCommand"));
+        var karn = C("Karn, the Great Creator", "{4}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 6 });
+        var chandra = C("Chandra, Torch of Defiance", "{2}{R}{R}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 4 });
+        yield return ("55b-others-treasures-enchantment-planeswalker", State(
+            myField: [swiftspear, .. myLands, Treasure(), Treasure(), Treasure(tapped: true), C("Leyline of the Void", "{2}{B}{B}", ["Enchantment"]), karn],
+            oppField: [guide, .. oppLands, chandra, C("Ensnaring Bridge", "{3}", ["Artifact"], tapped: true), Treasure()]), P(me, "PassPriorityCommand"));
+        CardSnapshotDto[] Crowd(bool tapped, CardSnapshotDto walker) =>
+        [
+            .. tenLands.Select((l, i) => l with { InstanceId = Guid.NewGuid(), Tapped = tapped && i % 3 == 0 }),
+            C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2), C("Dragon's Rage Channeler", "{R}", ["Creature"], 1, 1),
+            C("Goblin Guide", "{R}", ["Creature"], 2, 2, tapped: tapped), C("Eidolon of the Great Revel", "{R}{R}", ["Enchantment", "Creature"], 2, 2),
+            C("Ornithopter", "{0}", ["Artifact", "Creature"], 0, 2), C("Mutavault", "", ["Land", "Creature"], 2, 2),
+            walker, Clue(), Clue(), Clue(tapped), C("Leyline of the Void", "{2}{B}{B}", ["Enchantment"]),
+            C("Ensnaring Bridge", "{3}", ["Artifact"], tapped: tapped),
+        ];
+        yield return ("55c-others-crowded", State(myField: Crowd(false, karn), oppField: Crowd(false, chandra), oppHand: 5), P(me, "PassPriorityCommand"));
+        yield return ("55d-others-crowded-tapped", State(myField: Crowd(true, karn with { InstanceId = Guid.NewGuid() }),
+            oppField: Crowd(true, chandra with { InstanceId = Guid.NewGuid() }), oppHand: 5), P(me, "PassPriorityCommand"));
         var loneAttacker = guide with { Tapped = true };
         var noBlocks = State(myField: [.. myLands], oppField: [loneAttacker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         Hovers["54-no-blockers-bot-attacks"] = myLands[0].InstanceId;

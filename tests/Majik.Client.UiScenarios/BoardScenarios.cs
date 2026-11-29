@@ -149,6 +149,32 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     }
 
     [UiScenarioFact]
+    public void ARevealedOpponentHandCard_IsFaceUpInPlace_HoverableAndReachableByTab()
+    {
+        // CR 701.20: the engine sends the revealed card in full in its hand position; it is a
+        // face-up card among the backs, the preview shows it on hover, Tab reaches it.
+        using var app = Launch(On(Boards.OppHandOneRevealed));
+        var blaze = app.OpponentHand.Card("Searing Blaze");
+        blaze.Should().Exist();
+        app.Screen.ShouldMatchGolden("opp-hand-one-revealed");
+        app.Layout.ShouldBeClean();
+        blaze.Hover();
+        app.State.Preview.Should().Be("Searing Blaze");
+        blaze.Focus();
+        blaze.Should().HaveFocus();
+    }
+
+    [UiScenarioFact]
+    public void AWholeRevealedHand_ShowsEveryCard()
+    {
+        using var app = Launch(On(Boards.OppHandAllRevealed));
+        foreach (var name in new[] { "Searing Blaze", "Skewer the Critics", "Boros Charm", "Lightning Helix", "Sacred Foundry" })
+            app.OpponentHand.Card(name).Should().Exist();
+        app.Screen.ShouldMatchGolden("opp-hand-all-revealed");
+        app.Layout.ShouldBeClean();
+    }
+
+    [UiScenarioFact]
     public void OwnSpellOnTheStack_StopsOnResolve_WhenSomethingIsCastable()
     {
         // CR 117.3c: priority comes back to the caster; with a card to respond with, the client

@@ -403,4 +403,58 @@ public class MatchViewBuilderTests
         view.You.Hand.Single().IsHighlighted.Should().BeFalse();
         view.PriorityPlayerId.Should().BeNull();
     }
+
+    [Fact]
+    public void AnOpponentHandCardTheEngineSendsInFull_IsRevealed_InItsPosition()
+    {
+        // CR 701.20 / 402.3: the engine masks what the viewer may not see; a card it sends in
+        // full is one the viewer may see now. Nothing is remembered from events.
+        var me = Player(Me, "You", hand: Zone(Card("Bolt")));
+        var bot = Player(Bot, "Bot", hand: Zone(Hidden(), Card("Thoughtseize"), Hidden()));
+        var view = MatchViewBuilder.Build(State(Me, me, bot), Me, null);
+        view.Opponent.Hand.Select(c => c.IsRevealed).Should().Equal(false, true, false);
+        view.Opponent.Hand[1].Name.Should().Be("Thoughtseize");
+        view.Opponent.Hand[0].IsHidden.Should().BeTrue();
+        view.You.Hand[0].IsRevealed.Should().BeFalse("own cards are marked only when the engine says the opponent sees them (bg9m9r/majik#3637)");
+    }
+
+    [Fact]
+    public void ARevealEnds_WhenTheEngineMasksTheCardAgain()
+    {
+        var me = Player(Me, "You");
+        var revealed = MatchViewBuilder.Build(State(Me, me, Player(Bot, "Bot", hand: Zone(Card("Thoughtseize")))), Me, null);
+        var ended = MatchViewBuilder.Build(State(Me, me, Player(Bot, "Bot", hand: Zone(Hidden()))), Me, null);
+        revealed.Opponent.Hand[0].IsRevealed.Should().BeTrue();
+        ended.Opponent.Hand[0].IsRevealed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Placement_ComesOnlyFromCurrentTypes()
+    {
+        // #34: creature -> creatures; land (not a creature) -> lands; anything else -> the half row.
+        var me = Player(Me, "You", battlefield: Zone(
+            Card("Clue", "Artifact"), Creature("Grizzly Bears", 2, 2), Land("Forest"),
+            Card("Treasure", "Artifact"), Card("Ensnaring Bridge", "Artifact"), Card("Leyline of the Void", "Enchantment"),
+            Card("Karn, the Great Creator", "Legendary", "Planeswalker"), Card("Invasion of Tarkir", "Battle"),
+            Card("Ornithopter", "Artifact", "Creature"), Card("Mutavault", "Land", "Creature"),
+            Card("Kaito, Bane of Nightmares", "Legendary", "Planeswalker", "Creature")));
+        var view = MatchViewBuilder.Build(State(Me, me, Player(Bot, "Bot")), Me, null);
+        view.You.Creatures.Select(c => c.Name).Should().Equal("Grizzly Bears", "Ornithopter", "Mutavault", "Kaito, Bane of Nightmares");
+        view.You.Lands.Select(c => c.Name).Should().Equal("Forest");
+        view.You.Others.Select(c => c.Name).Should().Equal("Clue", "Treasure", "Ensnaring Bridge", "Leyline of the Void");
+        view.You.Attackables.Select(c => c.Name).Should().Equal("Karn, the Great Creator", "Invasion of Tarkir");
+    }
+
+    [Fact]
+    public void ATypeChange_MovesTheCard_WhenTheStateChanges()
+    {
+        var id = Guid.NewGuid();
+        CardSnapshotDto Kaito(params string[] types) => Card("Kaito, Bane of Nightmares", types) with { InstanceId = id };
+        var bot = Player(Bot, "Bot");
+        var yours = MatchViewBuilder.Build(State(Me, Player(Me, "You", battlefield: Zone(Kaito("Planeswalker", "Creature"))), bot), Me, null);
+        var not = MatchViewBuilder.Build(State(Me, Player(Me, "You", battlefield: Zone(Kaito("Planeswalker"))), bot), Me, null);
+        yours.You.Creatures.Should().ContainSingle(c => c.InstanceId == id);
+        not.You.Attackables.Should().ContainSingle(c => c.InstanceId == id);
+        not.You.Creatures.Should().BeEmpty();
+    }
 }

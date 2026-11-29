@@ -19,6 +19,26 @@ public class BoardTests
     }
 
     [Fact]
+    public void HalfRow_IdenticalTokens_PileWithACount_EachKeepsItsId()
+    {
+        // #34: three untapped Clues are one tile "x3"; a tapped one and a Treasure stand alone.
+        var clues = Enumerable.Range(0, 3).Select(_ => Make.Card("Clue")).ToList();
+        var groups = LandGroups.Group([.. clues, Make.Card("Clue", tapped: true), Make.Card("Treasure")]);
+        groups.Select(g => (g.Top.Name, g.Count)).Should().Equal(("Clue", 3), ("Clue", 1), ("Treasure", 1));
+        groups[0].Members.Select(m => m.InstanceId).Should().Equal(clues.Select(c => c.InstanceId), "a prompt can still pick any one");
+    }
+
+    [Fact]
+    public void APlaneswalkersLoyalty_IsItsPlaque_NotACounterBadge()
+    {
+        // CR 306.5b: the state projects loyalty as a "Loyalty" counter; it is the walker's number.
+        var walker = Make.Card("Karn, the Great Creator", land: false, counters: new() { ["Loyalty"] = 4, ["Oil"] = 1 });
+        var face = CardFace.From(walker, new Make.Cards());
+        face.CurrentLoyalty.Should().Be(4);
+        face.Counters.Should().Be("Oil ×1");
+    }
+
+    [Fact]
     public void Lands_DifferentHighlight_OrCounters_DoNotStack()
     {
         var groups = LandGroups.Group([

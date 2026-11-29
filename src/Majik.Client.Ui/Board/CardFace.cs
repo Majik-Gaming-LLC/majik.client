@@ -25,6 +25,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// <summary>Printed starting loyalty, else null.</summary>
     public int? Loyalty { get; init; }
 
+    /// <summary>Current loyalty on the battlefield (the state's "Loyalty" counter, CR 306.5b), shown
+    /// on the plaque instead of a counter badge; null elsewhere.</summary>
+    public int? CurrentLoyalty { get; init; }
+
     /// <summary>The type line names a land (display only).</summary>
     public bool IsLand => TypeLine.Contains("Land", StringComparison.Ordinal);
 
@@ -51,6 +55,9 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// ability's own panel; its printed text in the enlarged preview). Null when unknown or hidden.</summary>
     public CardFace? Source { get; init; }
 
+    /// <summary>The state's key for a planeswalker's loyalty (StateSnapshotter projects it, CR 306.5b).</summary>
+    public const string LoyaltyCounter = "Loyalty";
+
     public static CardFace From(CardView card, ICardInfoService cards)
     {
         ArgumentNullException.ThrowIfNull(card);
@@ -74,13 +81,14 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             type,
             info?.OracleText ?? "",
             pt,
-            CountersText(card.Counters),
+            CountersText(card.Counters.Where(c => c.Key != LoyaltyCounter).ToDictionary()),
             card.Name,
             false)
         {
             Tint = TintOf(info, type),
             PrintedPowerToughness = Printed(info),
             Loyalty = info?.Loyalty,
+            CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
         };
     }
 

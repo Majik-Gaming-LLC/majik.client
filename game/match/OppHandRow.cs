@@ -11,7 +11,8 @@ public partial class OppHandRow : Control
 {
     // The board's small-card size (Tokens.CardLand), 58% of it showing: clearly cards, not a sliver.
     public const float CardW = 72, CardH = 100, Peek = 58;
-    private int _count;
+    private IReadOnlyList<bool> _revealed = [];
+    private int _count => _revealed.Count;
     private readonly Label _more;
 
     public OppHandRow()
@@ -21,18 +22,25 @@ public partial class OppHandRow : Control
         AddChild(_more);
     }
 
-    public void SetCount(int count)
+    /// <summary>The hand, one flag per card in hand order: true for a card revealed to the viewer
+    /// (CR 701.20), drawn by the board as a face-up card in its box; the row draws only the backs.</summary>
+    public void SetHand(IReadOnlyList<bool> revealed)
     {
-        if (count == _count) return;
-        _count = count;
+        if (revealed.SequenceEqual(_revealed)) return;
+        _revealed = revealed.ToList();
         QueueRedraw();
     }
 
+    /// <summary>The layout for <paramref name="revealed"/> in a row <paramref name="width"/> wide.</summary>
+    public static HiddenHandLayout.Result Arrange(IReadOnlyList<bool> revealed, float width) =>
+        HiddenHandLayout.Layout(revealed, width, CardW, CardH, Peek);
+
     /// <summary>Left edge (local x) of what the row shows for <paramref name="count"/> cards in a row
     /// <paramref name="width"/> wide: the count label left of the backs. Null with no cards.</summary>
-    public float? LeftEdge(int count, float width)
+    public float? LeftEdge(IReadOnlyList<bool> revealed, float width)
     {
-        var r = HiddenHandLayout.Layout(count, width, CardW, CardH, Peek);
+        var count = revealed.Count;
+        var r = Arrange(revealed, width);
         if (r.Backs.Count == 0) return null;
         var font = _more.GetThemeFont("font");
         var size = _more.GetThemeFontSize("font_size");
@@ -48,13 +56,14 @@ public partial class OppHandRow : Control
 
     public override void _Draw()
     {
-        var r = HiddenHandLayout.Layout(_count, Size.X, CardW, CardH, Peek);
+        var r = Arrange(_revealed, Size.X);
         // The painted card back (the same one a hidden card shows), with its drop shadow.
         var tex = Paints.CardBack(new Vector2(CardW, CardH), Tokens.FrameRadius / Tokens.CardHand.X);
         var shadow = NightglassTheme.Box(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 8, Tokens.CardShadow, 8);
         shadow.ShadowOffset = new Vector2(0, 6);
-        foreach (var b in r.Backs)
+        foreach (var (b, up) in r.Backs.Zip(r.Revealed))
         {
+            if (up) continue; // a revealed card is a board card node in this box
             var rect = new Rect2(b.X, b.Y, b.Width, b.Height);
             DrawStyleBox(shadow, rect);
             DrawTextureRect(tex, rect, false);

@@ -182,7 +182,24 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   are gone shows "Fizzled" over the stack column. A card leaving the stack flies to the zone its
   `CardMoved` names (exile for flashback).
 - The opponent's hand is a row of card backs over the top edge (`HiddenHandLayout`, at most
-  seven; land-card size, 58 px showing, the count beside them), drawn under the board. The log
+  seven; land-card size, 58 px showing, the count beside them), drawn under the board. A card the
+  engine sends in full in that hand (`Presentation.Match.HandReveal`, `CardView.IsRevealed`, CR
+  701.20) is revealed: a face-up board node (`BoardZone.OppHand`) in its own position, named on a
+  bottom tab, hoverable and in the Tab ring, for exactly as long as the state sends it (never
+  remembered from events; every revealed card is drawn, backs fill the rest up to seven). Your own
+  card the opponent can see gets a "Revealed" tag once the engine reports it (bg9m9r/majik#3637,
+  `CardSnapshotDto.IsRevealed`; until then none is marked). Gallery 36b-36d.
+- Battlefield ranks (#34, `Presentation.Match.BattlefieldRank`, current types only): creatures
+  in the front rank (`PlayerView.Creatures`), lands that are not creatures in the back rank,
+  planeswalkers and battles (they can be attacked) full-size in their own spot at the front rank's
+  left end by the life plates (`PlayerView.Attackables`, `Tokens.AttackableGap`; loyalty on the
+  plaque from the state's "Loyalty" counter, `CardFace.CurrentLoyalty`), and everything else
+  (artifacts, enchantments, Clue and other noncreature tokens) in a half row of compact tiles between them (`PlayerView.Others`; `CardNode.CompactTile`: name bar
+  and art window, `Tokens.CompactFrameHeight`; an image shows its top, `Tokens.CompactImageCrop`).
+  The half row takes height only while it has tiles, sharing its land row's spare height
+  (`Tokens.CompactRowMin`, `CompactRowShare`, the land row's minimum drops to `LandRowMinShared`). Identical
+  ones pile with a count (`LandGroups`). A tapped tile stays upright, dimmed, with a "Tapped" mark;
+  `--compact-tap=turn` turns it instead (owner to pick). Gallery 55-55d. The log
   panel is oldest-first and follows new lines unless scrolled up ("New entries" jumps back).
   A tapped painted frame draws its name upright on a pill. With no image a card is the
   painted frame of `Board/FrameTint` (colours from the engine's printed Colors / ColorIdentity). The right side follows board E: the action cluster's width
@@ -398,7 +415,11 @@ and skipped with a reason. With the engine's default combat budget a game is rep
 seed only on an idle machine (the deep combat pass is wall-clock bounded; `SameSeedTests` replays
 two games with a generous budget), so defects that strike only some runs are matched by failure
 signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.
-`SimplePromptAnswerer` tries each cast option once per priority window.
+`SimplePromptAnswerer` tries each cast option once per priority window, and never casts the same
+card twice in one step (the stack growing and emptying does not reopen it): a card offered again
+after it was cast and not taken back, back in the zone it was cast from with the state moved on, is a
+no-op cast (a refused cast leaves the state as it was and is not one; a flashback recast is not one) (`SimplePromptAnswerer.Findings`, by name),
+written as `FINDING` in the full-game output and as `via-ui: no-op casts` in a via-UI run.
 Add an entry only with the exact failure text and a repro (none today: since engine d8a8563a a
 cast with no choosable mode or no target offers `CancelCastCommand`, and the scripted player takes
 the cast back).

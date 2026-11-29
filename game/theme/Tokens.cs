@@ -246,6 +246,32 @@ public static class Tokens
     // ── Sizes (logical pixels at the 1440x900 base) ──────────────────────
     public static readonly Vector2 CardBattlefield = new(116, 162);
     public static readonly Vector2 CardLand = new(72, 100);
+
+    // ── Compact tiles (#34): the half row of permanents that are neither creatures nor lands ──
+    /// <summary>A compact tile's frame height in canonical pixels (the card is 156 wide): its name
+    /// bar and art window only.</summary>
+    public const float CompactFrameHeight = 113;
+    /// <summary>The part of a card image a compact tile shows (fractions of the image): the top,
+    /// name and art of the standard layout (art box about 11-55% of the height), cut to the tile's
+    /// 156 x 113 shape (0.724 x 0.724 of the 488 x 680 image's width).</summary>
+    public static readonly Rect2 CompactImageCrop = new(0, 0, 1, 0.52f);
+    /// <summary>A compact tile on the board: half a battlefield card's height.</summary>
+    public static readonly Vector2 CardCompact = new(112, 81);
+    /// <summary>The half row's height while it has tiles (0 when empty).</summary>
+    /// <summary>A half row's least height while it has tiles; it shares the spare height with its
+    /// land row (<see cref="CompactRowShare"/> of the land row's share).</summary>
+    public const float CompactRowMin = 46;
+    public const float CompactRowShare = 0.8f;
+    /// <summary>A land row's least height; less while it shares with a half row (1280x720 has no spare).</summary>
+    public const float LandRowMin = 100;
+    public const float LandRowMinShared = 76;
+    /// <summary>A creature row's least height; a little less beside a half row (1280x720).</summary>
+    public const float FrontRowMin = 166;
+    public const float FrontRowMinShared = 136;
+    /// <summary>The gap between the planeswalker / battle spot and the creatures in the front rank.</summary>
+    public const float AttackableGap = 36;
+    /// <summary>The most of the front rank's width the planeswalker spot takes beside creatures.</summary>
+    public const float AttackableShare = 0.4f;
     public const float HiddenHandGap = 16;
     public const float ArrowRingGap = 4;     // a player-target arrow stops this far above the life sphere
     public const float LandRowGap = 30;      // between a creature row (with its hanging tag) and the land row   // opponent's land row stops this far before their hidden hand

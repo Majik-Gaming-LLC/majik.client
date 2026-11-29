@@ -9,7 +9,9 @@ namespace Majik.Client.Ui.Board;
 public enum CardGlow { None, Playable, Selectable, Chosen, Attacking, Blocking }
 
 /// <summary>Which part of the board a card is drawn in.</summary>
-public enum BoardZone { Hand, Battlefield, Stack, Modal }
+/// <summary>Where a card node is. <see cref="OppHand"/>: a card in the opponent's hand revealed to
+/// the viewer (CR 701.20), face up in the hidden-hand row.</summary>
+public enum BoardZone { Hand, Battlefield, Stack, Modal, OppHand }
 
 /// <summary>How a card looks by default, from the view's highlight alone.</summary>
 /// <param name="Slight">The dim is only because the permanent is tapped: a light dim, so a

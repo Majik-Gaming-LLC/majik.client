@@ -27,6 +27,8 @@ public static class Boards
     public const string FlashbackFromGraveyard = "42f-flashback-from-graveyard";
     public const string FlashbackCancel = "42g-flashback-cancel";
     public const string OwnSpellOnStack = "42h-own-spell-on-stack";
+    public const string OppHandOneRevealed = "36b-opp-hand-one-revealed";
+    public const string OppHandAllRevealed = "36c-opp-hand-all-revealed";
     public const string SacrificeCost = "46b-modal-row-sacrifice-cost";
 }
 
@@ -189,6 +191,9 @@ public sealed class ClientApp : IDisposable
 
     public CardArea Stack => new(this, "stack", null);
 
+    /// <summary>The opponent's hand cards revealed to you (CR 701.20), face up in the hidden-hand row.</summary>
+    public CardArea OpponentHand => new(this, "opphand", null);
+
     public ModalView Modal => new(this);
 
     public UiElement Button(string label) => new(this, new Selector { Button = label });
@@ -296,6 +301,7 @@ public sealed class GameState(JsonObject o)
     public bool YourTurn => (bool?)o["yourTurn"] ?? false;
     public string? Phase => (string?)o["phase"];
     public bool ModalOpen => (bool?)o["modalOpen"] ?? false;
+    public string? Preview => (string?)o["preview"];
     public IReadOnlyList<string> Stack => Strings(o["stack"]);
     public IReadOnlyList<string> Log => Strings(o["log"]);
     public IReadOnlyList<string> Commands => Strings(o["commands"]);

@@ -169,6 +169,9 @@ public static class LayoutAuditRules
     /// <summary>Overlaps and edges closer than this (rounding, glow-less borders) are not findings.</summary>
     public const float Tolerance = 1.5f;
 
+    /// <summary>The least of a revealed opponent hand card that must show below the top edge.</summary>
+    public const float MinOppHandPeek = 40;
+
     public static IReadOnlyList<AuditFinding> Check(AuditFrame frame)
     {
         ArgumentNullException.ThrowIfNull(frame);
@@ -371,6 +374,14 @@ public static class LayoutAuditRules
                     o.Add(Hard(f, OnScreen, n, $"hand card shows {visible:P0} of its height (at least {HandFanLayout.MinRestVisible:P0}) or leaves the sides"));
                 continue;
             }
+            // A revealed card in the opponent's hand (#33) peeks over the top edge like the backs
+            // beside it: its bottom part (HiddenHandLayout's visible height) must show, no more.
+            if (n.Role == AuditRole.Card && n.Zone == BoardZone.OppHand)
+            {
+                if (!inX || r.Bottom < v.Y + MinOppHandPeek || r.Bottom > v.Bottom + Tolerance)
+                    o.Add(Hard(f, OnScreen, n, $"revealed opponent hand card shows less than {MinOppHandPeek} px or leaves the sides"));
+                continue;
+            }
             if (!inX || r.Y < v.Y - Tolerance || r.Bottom > v.Bottom + Tolerance)
                 o.Add(Hard(f, OnScreen, n, $"{Describe(n)} is not fully inside the {v.Width}x{v.Height} viewport"));
         }
@@ -399,6 +410,7 @@ public static class LayoutAuditRules
     public static readonly IReadOnlyList<(string Reason, Func<AuditNode, AuditNode, bool> Allows)> AllowedOverlaps =
     [
         ("hand fan neighbours overlap by design (HandFanLayout)", (a, b) => a.Zone == BoardZone.Hand && b.Zone == BoardZone.Hand),
+        ("revealed opponent hand cards overlap like the backs beside them (HiddenHandLayout, #33)", (a, b) => a.Zone == BoardZone.OppHand && b.Zone == BoardZone.OppHand),
         ("stack column entries cascade by design (StackLayout)", (a, b) => a.Zone == BoardZone.Stack && b.Zone == BoardZone.Stack),
         ("a modal sits over the dimmed board", (a, b) => a.InModal != b.InModal),
         ("the hovered or focused hand card is raised and enlarged over the board on purpose (a transient preview that follows the pointer)",

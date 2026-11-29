@@ -289,6 +289,42 @@ public partial class CardNode : Control
 
     private bool _preview;
 
+    /// <summary>A compact tile (#34): the half row of noncreature, nonland permanents. The frame is
+    /// only its name bar and art window, <see cref="Tokens.CompactFrameHeight"/> tall; an image shows
+    /// its top part (<see cref="Tokens.CompactImageCrop"/>: name and art of the standard layout).
+    /// Badges, rings and the hit area follow the tile's shape.</summary>
+    public bool CompactTile
+    {
+        get => _compactTile;
+        set
+        {
+            if (value == _compactTile) return;
+            _compactTile = value;
+            var body = Body;
+            Size = CustomMinimumSize = body;
+            PivotOffset = body / 2;
+            _focusRing.Size = _sourceRing.Size = _artRing.Size = _art.Size = body;
+            if (_artSource != null) _art.Texture = ArtTexture(_artSource);
+            UpdateFrameParts();
+            UpdateBadges();
+        }
+    }
+
+    private bool _compactTile;
+    private Texture2D? _artSource;
+
+    /// <summary>The card's own shape in canonical pixels: a card, or a compact tile.</summary>
+    private Vector2 Body => _compactTile ? new Vector2(Canonical.X, Tokens.CompactFrameHeight) : Canonical;
+
+    // A compact tile shows the top of the image (name and art), cropped to the tile's shape.
+    private Texture2D ArtTexture(Texture2D source)
+    {
+        if (!_compactTile) return source;
+        var size = source.GetSize();
+        var crop = Tokens.CompactImageCrop;
+        return new AtlasTexture { Atlas = source, Region = new Rect2(size.X * crop.Position.X, size.Y * crop.Position.Y, size.X * crop.Size.X, size.Y * crop.Size.Y) };
+    }
+
     /// <summary>The painted frame's height (canonical pixels): taller than a card only in the
     /// preview, which grows downward to show the whole rules text before its type shrinks.</summary>
     public float FrameHeight { get; private set; } = Canonical.Y;
@@ -336,7 +372,7 @@ public partial class CardNode : Control
 
     private void UpdateFocusable()
     {
-        var can = !Leaving && (_keyboardFocusable ?? (_zone == BoardZone.Hand || (_glowKind > CardGlow.None && !_dim)));
+        var can = !Leaving && (_keyboardFocusable ?? (_zone is BoardZone.Hand or BoardZone.OppHand || (_glowKind > CardGlow.None && !_dim)));
         FocusMode = can ? FocusModeEnum.All : FocusModeEnum.None;
         if (!can && HasFocus()) ReleaseFocus();
     }
@@ -467,7 +503,7 @@ public partial class CardNode : Control
         var k = Mathf.Clamp(1f / _scale, 1f, 1.4f);
         var width = (Canonical.X - 10) / k;
         PlaceStrip(new Vector2(5, 0), width, k, width - 12);
-        _stripTab.Position = new Vector2(5, Canonical.Y - _stripTab.Size.Y * k - 5);
+        _stripTab.Position = new Vector2(5, Body.Y - _stripTab.Size.Y * k - 5);
     }
 
     private void PlaceStrip(Vector2 at, float width, float scale, float textWidth)
@@ -636,7 +672,7 @@ public partial class CardNode : Control
         else if (_preview) SetFrameHeight(Canonical.Y);
         else
         {
-            SetFrameHeight(Canonical.Y);
+            SetFrameHeight(Body.Y);
             _text.RemoveThemeFontSizeOverride("font_size");
             _text.CustomMinimumSize = Vector2.Zero;
             _text.MaxLinesVisible = -1;
@@ -765,7 +801,7 @@ public partial class CardNode : Control
         _uprightName.Size = size;
         _uprightName.PivotOffset = size / 2;
         _uprightName.Rotation = -Rotation;
-        _uprightName.Position = Canonical / 2 - size / 2;
+        _uprightName.Position = Body / 2 - size / 2;
     }
 
     public override void _Process(double delta)
@@ -1020,6 +1056,7 @@ public partial class CardNode : Control
         {
             _imageName = printed.ImageName;
             _art.Texture = null;
+            _artSource = null;
             _art.Visible = false;
             if (_preview) UpdateFrameParts();
             _artRing.Visible = false;
@@ -1037,9 +1074,10 @@ public partial class CardNode : Control
 
     private void ShowArt(Texture2D texture)
     {
-        _art.Texture = texture;
+        _artSource = texture;
+        _art.Texture = ArtTexture(texture);
         _art.Visible = true;
-        SetFrameHeight(Canonical.Y); // an image is the card as printed: no grown frame
+        SetFrameHeight(Body.Y); // an image is the card as printed: no grown frame
         UpdateBadges();
         _artRing.Visible = true;
         _frame.Visible = false;
@@ -1085,7 +1123,8 @@ public partial class CardNode : Control
     }
 
     /// <summary>The P/T plaque's text: a creature's P/T, or a planeswalker's printed loyalty.</summary>
-    private string? Plaque => Face.PowerToughness ?? (Face.Loyalty is int l && Face.Counters == null ? l.ToString() : null);
+    private string? Plaque => Face.PowerToughness ?? Face.CurrentLoyalty?.ToString()
+        ?? (Face.Loyalty is int l && Face.Counters == null ? l.ToString() : null);
 
     /// <summary>A painted (no image) modal tile or preview shows P/T in its type bar.</summary>
     private bool PlaqueInTypeBar => (_zone is BoardZone.Modal || _preview) && !_art.Visible && _typeBar?.Visible == true;
@@ -1113,7 +1152,8 @@ public partial class CardNode : Control
         var k = Mathf.Clamp(1f / _scale, 1f, 2.2f);
         var cos = Mathf.Abs(Mathf.Cos(Rotation));
         var sin = Mathf.Abs(Mathf.Sin(Rotation));
-        var half = new Vector2(Canonical.X * cos + Canonical.Y * sin, Canonical.X * sin + Canonical.Y * cos) / 2;
+        var body = Body;
+        var half = new Vector2(body.X * cos + body.Y * sin, body.X * sin + body.Y * cos) / 2;
         // On the board the plaque hangs off the corner; on a modal tile it sits inside the corner,
         // over the printed P/T box, so the next tile in the row never covers it (#26).
         if (_zone == BoardZone.Modal) Place(_ptBadge, new Vector2(half.X - Tokens.ModalPlaqueInset, half.Y - Tokens.ModalPlaqueInset), new Vector2(1, 1), 1f);
@@ -1137,7 +1177,7 @@ public partial class CardNode : Control
         badge.PivotOffset = size * pivot;
         badge.Scale = new Vector2(scale, scale);
         badge.Rotation = -Rotation;
-        var local = Canonical / 2 + visualOffset.Rotated(-Rotation);
+        var local = Body / 2 + visualOffset.Rotated(-Rotation);
         badge.Position = local - size * pivot;
     }
 

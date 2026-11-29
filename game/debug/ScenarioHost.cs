@@ -331,6 +331,7 @@ public partial class ScenarioHost : Node
             };
             o["rejectionShown"] = m.Rejection;
             o["modalOpen"] = m.ModalLayer.GetChildCount() > 0;
+        o["preview"] = m.PreviewName;
         }
         o["focus"] = GetViewport().GuiGetFocusOwner()?.GetPath().ToString();
         return o;

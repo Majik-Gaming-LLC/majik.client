@@ -147,6 +147,9 @@ public partial class PreviewPanel : Control
     /// <summary>The card the preview shows (what an arrow must not cross).</summary>
     public Control Card => _card;
 
+    /// <summary>The name the preview shows now, null when it shows none (scenario state).</summary>
+    public string? ShownName => _card.Visible ? _card.Face.Name : null;
+
     public void Show(Majik.Client.Ui.Board.CardFace? face)
     {
         // A face-down permanent: its controller looks at the real card (CR 708.6); anyone else

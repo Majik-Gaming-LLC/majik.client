@@ -49,7 +49,8 @@ public sealed record MatchView(
 /// <summary>One player as the viewer sees them.</summary>
 /// <param name="Hand">Hand cards; the opponent's are hidden placeholders (<see cref="CardView.IsHidden"/>), one per card.</param>
 /// <param name="Lands">Battlefield permanents that are lands and not creatures (the back row).</param>
-/// <param name="NonLands">Every other battlefield permanent, creatures (animated lands too) first.</param>
+/// <param name="NonLands">Every other battlefield permanent, creatures (animated lands too) first
+/// (<see cref="Creatures"/> then <see cref="Others"/>).</param>
 /// <param name="IsSelectable">The player is a candidate of the current prompt (a target or choice option).</param>
 public sealed record PlayerView(
     Guid Id,
@@ -67,6 +68,19 @@ public sealed record PlayerView(
     bool IsSelectable)
 {
     public int HandCount => Hand.Count;
+
+    /// <summary>The front rank: battlefield creatures (animated lands and artifacts too).</summary>
+    public IReadOnlyList<CardView> Creatures => NonLands.Where(c => BattlefieldRank.Of(c) == Rank.Creatures).ToList();
+
+    /// <summary>Planeswalkers and battles that are not creatures: their own spot in the front rank (#34).</summary>
+    public IReadOnlyList<CardView> Attackables => NonLands.Where(c => BattlefieldRank.Of(c) == Rank.Attackable).ToList();
+
+    /// <summary>The half row (#34): every other permanent that is neither a creature nor a land
+    /// (artifacts, enchantments, tokens such as Clue), battlefield order.</summary>
+    public IReadOnlyList<CardView> Others => NonLands.Where(c => BattlefieldRank.Of(c) == Rank.Others).ToList();
+
+    /// <summary>One flag per hand card, in hand order: revealed (<see cref="CardView.IsRevealed"/>).</summary>
+    public IReadOnlyList<bool> HandRevealed => Hand.Select(c => c.IsRevealed).ToList();
 
     /// <summary>The name for sentences and status text: the engine names the bot seat
     /// "Bot — Burn" (name, dash, deck), so the part before " — " ("Bot"). The plate shows
@@ -125,6 +139,9 @@ public enum CardHighlight
 /// is set, the name and text are only what the rules let the viewer see ("Face-down permanent", a
 /// 2/2 creature): never show anything else.</param>
 /// <param name="FaceDownCard">The real card, given only to its controller (CR 708.6), for a peek.</param>
+/// <param name="IsRevealed">A hand card known to a player other than its owner (CR 701.20,
+/// <see cref="HandReveal"/>): in the opponent's hand, one the viewer may see now; in the
+/// viewer's own hand, one the opponent can see now.</param>
 public sealed record CardView(
     Guid InstanceId,
     string Name,
@@ -141,7 +158,8 @@ public sealed record CardView(
     CardHighlight Highlight,
     string ProducedManaColors = "",
     bool IsFaceDown = false,
-    CardView? FaceDownCard = null)
+    CardView? FaceDownCard = null,
+    bool IsRevealed = false)
 {
     /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;
