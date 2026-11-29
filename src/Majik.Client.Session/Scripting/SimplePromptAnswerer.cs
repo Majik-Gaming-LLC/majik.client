@@ -20,12 +20,21 @@ namespace Majik.Client.Session.Scripting;
 /// </summary>
 public sealed class SimplePromptAnswerer
 {
-    // Actions already tried at the current priority window (Active policy). A listed cast can
-    // still fail (the engine does not precheck targets) and return to the same window with the
-    // same offer; without this the answerer would try it forever.
+    // Actions already tried in the current step (Active policy). A listed cast can still fail
+    // (the engine does not precheck targets), or be accepted and change nothing (a spell that
+    // resolves to nothing goes back to the same offer once the stack empties again); without
+    // this the answerer would try it forever. The window is the step, not the step and stack
+    // size: the stack growing and emptying again must not reopen a card already tried.
     private readonly HashSet<Guid> _triedThisWindow = new();
     private readonly HashSet<string> _optionsTried = new();
-    private (int Turn, string? Phase, Guid Active, int Stack)? _window;
+    private readonly HashSet<Guid> _castThisWindow = new();
+    private (int Turn, string? Phase, Guid Active)? _window;
+    private Guid? _lastCast; // a cast taken back (by us or the engine, CR 732.1) is not a no-op
+    private readonly List<string> _findings = new();
+
+    /// <summary>Casts that changed nothing: a card cast in a step and offered again later in the
+    /// same step (by name, once each). A run reports them so a silent no-op shows instead of a loop.</summary>
+    public IReadOnlyList<string> Findings => _findings;
 
     /// <summary>A passive answerer (the default) or an active one.</summary>
     public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive) => Policy = policy;
@@ -75,6 +84,7 @@ public sealed class SimplePromptAnswerer
             : Has(nameof(ChooseDamageDivisionCommand)) ? DamageDivision(prompt)
             : throw new UnanswerablePromptException(prompt, "no answer for these command kinds");
 
+        if (command is CancelCastCommand && _lastCast is Guid cancelled) _castThisWindow.Remove(cancelled);
         return command with { PlayerId = prompt.PlayerId };
     }
 
@@ -82,12 +92,20 @@ public sealed class SimplePromptAnswerer
     {
         if (Policy == AnswerPolicy.Passive || prompt.LegalActions is not { } legal) return new PassPriorityCommand();
 
-        var window = (state.TurnNumber, state.Phase, state.ActivePlayerId, state.Stack.Count);
+        if (prompt.Notice != null && _lastCast is Guid reversed) _castThisWindow.Remove(reversed);
+        var window = (state.TurnNumber, state.Phase, state.ActivePlayerId);
         if (_window != window)
         {
             _window = window;
             _triedThisWindow.Clear();
             _optionsTried.Clear();
+            _castThisWindow.Clear();
+        }
+        // A card already cast in this step and offered again: the cast changed nothing.
+        foreach (var again in legal.CastableCardIds.Where(_castThisWindow.Contains))
+        {
+            var finding = $"no-op cast: {NameOf(state, again)} was offered again after it was cast (turn {state.TurnNumber}, {state.Phase})";
+            if (!_findings.Any(f => f.StartsWith($"no-op cast: {NameOf(state, again)} ", StringComparison.Ordinal))) _findings.Add(finding);
         }
 
         // CR 305.1 — a land the engine says may be played now.
@@ -102,17 +120,26 @@ public sealed class SimplePromptAnswerer
         {
             var key = $"{option.CardInstanceId}:{option.Id}";
             if (!legal.CastableCardIds.Contains(option.CardInstanceId) || !_optionsTried.Add(key)) continue;
+            if (_castThisWindow.Contains(option.CardInstanceId)) continue;
             _triedThisWindow.Add(option.CardInstanceId);
+            _castThisWindow.Add(option.CardInstanceId);
+            _lastCast = option.CardInstanceId;
             return new CastSpellCommand(option.CardInstanceId, [], null, null, option.Id);
         }
         // CR 601.2 — a card the engine says may be cast now; targets, X and modes are asked for later.
         if (legal.CastableCardIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)) is var spell && spell != Guid.Empty)
         {
             _triedThisWindow.Add(spell);
+            _castThisWindow.Add(spell);
+            _lastCast = spell;
             return new CastSpellCommand(spell, [], null, null);
         }
         return new PassPriorityCommand();
     }
+
+    private static string NameOf(GameStateDto state, Guid id) =>
+        state.Players.SelectMany(p => p.Hand.Cards.Concat(p.Graveyard.Cards).Concat(p.Exile.Cards))
+            .FirstOrDefault(c => c.InstanceId == id)?.Name ?? id.ToString();
 
     // CR 508.1 — passive declares no attackers; active attacks the opponent with everything eligible.
     private DeclareAttackersCommand Attackers(PromptDto prompt, GameStateDto state)

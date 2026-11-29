@@ -398,10 +398,29 @@ public class SimplePromptAnswererTests
         ]);
         var active = new SimplePromptAnswerer(AnswerPolicy.Active);
         var state = State();
+        // Each cast is taken back by the engine (CR 732.1: the prompt comes back with a notice).
+        var takenBack = Priority(legal) with { Notice = "Taken back" };
         active.Answer(Priority(legal), state).Should().Be(new CastSpellCommand(force, [], null, null, "force:normal") { PlayerId = Me });
-        active.Answer(Priority(legal), state).Should().Be(new CastSpellCommand(force, [], null, null, "force:pitch") { PlayerId = Me });
-        active.Answer(Priority(legal), state).Should().Be(new CastSpellCommand(dart, [], null, null, "dart:flashback") { PlayerId = Me });
-        active.Answer(Priority(legal), state).Should().BeOfType<PassPriorityCommand>();
+        active.Answer(takenBack, state).Should().Be(new CastSpellCommand(force, [], null, null, "force:pitch") { PlayerId = Me });
+        active.Answer(takenBack, state).Should().Be(new CastSpellCommand(dart, [], null, null, "dart:flashback") { PlayerId = Me });
+        active.Answer(takenBack, state).Should().BeOfType<PassPriorityCommand>();
+        active.Findings.Should().BeEmpty("a cast taken back is not a no-op");
+    }
+
+    [Fact]
+    public void Active_ACastThatChangesNothing_IsNotRetriedInTheStep_AndIsReported()
+    {
+        // A spell accepted and resolved to nothing comes back to the same offer once the stack
+        // empties again (bg9m9r/majik#3623). The stack growing and emptying must not reopen it.
+        var sink = Card("Sink into Stupor");
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        var state = State(sink);
+        var legal = Legal(casts: [sink.InstanceId]);
+        active.Answer(Priority(legal), state).Should().BeOfType<CastSpellCommand>();
+        var onStack = state with { Stack = [new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Sink into Stupor")] };
+        active.Answer(Priority(Legal()), onStack).Should().BeOfType<PassPriorityCommand>();
+        active.Answer(Priority(legal), state).Should().BeOfType<PassPriorityCommand>("never the same cast twice in a step");
+        active.Findings.Should().ContainSingle().Which.Should().Contain("Sink into Stupor");
     }
 
     [Fact]

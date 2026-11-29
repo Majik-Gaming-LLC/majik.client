@@ -125,11 +125,13 @@ public partial class Autoplay : Node
         var o = SessionHost.Instance.Options;
         var name = $"via-ui-{_driver!.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.BotDeck}-s{o?.Seed}".ToLowerInvariant();
         System.IO.Directory.CreateDirectory(_reportDir);
-        var report = new { Input = _driver.Input.ToString(), Game = name, _driver.Exercised, _driver.AutoAnswered, _driver.Notices, _driver.Failures };
+        var report = new { Input = _driver.Input.ToString(), Game = name, _driver.Exercised, _driver.AutoAnswered, _driver.Notices, _driver.Failures, NoOpCasts = _answerer.Findings };
         System.IO.File.WriteAllText(System.IO.Path.Combine(_reportDir, name + ".json"),
             System.Text.Json.JsonSerializer.Serialize(report, VisualRecorder.Json));
         Log($"via-ui: exercised {string.Join(", ", _driver.Exercised.Select(kv => $"{kv.Key} {kv.Value}"))}; failures {_driver.Failures.Count}");
         Log($"via-ui: casts taken back by the engine {_driver.Notices.Count}" + string.Concat(_driver.Notices.Select(n => $"\n  notice: {n}")));
+        // A cast the engine accepted that changed nothing (offered again in the same step): a finding, never retried.
+        Log($"via-ui: no-op casts {_answerer.Findings.Count}" + string.Concat(_answerer.Findings.Select(f => $"\n  finding: {f}")));
     }
 
     public override void _Process(double delta)

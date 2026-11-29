@@ -21,10 +21,10 @@ public abstract class FullGameTests(ITestOutputHelper output)
     protected async Task PlayAsync(string deck, string botDeck, int seed, AnswerPolicy policy)
     {
         EndedMessage ended;
+        var answerer = new SimplePromptAnswerer(policy);
         try
         {
-            ended = await FullGameRunner.PlayAsync(
-                new LocalGameOptions("Scripted human", deck, botDeck, seed), new SimplePromptAnswerer(policy));
+            ended = await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed), answerer);
         }
         catch (FullGameFailure failure) when (KnownStuckGames.IntermittentFault(failure.Message) is { } reason)
         {
@@ -33,6 +33,8 @@ public abstract class FullGameTests(ITestOutputHelper output)
             output.WriteLine(failure.Message);
             return;
         }
+        // A cast that changed nothing is reported, not failed (the engine item is the fix).
+        foreach (var finding in answerer.Findings) output.WriteLine($"FINDING {deck} vs {botDeck} seed {seed}: {finding}");
         ended.Outcome.Should().BeOneOf(GameOutcome.Won, GameOutcome.Lost, GameOutcome.Draw);
     }
 }
