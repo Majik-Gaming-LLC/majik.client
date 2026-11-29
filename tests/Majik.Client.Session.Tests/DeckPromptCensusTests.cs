@@ -27,11 +27,37 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
     private const int MainGames = 20;
     private const int MaxVariantGames = 60;
 
-    /// <summary>What a pairing must reach, by the human's deck.</summary>
-    private static readonly Dictionary<string, string[]> Required = new()
+    /// <summary>What a pairing must reach, by the human's deck: each fact with the cards of the
+    /// human's 75 that reach it, or that it needs (put first in the sideboard games until it is reached).</summary>
+    private static readonly Dictionary<string, (string Fact, string[] Cards)[]> Required = new()
     {
-        ["Yawg"] = ["x: Toxic Deluge", "modes: Sheoldred's Edict"],
-        ["Burn"] = ["pick: bot's Sheoldred's Edict", "modal targets: Boros Charm"],
+        ["Yawg"] =
+        [
+            ("x: Toxic Deluge", ["Toxic Deluge"]),
+            ("notice: Cannot cast", ["Toxic Deluge"]),
+            ("modes: Sheoldred's Edict", ["Sheoldred's Edict"]),
+            ("ability: Grist, the Hunger Tide|ability 1 (+1)", ["Grist, the Hunger Tide"]),
+            ("ability: Grist, the Hunger Tide|ability 2 (-2)", ["Grist, the Hunger Tide"]),
+            ("ability: Grist, the Hunger Tide|ability 3 (-5)", ["Grist, the Hunger Tide"]),
+            ("granted: Agatha's Soul Cauldron", ["Agatha's Soul Cauldron"]),
+        ],
+        ["Burn"] =
+        [
+            ("pick: bot's Sheoldred's Edict", ["Goblin Guide", "Monastery Swiftspear", "Eidolon of the Great Revel"]),
+            ("modal targets: Boros Charm", ["Boros Charm"]),
+            ("cast split-right: Wear // Tear", ["Wear // Tear"]),
+            ("cast fuse: Wear // Tear", ["Wear // Tear"]),
+        ],
+    };
+
+    /// <summary>Facts an engine defect keeps out of reach, by the human's deck: printed in the
+    /// output, not required, and a failure once reached (then move them to <see cref="Required"/>).
+    /// Walking Ballista (the deck's Assaultron Invader) is cast with X = 0, no X prompt and no
+    /// payment, whatever mana is open, and its cast option reads {X} for {X}{X}.</summary>
+    private static readonly Dictionary<string, string[]> EngineGaps = new()
+    {
+        ["Yawg"] = ["x: Assaultron Invader"],
+        ["Burn"] = [],
     };
 
     private static readonly HashSet<Type> Unattributed =
@@ -62,9 +88,13 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         var reversalLines = new List<string>();
         var botCasts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         var costs = new CastCostCheck();
+        // Shared across games: each way to cast and each ability is tried least-used first.
+        var usage = new AnswerUsage();
+        var abilityPrompts = new SortedDictionary<string, SortedDictionary<string, int>>(StringComparer.Ordinal);
         void Count(string key) => census[key] = census.GetValueOrDefault(key) + 1;
         IEnumerable<string> Unseen() => seventyFive.Where(n => perCard[n].Uses == 0);
-        bool Done() => !Unseen().Any() && Required[deck].All(facts.Contains);
+        IEnumerable<(string Fact, string[] Cards)> Missing() => Required[deck].Where(r => !facts.Contains(r.Fact));
+        bool Done() => !Unseen().Any() && !Missing().Any();
 
         async Task Play(int seed, SessionTestHooks? hooks)
         {
@@ -73,15 +103,27 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
             // prompt during its resolution (an opponent's edict asking you to pick) belongs to it.
             string? lastTop = null;
             string? modeChosenFor = null;
+            string? abilityKey = null; // the ability the human activated, until the next priority prompt
+            Guid? pendingCast = null;
+            string? pendingHow = null;
+            // Each permanent's own abilities, from the first snapshot that shows it on the human's
+            // battlefield without counters: an ability id it gains later was granted (Agatha's Soul
+            // Cauldron's bearers have +1/+1 counters).
+            var ownAbilities = new Dictionary<Guid, HashSet<Guid>>();
             var reversals = new CastReversals();
             await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed, MaxTurns: 20),
-                new SimplePromptAnswerer(AnswerPolicy.Thorough),
+                new SimplePromptAnswerer(AnswerPolicy.Thorough, usage),
                 answeredWithState: (prompt, command, state) =>
                 {
                     var names = Names(state);
                     string Name(Guid id) => names.GetValueOrDefault(id, "?");
                     var me = prompt.PlayerId;
                     var model = PromptClassifier.Classify(prompt);
+                    var you = state.Players.First(p => p.Id == me);
+                    foreach (var c in you.Battlefield.Cards)
+                        if (!ownAbilities.ContainsKey(c.InstanceId) && (c.Counters is null || c.Counters.Count == 0))
+                            ownAbilities[c.InstanceId] = c.Abilities.Where(a => a.Id is not null).Select(a => a.Id!.Value).ToHashSet();
+                    if (model is PriorityPrompt) abilityKey = null;
                     costs.Saw(prompt, command, state, Name);
                     if (model is UnknownPrompt) unknown.Add($"seed {seed}: {string.Join("/", prompt.ExpectedKinds)} {prompt.Label}");
                     Count($"prompt  {model.GetType().Name} [{string.Join("/", prompt.ExpectedKinds)}]");
@@ -89,7 +131,11 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
                         if (o.Kind != "Normal") Count($"offer   {o.Kind}: {Name(o.CardInstanceId)}");
                     if (prompt.ChoiceView is { } cv) Count($"choice  {cv.Kind} {cv.Min}-{cv.Max}: {prompt.Label}");
                     if (prompt.YesNoView is { } yn) Count($"yes/no  {yn.Question}");
-                    if (prompt.Notice is { } notice) Count($"notice  {notice}");
+                    if (prompt.Notice is { } notice)
+                    {
+                        Count($"notice  {notice}");
+                        if (notice.StartsWith("Cannot cast", StringComparison.Ordinal)) facts.Add("notice: Cannot cast");
+                    }
                     if (prompt.ManaPayment is { AutoPayAvailable: false } pay) Count($"mana    no auto-pay: {pay.SourceName} {pay.TotalCost}");
                     if (model is ChoicePrompt cp && cp.Options.Count > 0)
                         Count($"options {cp.Kind}: {string.Join(", ", cp.Options.Select(o => o.Kind).Distinct())}");
@@ -120,7 +166,12 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
                                 rec.Prompts[(mine ? "" : "vs bot's: ") + what] = rec.Prompts.GetValueOrDefault((mine ? "" : "vs bot's: ") + what) + 1;
                             else Count($"other   {subject}: {what}");
                         }
-                        if (model is ChooseXPrompt) { facts.Add($"x: {subject}"); Count($"x       {subject}: \"{prompt.Label}\" min {prompt.MinX} max {prompt.MaxX?.ToString() ?? "none"}"); }
+                        if (abilityKey != null)
+                        {
+                            var ap = abilityPrompts[abilityKey];
+                            ap[what] = ap.GetValueOrDefault(what) + 1;
+                        }
+                        if (model is ChooseXPrompt) { facts.Add($"x: {(subject is null ? "?" : Canon(subject))}"); Count($"x       {subject}: \"{prompt.Label}\" min {prompt.MinX} max {prompt.MaxX?.ToString() ?? "none"}"); }
                         if (model is ChoicePrompt { Kind: "PickOne" or "PickN" } && subject?.StartsWith("bot's ", StringComparison.Ordinal) == true)
                             facts.Add($"pick: {subject}");
                         if (model is TargetsPrompt && modeChosenFor != null && modeChosenFor == subject) facts.Add($"modal targets: {subject}");
@@ -131,6 +182,10 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
                         case CastSpellCommand c:
                             lastAction = Name(c.CardInstanceId);
                             Use(lastAction, $"cast ({c.CastOptionId?.Split(':')[0] ?? "normal"})");
+                            (pendingCast, pendingHow) = (c.CardInstanceId, c.CastOptionId?.Split(':')[0] ?? "normal");
+                            break;
+                        case ChooseXCommand x:
+                            Count($"x chose {x.X} (engine max {prompt.MaxX?.ToString() ?? "none"}): {subject}");
                             break;
                         case PlayLandCommand l:
                             lastAction = Name(l.LandInstanceId);
@@ -139,10 +194,19 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
                         case ActivateAbilityCommand a:
                             lastAction = Name(a.PermanentInstanceId);
                             Use(lastAction, "ability");
+                            Activated(new AbilityRefDto(a.PermanentInstanceId, a.AbilityId, "Activated"));
+                            if (ownAbilities.TryGetValue(a.PermanentInstanceId, out var own) && !own.Contains(a.AbilityId)
+                                && you.Battlefield.Cards.Any(c => c.Name == "Agatha's Soul Cauldron"))
+                            {
+                                facts.Add("granted: Agatha's Soul Cauldron");
+                                Count($"granted {lastAction} activates an ability it did not have (exiled creatures: "
+                                    + $"{string.Join(", ", you.Exile.Cards.Where(c => c.Types.Contains("Creature")).Select(c => c.Name))})");
+                            }
                             break;
                         case ActivateLoyaltyAbilityCommand a:
                             lastAction = Name(a.PermanentInstanceId);
                             Use(lastAction, "loyalty");
+                            Activated(new AbilityRefDto(a.PermanentInstanceId, a.LoyaltyAbilityId, "Loyalty"));
                             break;
                         case ChooseModeCommand m:
                             modeChosenFor = subject;
@@ -154,11 +218,28 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
                             facts.Add($"modes: {subject}");
                             break;
                     }
+
+
+                    void Activated(AbilityRefDto a)
+                    {
+                        var k = AbilityNames.Key(state, a).Split('|');
+                        abilityKey = $"{Canon(k[0])}|{k[1]}";
+                        if (a.Kind == "Loyalty" && AbilityNames.Description(state, a) is { } desc) abilityKey += $" ({desc})";
+                        facts.Add($"ability: {abilityKey}");
+                        abilityPrompts.TryAdd(abilityKey, new SortedDictionary<string, int>(StringComparer.Ordinal));
+                    }
                 },
                 hooks: hooks,
                 reversals: reversals,
                 onEvent: e =>
                 {
+                    if (e.Type == "SpellCastEvent" && pendingCast is { } pc && pendingHow is { } how && how != "normal"
+                        && e.Payload.TryGetProperty("cardId", out var cid) && Guid.TryParse(cid.GetString(), out var castId) && castId == pc
+                        && e.Payload.TryGetProperty("cardName", out var castName))
+                    {
+                        facts.Add($"cast {how}: {Canon(castName.GetString() ?? "?")}");
+                        pendingCast = null;
+                    }
                     if (e.Type == "SpellCastEvent" && e.Payload.TryGetProperty("cardName", out var cn) && cn.ValueKind == JsonValueKind.String
                         && e.Payload.TryGetProperty("controllerId", out var pid) && pid.GetString() is { } who && reversals.HumanId is { } h && !string.Equals(who, h.ToString(), StringComparison.OrdinalIgnoreCase))
                         botCasts[cn.GetString()!] = botCasts.GetValueOrDefault(cn.GetString()!) + 1;
@@ -181,7 +262,7 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         {
             var seed = 101 + variants;
             await Play(seed, new SessionTestHooks(
-                AliceDeckCards: Variant(deck, Unseen().ToList(), copies: 3, seed),
+                AliceDeckCards: Variant(deck, Unseen().Concat(Missing().SelectMany(r => r.Cards)).Distinct().ToList(), copies: 3, seed),
                 BobDeckCards: Variant(botDeck, BuiltInDecks.GetSideboardNames(botDeck).Distinct().ToList(), copies: 2, seed)));
         }
 
@@ -198,6 +279,10 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         }
         output.WriteLine($"== the bot's casts ({botDeck})");
         foreach (var (name, n) in botCasts) output.WriteLine($"{n,5}  {name}");
+        output.WriteLine("== the human's abilities: prompts each produced");
+        foreach (var (key, prompts) in abilityPrompts)
+            output.WriteLine($"ABILITY {key} | {string.Join("; ", prompts.Select(p => $"{p.Key} x{p.Value}"))}");
+        foreach (var gap in EngineGaps[deck]) output.WriteLine($"ENGINE GAP {gap}: {(facts.Contains(gap) ? "reached" : "not reached")}");
         output.WriteLine("== facts");
         foreach (var f in facts.Order(StringComparer.Ordinal)) output.WriteLine($"FACT {f}");
         output.WriteLine($"== cast option cost = mana prompt cost (engine #3833): {costs.Matches.Values.Sum()} agree, {costs.Taxed} taxed, {costs.Mismatches.Count} differ");
@@ -209,7 +294,8 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         unknown.Should().BeEmpty("every prompt the decks reach must be one the client can show");
         costs.Mismatches.Should().BeEmpty("the cost a cast option shows is what its mana prompt asks (engine #3833)");
         Unseen().Should().BeEmpty("every card of the 75 must be cast or played in a real game");
-        Required[deck].Where(r => !facts.Contains(r)).Should().BeEmpty("these mechanics must be reached in a real game, not inferred");
+        EngineGaps[deck].Where(facts.Contains).Should().BeEmpty("a gap reached is fixed: move it to Required");
+        Missing().Select(r => r.Fact).Should().BeEmpty("these mechanics must be reached in a real game, not inferred");
     }
 
     private sealed class CardRecord

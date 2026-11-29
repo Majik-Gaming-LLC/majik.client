@@ -338,6 +338,19 @@ public class EngineAdoptionTests
     }
 
     [Fact]
+    public void ManaPick_NoAutoPay_SaysWhyInTheEnginesTermsOnly()
+    {
+        // The prompt carries no reason: the two cases the engine refuses, no source named.
+        ManaPick.NoAutoPayHint(null, canCancel: true).Should().Be(
+            "Paying this needs a source you would lose or restricted mana: choose the sources"
+            + " (click, or Enter / Space on one), then pay. Esc cancels.");
+        ManaPick.NoAutoPayHint("", canCancel: false).Should().NotContain("Esc");
+        // A reason the engine sends replaces the sentence.
+        ManaPick.NoAutoPayHint("Only an Eldrazi Spawn can pay {1}.", canCancel: false)
+            .Should().StartWith("Only an Eldrazi Spawn can pay {1}: choose the sources");
+    }
+
+    [Fact]
     public void XChooser_ForAPayXLifeSpell_TalksAboutLife()
     {
         // CR 119.4 / 601.2b: Toxic Deluge's X is life, not mana.

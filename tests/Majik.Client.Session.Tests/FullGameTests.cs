@@ -23,9 +23,14 @@ public abstract class FullGameTests(ITestOutputHelper output)
         EndedMessage ended;
         var answerer = new SimplePromptAnswerer(policy);
         var reversals = new CastReversals();
+        var turns = 0;
         try
         {
-            ended = await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed), answerer, reversals: reversals);
+            ended = await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed), answerer, reversals: reversals,
+                onEvent: e =>
+                {
+                    if (e.Type == "TurnStartedEvent" && e.Payload.TryGetProperty("turn", out var t) && t.TryGetInt32(out var n)) turns = n;
+                });
         }
         catch (FullGameFailure failure) when (KnownStuckGames.IntermittentFault(failure.Message) is { } reason)
         {
@@ -39,6 +44,8 @@ public abstract class FullGameTests(ITestOutputHelper output)
         // The bot's casts the engine took back (it proposed a cast it could not finish).
         if (reversals.Bot.Count > 0)
             output.WriteLine($"BOT REVERSALS {reversals.Bot.Count} {deck} vs {botDeck} seed {seed} {policy}: {string.Join(", ", reversals.Bot)}");
+        // How the bot did, as the player sees it (Won/Lost are the scripted human's).
+        output.WriteLine($"GAME {deck} vs {botDeck} seed {seed} {policy}: {ended.Outcome} in {turns} turns");
         ended.Outcome.Should().BeOneOf(GameOutcome.Won, GameOutcome.Lost, GameOutcome.Draw);
     }
 }

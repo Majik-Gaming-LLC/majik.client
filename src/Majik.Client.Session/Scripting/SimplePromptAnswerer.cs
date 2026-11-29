@@ -47,8 +47,17 @@ public sealed class SimplePromptAnswerer
     /// same step (by name, once each). A run reports them so a silent no-op shows instead of a loop.</summary>
     public IReadOnlyList<string> Findings => _findings;
 
-    /// <summary>A passive answerer (the default) or an active one.</summary>
-    public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive) => Policy = policy;
+    /// <summary>A passive answerer (the default) or an active one. <paramref name="usage"/>
+    /// (Thorough only) is shared across games: each way to cast a card and each ability of a card
+    /// is tried least-used first, so a census reaches every one.</summary>
+    public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive, AnswerUsage? usage = null)
+    {
+        Policy = policy;
+        _usage = usage ?? new AnswerUsage();
+    }
+
+    private readonly AnswerUsage _usage;
+    private bool _illegalXTried;
 
     /// <summary>How this answerer plays.</summary>
     public AnswerPolicy Policy { get; }
@@ -86,7 +95,7 @@ public sealed class SimplePromptAnswerer
                 ? new CancelCastCommand()
             : Has(nameof(ChooseTargetsCommand)) ? Targets(prompt)
             // CR 107.3 — the engine's smallest legal X (0 when it sends none).
-            : Has(nameof(ChooseXCommand)) ? new ChooseXCommand(prompt.MinX ?? 0)
+            : Has(nameof(ChooseXCommand)) ? ChooseX(prompt, state)
             : Has(nameof(ChooseModeCommand)) ? Mode(prompt)
             : Has(nameof(OrderTriggersCommand)) ? OrderTriggers(prompt)
             // CR 508.1 / 509.1 — declaring no attackers / no blockers is always legal.
@@ -132,9 +141,14 @@ public sealed class SimplePromptAnswerer
         // hand, loyalty), once per step, before the land drop (CR 602.2, 606.3).
         if (Policy == AnswerPolicy.Thorough)
         {
-            foreach (var ability in legal.ActivatableAbilities)
+            // Least-used first (a planeswalker activates once a turn: each of its abilities in turn).
+            var toward = BuildTowardUnused(state, legal.ActivatableAbilities).ToList();
+            foreach (var ability in legal.ActivatableAbilities
+                         .OrderBy(a => toward.Contains(a) ? 0 : 1)
+                         .ThenBy(a => _usage.Count(AbilityNames.Key(state, a))))
             {
                 if (ability.Kind == "Mana" || !_optionsTried.Add($"ability:{ability.PermanentInstanceId}:{ability.AbilityId}")) continue;
+                _usage.Used(AbilityNames.Key(state, ability));
                 return ability.Kind == "Loyalty"
                     ? new ActivateLoyaltyAbilityCommand(ability.PermanentInstanceId, ability.AbilityId)
                     : new ActivateAbilityCommand(ability.PermanentInstanceId, ability.AbilityId);
@@ -148,11 +162,17 @@ public sealed class SimplePromptAnswerer
         }
         // CR 601.2b — each way the engine lists to cast a card (printed cost, pitch, flashback, from
         // exile), once per window, by echoing the option's id.
-        foreach (var option in legal.CastOptions ?? [])
+        // Thorough: the least-used way to cast each card first (split halves, fuse, evoke...).
+        var options = Policy == AnswerPolicy.Thorough
+            ? (legal.CastOptions ?? []).OrderBy(o => _usage.Count(OptionKey(state, o))).ToList()
+            : legal.CastOptions ?? [];
+        foreach (var option in options)
         {
             var key = $"{option.CardInstanceId}:{option.Id}";
-            if (!legal.CastableCardIds.Contains(option.CardInstanceId) || !_optionsTried.Add(key)) continue;
+            if (!legal.CastableCardIds.Contains(option.CardInstanceId) || HoldForX(state, prompt.PlayerId, option)
+                || !_optionsTried.Add(key)) continue;
             if (_castThisWindow.Contains(option.CardInstanceId)) continue;
+            _usage.Used(OptionKey(state, option));
             _triedThisWindow.Add(option.CardInstanceId);
             _castThisWindow.Add(option.CardInstanceId);
             _castAt[option.CardInstanceId] = (state.Seq, ZoneOf(state, option.CardInstanceId));
@@ -160,7 +180,9 @@ public sealed class SimplePromptAnswerer
             return new CastSpellCommand(option.CardInstanceId, [], null, null, option.Id);
         }
         // CR 601.2 — a card the engine says may be cast now; targets, X and modes are asked for later.
-        if (legal.CastableCardIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)) is var spell && spell != Guid.Empty)
+        if (legal.CastableCardIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)
+                && !(legal.CastOptions ?? []).Any(o => o.CardInstanceId == id && HoldForX(state, prompt.PlayerId, o))) is var spell
+            && spell != Guid.Empty)
         {
             _triedThisWindow.Add(spell);
             _castThisWindow.Add(spell);
@@ -169,6 +191,59 @@ public sealed class SimplePromptAnswerer
             return new CastSpellCommand(spell, [], null, null);
         }
         return new PassPriorityCommand();
+    }
+
+    private static string OptionKey(GameStateDto state, CastOptionDto option) =>
+        $"{NameOf(state, option.CardInstanceId)}|cast {option.Id.Split(':')[0]}";
+
+    // CR 107.3: the smallest X the engine allows. Thorough: the largest the engine says can be
+    // paid; with no bound (an X paid in life, Toxic Deluge) once per game more than your life, to
+    // reach the engine's "Cannot cast" notice (CR 119.4, 601.2h: the cast is reversed, CR 732.1),
+    // else the smallest.
+    private ChooseXCommand ChooseX(PromptDto prompt, GameStateDto state)
+    {
+        var min = prompt.MinX ?? 0;
+        if (Policy != AnswerPolicy.Thorough) return new ChooseXCommand(min);
+        if (prompt.MaxX is int max) return new ChooseXCommand(Math.Max(min, max));
+        if (_illegalXTried || state.Players.FirstOrDefault(p => p.Id == prompt.PlayerId) is not { } you) return new ChooseXCommand(min);
+        _illegalXTried = true;
+        return new ChooseXCommand(Math.Max(min, you.Life + 1));
+    }
+
+    // Thorough: a spell with {X} in its cost waits until X can be at least 1 by a plain count of
+    // your untapped permanents that make mana (one mana each, X counted once per {X}); cast at
+    // once it would be X = 0 with no X prompt at all. The count uses the option's cost and the
+    // card's printed cost, whichever needs more ({X}{X} for Walking Ballista). A scripted habit,
+    // not a legality check: the engine still decides what can be paid.
+    private bool HoldForX(GameStateDto state, Guid playerId, CastOptionDto option)
+    {
+        if (Policy != AnswerPolicy.Thorough) return false;
+        var printed = state.Players.SelectMany(p => p.Hand.Cards.Concat(p.Graveyard.Cards).Concat(p.Exile.Cards))
+            .FirstOrDefault(c => c.InstanceId == option.CardInstanceId)?.ManaCost;
+        static int Need(string? cost) => cost is null || !cost.Contains("{X}", StringComparison.Ordinal) ? 0
+            : cost.Split('{', StringSplitOptions.RemoveEmptyEntries).Select(t => t.TrimEnd('}'))
+                .Sum(symbol => int.TryParse(symbol, out var generic) ? generic : 1);
+        var need = Math.Max(Need(option.ManaCost), option.Kind == "Normal" ? Need(printed) : 0);
+        if (need == 0) return false;
+        var sources = state.Players.FirstOrDefault(p => p.Id == playerId)?.Battlefield.Cards
+            .Count(c => !c.Tapped && !string.IsNullOrEmpty(c.ProducedManaColors)) ?? 0;
+        return sources < need;
+    }
+
+    // Thorough: a planeswalker with a loyalty ability never used yet that is not offered now (its
+    // cost is more than the loyalty) builds toward it with its "+" ability (CR 606.3).
+    private IEnumerable<AbilityRefDto> BuildTowardUnused(GameStateDto state, IReadOnlyList<AbilityRefDto> offered)
+    {
+        foreach (var plus in offered.Where(a => a.Kind == "Loyalty"
+                     && AbilityNames.Description(state, a)?.StartsWith('+') == true))
+        {
+            var card = state.Players.SelectMany(p => p.Battlefield.Cards).FirstOrDefault(c => c.InstanceId == plus.PermanentInstanceId);
+            if (card is null) continue;
+            var waiting = card.Abilities.Select((a, i) => (a, i)).Any(x => x.a.Kind == "Loyalty" && x.a.Id is Guid id
+                && !offered.Any(o => o.PermanentInstanceId == card.InstanceId && o.AbilityId == id)
+                && _usage.Count($"{card.Name}|ability {x.i + 1}") == 0);
+            if (waiting) yield return plus;
+        }
     }
 
     private static string? ZoneOf(GameStateDto state, Guid id) =>
@@ -335,4 +410,39 @@ public sealed class UnanswerablePromptException(PromptDto prompt, string reason)
 {
     public PromptDto Prompt { get; } = prompt;
     public string Reason { get; } = reason;
+}
+
+/// <summary>How often a <see cref="SimplePromptAnswerer"/> has used each way to cast a card and each
+/// ability of a card ("Wear // Tear|cast split-right", "Grist, the Hunger Tide|ability 2"), shared
+/// across games so a census tries the least-used one first.</summary>
+public sealed class AnswerUsage
+{
+    private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
+
+    public int Count(string key) => _counts.GetValueOrDefault(key);
+
+    public void Used(string key) => _counts[key] = Count(key) + 1;
+}
+
+/// <summary>Names an offered ability by its card and its place in the card's ability list (the
+/// snapshot names activated abilities by type, so the index tells them apart).</summary>
+public static class AbilityNames
+{
+    /// <summary>"Grist, the Hunger Tide|ability 2" (1-based), or "...|ability ?" when the
+    /// card's snapshot does not list it (a granted ability).</summary>
+    public static string Key(GameStateDto state, AbilityRefDto ability)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(ability);
+        var card = state.Players.SelectMany(p => new[] { p.Battlefield, p.Hand, p.Graveyard, p.Exile }.SelectMany(z => z.Cards))
+            .FirstOrDefault(c => c.InstanceId == ability.PermanentInstanceId);
+        if (card is null) return $"?|ability ?";
+        var index = card.Abilities.Select((a, i) => (a, i)).FirstOrDefault(x => x.a.Id == ability.AbilityId) is { a: not null } hit ? hit.i + 1 : 0;
+        return $"{card.Name}|ability {(index == 0 ? "?" : index.ToString(System.Globalization.CultureInfo.InvariantCulture))}";
+    }
+
+    /// <summary>The snapshot's description of the ability, if it lists it.</summary>
+    public static string? Description(GameStateDto state, AbilityRefDto ability) =>
+        state.Players.SelectMany(p => new[] { p.Battlefield, p.Hand, p.Graveyard, p.Exile }.SelectMany(z => z.Cards))
+            .FirstOrDefault(c => c.InstanceId == ability.PermanentInstanceId)?.Abilities.FirstOrDefault(a => a.Id == ability.AbilityId)?.Description;
 }

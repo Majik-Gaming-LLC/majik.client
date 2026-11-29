@@ -517,8 +517,8 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
         var info = ManaPick.ChosenLine(chosen, prompt.Raw.ManaPayment?.RemainingCost) ?? prompt.Remaining;
         Cluster.Set(heading,
             prompt.CanAutoPay ? "Pay automatically, or click your lands and other mana sources to choose them."
-                : "This cost can't be paid automatically: pick the lit mana sources (click, or Enter / Space on one), then pay."
-                  + (prompt.CanCancel ? " Esc cancels." : ""),
+                // The prompt carries no reason today (ManaPaymentViewDto has none).
+                : ManaPick.NoAutoPayHint(null, prompt.CanCancel),
             info == null ? null : ManaBbcode.Pips(info));
         var actions = new List<SecondaryAction>();
         if (prompt.CanAutoPay)

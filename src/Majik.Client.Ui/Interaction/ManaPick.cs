@@ -23,4 +23,16 @@ public static class ManaPick
         var sources = string.Join(", ", chosen.Select(c => $"{c.Name} {Symbols(c.ProducedColors)}".TrimEnd()));
         return $"Chosen {chosen.Count}: {sources}" + (string.IsNullOrEmpty(remainingCost) ? "" : $"  ·  cost {remainingCost}");
     }
+
+    /// <summary>Why there is no automatic payment, in the engine's terms only. The mana prompt
+    /// carries no reason today (<c>ManaPaymentViewDto.AutoPayAvailable</c> false), so the line
+    /// names the two cases the engine refuses (paying would spend a source you would lose, such as
+    /// a sacrificed token, or mana restricted in what it may pay for) and never guesses which
+    /// source it is. A reason the engine sends replaces that sentence.</summary>
+    public static string NoAutoPayHint(string? engineReason, bool canCancel) =>
+        (string.IsNullOrWhiteSpace(engineReason)
+            ? "Paying this needs a source you would lose or restricted mana: choose the sources"
+            : $"{engineReason.TrimEnd('.', ' ')}: choose the sources")
+        + " (click, or Enter / Space on one), then pay."
+        + (canCancel ? " Esc cancels." : "");
 }

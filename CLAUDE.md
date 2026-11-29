@@ -99,7 +99,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Every mana prompt lights your untapped permanents with a mana ability (`ProducedManaColors`;
   the prompt lists no sources) as Selectable, so they are clickable and in the Tab ring. With
   `CanAutoPay` false (a Treasure-only cost, an attack tax, escalate) there is never a one-click
-  or automatic pay, even with the AutoPayMana setting: pick sources, then "Pay with N chosen",
+  or automatic pay, even with the AutoPayMana setting. The hint says why in the engine's terms only
+  (`ManaPick.NoAutoPayHint`; the prompt carries no reason, so "Paying this needs a source you would
+  lose or restricted mana: choose the sources", naming no source): pick sources, then "Pay with N chosen",
   or Cancel / Esc (gallery 43d). While picking, Enter or Space on a focused lit source picks it
   (Space elsewhere pays), and the info line lists what each chosen source can make against the
   engine's cost (`Ui.Interaction.ManaPick`: "Chosen 2: Forest {G}, Treasure {W}/{U}/{B}/{R}/{G} ·
@@ -511,13 +513,26 @@ cast with no choosable mode or no target offers `CancelCastCommand`, and the scr
 the cast back).
 `AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
 step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
-`DeckPromptCensusTests`: the owner's decks (Yawg and Burn), main deck and sideboard, in both
+`DeckPromptCensusTests`. With an `AnswerUsage` shared across games it tries each way to cast a
+card (split halves, fuse, evoke) and each ability (`AbilityNames.Key`: "Grist, the Hunger Tide|ability
+3") least-used first; a planeswalker with a loyalty ability never used and not offered yet uses its
+"+" ability to build toward it; an {X} spell waits until a plain count of untapped mana sources
+allows X = 1 (cast at once it would be X = 0 with no prompt); X is the engine's maximum, and an X
+with no bound (paid in life) is once per game more than your life, to reach the engine's "Cannot
+cast" notice. The census: the owner's decks (Yawg and Burn), main deck and sideboard, in both
 seats: 20 main-deck games, then sideboard-heavy games (`SessionTestHooks.AliceDeckCards` /
-`BobDeckCards`: the bot plays its whole sideboard, the human every card of its 75 not yet seen)
-until every card of the human's 75 was cast or played and the named mechanics were reached
-(Toxic Deluge's X, an opponent's Sheoldred's Edict pick, a modal spell's mode then targets), at
-most 60. Every prompt must classify (never `UnknownPrompt`). The output is a census (prompt kinds,
-options, choices), a per-card table (`CARD name | uses | how | prompts it produced`), the bot's
-casts and its reversed casts per game (`CastReversals`; the full-game suite prints `BOT REVERSALS`).
+`BobDeckCards`: the bot plays its whole sideboard, the human every card of its 75 not yet seen
+plus the cards a missing fact needs) until every card of the human's 75 was cast or played and
+every `Required` fact was reached (Toxic Deluge's X and its "Cannot cast" notice, an opponent's
+Sheoldred's Edict pick, a modal spell's mode then targets, Grist's three loyalty abilities, an
+ability Agatha's Soul Cauldron granted, Tear and fused Wear // Tear), at most 60. `EngineGaps`
+lists facts an engine defect keeps out of reach (printed; reaching one fails the test so it moves to
+`Required`). Every prompt must classify (never `UnknownPrompt`). The output is a census (prompt
+kinds, options, choices, X chosen against the engine's maximum), a per-card table (`CARD name |
+uses | how | prompts it produced`), each human ability with the prompts it produced (`ABILITY`),
+the bot's casts and its reversed casts per game (`CastReversals`; the full-game suite prints `BOT
+REVERSALS` and `GAME ... Won/Lost/Draw in N turns`). `UndyingLogTests` (Presentation, FullGame)
+plays Yawg through the view model: no move announced twice, no event making two visible log lines,
+and undying returns listed (an unannounced return is reported, not failed).
 `CastCostCheck` (in the census and `TaxedCastCostTests`, a bot deck of Thalia and Trinisphere)
 asserts that a cast option's cost is what the following mana prompt asks (engine #3833, CR 601.2f).
