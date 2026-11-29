@@ -168,7 +168,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   engine's labels in its order (`CastChoice.RowText` adds the cost when the label has none;
   rows tagged `cast:<option id>`; Cancel / Esc closes it). Cards castable from your graveyard or
   exile light that pile (`V.ZoneLit`, gold, with a count disc); the pile joins the Tab ring and
-  its viewer lights those cards (tagged with their id) and casts on click / Enter. A spell cast
+  its viewer lights those cards (tagged with their id) and casts on click / Enter. A two-faced card's
+  back face is one more option (kind `BackFace`, id `back-face`, "Play Soporific Springs (land)",
+  engine #3643; gallery 42i). A spell cast
   from a pile starts its stack node at the pile (`BoardView`, from the last laid-out view); a
   cancelled one flies back there and a flashback spell leaving the stack flies to exile, both by
   `Destination`. Gallery 42e-42h.
@@ -187,13 +189,15 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   701.20) is revealed: a face-up board node (`BoardZone.OppHand`) in its own position, named on a
   bottom tab, hoverable and in the Tab ring, for exactly as long as the state sends it (never
   remembered from events; every revealed card is drawn, backs fill the rest up to seven). Your own
-  card the opponent can see gets a "Revealed" tag once the engine reports it (bg9m9r/majik#3637,
-  `CardSnapshotDto.IsRevealed`; until then none is marked). Gallery 36b-36d.
+  card the opponent can see now gets a "Revealed" tag (`CardSnapshotDto.IsRevealed`, engine #3660). A
+  reveal event the viewer may not see (`hidden: true`, empty card id) is logged as "reveals a card",
+  never named. Gallery 36b-36d.
 - Battlefield ranks (#34, `Presentation.Match.BattlefieldRank`, current types only): creatures
   in the front rank (`PlayerView.Creatures`), lands that are not creatures in the back rank,
   planeswalkers and battles (they can be attacked) full-size in their own spot at the front rank's
   left end by the life plates (`PlayerView.Attackables`, `Tokens.AttackableGap`; loyalty on the
-  plaque from the state's "Loyalty" counter, `CardFace.CurrentLoyalty`), and everything else
+  plaque from the state's "Loyalty" counter, `CardFace.CurrentLoyalty`; a creature planeswalker
+  keeps its P/T plaque and shows loyalty as a counter badge, engine #3645, item #35), and everything else
   (artifacts, enchantments, Clue and other noncreature tokens) in a half row of compact tiles between them (`PlayerView.Others`; `CardNode.CompactTile`: name bar
   and art window, `Tokens.CompactFrameHeight`; an image shows its top, `Tokens.CompactImageCrop`).
   The half row takes height only while it has tiles, sharing its land row's spare height

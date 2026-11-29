@@ -149,6 +149,20 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     }
 
     [UiScenarioFact]
+    public void ATwoFacedCard_AsksFrontSpellOrBackLand_AndPlaysTheBackByItsOption()
+    {
+        // CR 712.12 / engine #3643: the back face is a cast option (BackFace, "back-face").
+        using var app = Launch(On(Boards.CastOptionsBackFace));
+        app.Hand.Card("Sink into Stupor").Click();
+        app.State.Commands.Should().BeEmpty("two ways: the player is asked first");
+        app.Modal.Row("cast:back-face").Should().BeEnabled();
+        app.Screen.ShouldMatchGolden("cast-options-back-face");
+        app.Layout.ShouldBeClean();
+        app.Modal.Row("cast:back-face").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("back-face", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
     public void ARevealedOpponentHandCard_IsFaceUpInPlace_HoverableAndReachableByTab()
     {
         // CR 701.20: the engine sends the revealed card in full in its hand position; it is a

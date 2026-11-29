@@ -39,6 +39,15 @@ public class BoardTests
     }
 
     [Fact]
+    public void ACreaturePlaneswalker_ShowsItsPowerToughness_AndItsLoyalty()
+    {
+        var kaito = Make.Card("Kaito, Bane of Nightmares", land: false, power: 3, toughness: 4, counters: new() { ["Loyalty"] = 4 });
+        var face = CardFace.From(kaito, new Make.Cards());
+        face.PowerToughness.Should().Be("3/4");
+        face.Counters.Should().Be("Loyalty ×4");
+    }
+
+    [Fact]
     public void Lands_DifferentHighlight_OrCounters_DoNotStack()
     {
         var groups = LandGroups.Group([

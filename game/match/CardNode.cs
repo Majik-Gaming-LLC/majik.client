@@ -1161,7 +1161,10 @@ public partial class CardNode : Control
         Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
         // The pile count sits on the top-right corner, above the name bar (mockup: a brass "×2").
-        Place(_countPill, new Vector2(half.X - 4, -half.Y + 3), new Vector2(0.5f, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
+        // A compact tile's row sits right against the creature row's plaques, so its count stays
+        // inside the tile's bottom-right corner, over the art window.
+        if (CompactTile) Place(_countPill, new Vector2(half.X - 3, half.Y - 3), new Vector2(1, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
+        else Place(_countPill, new Vector2(half.X - 4, -half.Y + 3), new Vector2(0.5f, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
         UpdateUprightName(k, half);
         UpdateAbilityPanel(Mathf.Clamp(1f / _scale, 1f, 1.6f));
     }

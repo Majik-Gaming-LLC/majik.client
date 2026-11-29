@@ -51,7 +51,7 @@ public static class MatchViewBuilder
             HasLost: p.HasLost,
             Mana: p.Mana,
             IsActive: p.Id == state.ActivePlayerId,
-            Hand: p.Hand.Cards.Select(c => Card(c, marks, isViewer && marks.HandSelectable) with { IsRevealed = HandReveal.IsRevealed(c, isViewer) }).ToList(),
+            Hand: p.Hand.Cards.Select(c => Card(c, marks, isViewer && marks.HandSelectable) with { IsRevealed = HandReveal.IsRevealed(c, ownHand: isViewer) }).ToList(),
             // Layout split only: lands that are not creatures sit in the back row.
             Lands: battlefield.Where(c => c.IsLand && !c.IsCreature).ToList(),
             NonLands: battlefield.Where(c => !(c.IsLand && !c.IsCreature)).OrderByDescending(c => c.IsCreature).ToList(),

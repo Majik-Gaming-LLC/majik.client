@@ -564,6 +564,11 @@ public static class DemoBoards
             Label = "Pay {2} for Eidolon of the Great Revel?",
             ChoiceView = new ChoiceViewDto("YesNo", 0, 0),
         });
+        // A back-face land that asks for life (CR 614.1c, engine #3643): a plain yes/no.
+        yield return ("41b-question-pay-life-land", board, P(me, "ChooseYesNoCommand") with
+        {
+            YesNoView = new YesNoViewDto("Pay 3 life for Soporific Springs to enter untapped?", "Pay 3 life", "Enter tapped", "Sink into Stupor"),
+        });
 
         // Targets while your spell is being cast (CR 601.2a): it is the top stack entry, marked
         // "Casting...", and the arrow runs from it to the hovered target.
@@ -589,6 +594,18 @@ public static class DemoBoards
         {
             LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
             Notice = $"Cannot cast {bolt.InstanceId}: target request 'any target' needs 1 legal target(s); there are 0 (CR 601.2c).",
+        });
+
+        // A modal double-faced card (CR 712, engine #3643): its front face as a spell, or its back
+        // face as a land (option kind BackFace); the sheet lists both with the engine's labels.
+        var sink = C("Sink into Stupor", "{1}{U}{U}", ["Instant"]);
+        yield return ("42i-cast-options-back-face", State(myHand: [sink, .. hand.Skip(1)]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [sink.InstanceId], [],
+            [
+                new CastOptionDto("normal", sink.InstanceId, "Hand", "Normal", "{1}{U}{U}", "Cast Sink into Stupor"),
+                new CastOptionDto("back-face", sink.InstanceId, "Hand", "BackFace", "", "Play Soporific Springs (land)"),
+            ]),
         });
 
         // Cast options (CR 601.2b, engine 66cabd6f): the engine lists every way to cast a card now.

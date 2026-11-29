@@ -81,6 +81,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
                 ? $"{Subject(p, "playerId")} {Verb(p, "playerId", "draw")} a card"
                 : $"{Subject(p, "playerId")} {Verb(p, "playerId", "draw")} {Card(p, "cardId", "cardName")}",
             "CardMovedEvent" => Moved(p),
+            // CR 701.20: a card another player only looked at comes masked (hidden: true): never named.
+            "CardRevealedEvent" when Bool(p, "hidden") || Id(p, "cardId") is null => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} a card",
             "CardRevealedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} {Card(p, "cardId", "cardName")}",
             "LifeChangedEvent" => $"{Possessive(Id(p, "playerId"))} life: {Int(p, "previous")} → {Int(p, "current")}",
             "PlayerLostEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "lose")} the game",

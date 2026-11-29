@@ -27,6 +27,7 @@ public static class Boards
     public const string FlashbackFromGraveyard = "42f-flashback-from-graveyard";
     public const string FlashbackCancel = "42g-flashback-cancel";
     public const string OwnSpellOnStack = "42h-own-spell-on-stack";
+    public const string CastOptionsBackFace = "42i-cast-options-back-face";
     public const string OppHandOneRevealed = "36b-opp-hand-one-revealed";
     public const string OppHandAllRevealed = "36c-opp-hand-all-revealed";
     public const string SacrificeCost = "46b-modal-row-sacrifice-cost";

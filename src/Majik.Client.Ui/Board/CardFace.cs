@@ -81,7 +81,9 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             type,
             info?.OracleText ?? "",
             pt,
-            CountersText(card.Counters.Where(c => c.Key != LoyaltyCounter).ToDictionary()),
+            // A walker's loyalty is its plaque; a creature planeswalker's plaque is its P/T, so its
+            // loyalty stays a badge beside it (both numbers show, engine #3645; #35 refines the look).
+            CountersText(pt == null ? card.Counters.Where(c => c.Key != LoyaltyCounter).ToDictionary() : card.Counters),
             card.Name,
             false)
         {

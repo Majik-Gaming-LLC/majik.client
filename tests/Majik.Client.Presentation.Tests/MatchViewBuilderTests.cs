@@ -415,7 +415,15 @@ public class MatchViewBuilderTests
         view.Opponent.Hand.Select(c => c.IsRevealed).Should().Equal(false, true, false);
         view.Opponent.Hand[1].Name.Should().Be("Thoughtseize");
         view.Opponent.Hand[0].IsHidden.Should().BeTrue();
-        view.You.Hand[0].IsRevealed.Should().BeFalse("own cards are marked only when the engine says the opponent sees them (bg9m9r/majik#3637)");
+        view.You.Hand[0].IsRevealed.Should().BeFalse("own cards are marked only when the engine says the opponent sees them");
+    }
+
+    [Fact]
+    public void YourCardTheOpponentCanSee_IsMarkedRevealed()
+    {
+        var me = Player(Me, "You", hand: Zone(Card("Bolt"), Card("Thoughtseize") with { IsRevealed = true }));
+        var view = MatchViewBuilder.Build(State(Me, me, Player(Bot, "Bot")), Me, null);
+        view.You.Hand.Select(c => c.IsRevealed).Should().Equal(false, true);
     }
 
     [Fact]

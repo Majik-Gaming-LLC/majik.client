@@ -9,9 +9,8 @@ namespace Majik.Client.Presentation.Match;
 /// <item>Another player's hand: the engine masks every card the viewer may not see
 /// (<c>InstanceId = Guid.Empty</c>). A card it sends in full, in its hand position, is one the
 /// viewer may see now: it is revealed.</item>
-/// <item>The viewer's own hand: revealed when another player can see it. The engine does not
-/// report that yet (bg9m9r/majik#3637 adds <c>CardSnapshotDto.IsRevealed</c>); until it does,
-/// no own card is marked.</item>
+/// <item>The viewer's own hand: revealed when another player can see it now
+/// (<c>CardSnapshotDto.IsRevealed</c>, bg9m9r/majik#3660).</item>
 /// </list>
 /// </summary>
 public static class HandReveal
@@ -19,7 +18,6 @@ public static class HandReveal
     public static bool IsRevealed(CardSnapshotDto card, bool ownHand)
     {
         ArgumentNullException.ThrowIfNull(card);
-        // bg9m9r/majik#3637: read card.IsRevealed for the viewer's own hand once the engine sends it.
-        return !ownHand && card.InstanceId != Guid.Empty;
+        return ownHand ? card.IsRevealed : card.InstanceId != Guid.Empty || card.IsRevealed;
     }
 }

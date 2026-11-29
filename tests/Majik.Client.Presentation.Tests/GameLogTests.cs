@@ -123,6 +123,14 @@ public class GameLogTests
     // The engine runs an object's effects, then reports it resolved (StackResolver), all after
     // the last pass (CR 117.4, 608.2).
     [Fact]
+    public void ARevealToSomeoneElse_IsNeverNamed()
+    {
+        // CR 701.20 (bg9m9r/majik#3660): a card only another player looked at arrives masked.
+        Visible(("CardRevealedEvent", new { cardId = Guid.Empty, cardName = "(hidden)", playerId = Bot, from = "Hand", reason = "Thoughtseize", hidden = true }))
+            .Should().Equal("Bot reveals a card");
+    }
+
+    [Fact]
     public void AnAbilityResolvingAfterItsEffects_IsNotSaidAgain()
     {
         var mountain = Guid.NewGuid();
