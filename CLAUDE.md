@@ -89,6 +89,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the printed pick words (`ChoicePrompt.ModeWords`: "Choose two", "Choose one or both").
   A mode with `IsChoosable` false is shown disabled with its `UnavailableReason`
   (`ChoicePrompt.Unavailable`); `SimplePromptAnswerer` never picks one.
+- Keywords (engine #3785): `CardView.Keywords` from the snapshot; `CardFace.GainedKeywords` are
+  the ones the printed text does not mention ("Ward 2" matches "Ward {2}"). The preview's note
+  under the card is `CardFace.StateNote`: the current P/T when an effect changed it, then
+  "Has Flying, ..." for gained keywords.
 - `PayManaPrompt` reads `PromptDto.ManaPayment` when present: `Heading` ("Pay {1}{R} for
   Lightning Bolt"), `Remaining` (only as the engine reports it; the client never subtracts),
   `CanAutoPay` and `PaysFor` (stack entry, else source card, to light). Null → the old wording.
@@ -488,3 +492,9 @@ written as `FINDING` in the full-game output and as `via-ui: no-op casts` in a v
 Add an entry only with the exact failure text and a repro (none today: since engine d8a8563a a
 cast with no choosable mode or no target offers `CancelCastCommand`, and the scripted player takes
 the cast back).
+`AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
+step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
+`DeckPromptCensusTests`: the owner's decks (Yawg and Burn) in both seats, seeds 1-12. Every prompt
+must classify (never `UnknownPrompt`), and the test output is a census of what the games reached
+(prompt kinds, non-normal cast options, abilities, choices, targets, modes): read it to see which
+of the decks' mechanics a game exercised.

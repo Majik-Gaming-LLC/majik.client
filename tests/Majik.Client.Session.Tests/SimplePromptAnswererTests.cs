@@ -438,6 +438,23 @@ public class SimplePromptAnswererTests
     }
 
     [Fact]
+    public void Active_ASpellReturnedToHandByAnotherObject_IsNotReportedAsANoOp()
+    {
+        // The bot's Sink into Stupor returns our Psychic Frog spell to hand: the Frog is offered
+        // again in the same step, but something moved it; not a no-op.
+        var frog = Card("Psychic Frog");
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        var state = State(frog);
+        var legal = Legal(casts: [frog.InstanceId]);
+        active.Answer(Priority(legal), state).Should().BeOfType<CastSpellCommand>();
+        var spell = new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Psychic Frog", SourceCardId: frog.InstanceId);
+        var sink = new StackObjectDto(Guid.NewGuid(), "Spell", Opponent, "Sink into Stupor", Targets: [new TargetRefDto(spell.Id, "Spell")]);
+        active.Answer(Priority(Legal()), state with { Seq = state.Seq + 1, Stack = [spell, sink] }).Should().BeOfType<PassPriorityCommand>();
+        active.Answer(Priority(legal), state with { Seq = state.Seq + 2 }).Should().BeOfType<PassPriorityCommand>("never the same cast twice in a step");
+        active.Findings.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Active_AttacksWithEveryEligibleCreature_AtTheOpponent()
     {
         var a = Guid.NewGuid(); var b = Guid.NewGuid();

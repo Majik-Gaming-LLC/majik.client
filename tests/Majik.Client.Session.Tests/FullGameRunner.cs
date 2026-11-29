@@ -17,7 +17,8 @@ internal static class FullGameRunner
     /// <summary>Plays to the end. Throws <see cref="FullGameFailure"/> on an unanswerable prompt,
     /// a rejected command, a fault or <see cref="Silence"/> without progress.</summary>
     public static async Task<EndedMessage> PlayAsync(LocalGameOptions options, SimplePromptAnswerer answerer,
-        Action<PromptDto, GameCommand>? answered = null)
+        Action<PromptDto, GameCommand>? answered = null,
+        Action<PromptDto, GameCommand, GameStateDto>? answeredWithState = null)
     {
         await using var session = LocalGameSession.Start(options);
         var silence = Stopwatch.StartNew();
@@ -65,6 +66,7 @@ internal static class FullGameRunner
                                    JsonSerializer.Serialize<GameCommand>(command, Json) +
                                    $"\nnames: {CardNames(state, JsonSerializer.Serialize<GameCommand>(command, Json))}", prompt);
                     answered?.Invoke(prompt, command);
+                    answeredWithState?.Invoke(prompt, command, state);
                     break;
 
                 case EndedMessage { Outcome: GameOutcome.Faulted } ended:

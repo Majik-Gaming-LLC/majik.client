@@ -38,6 +38,9 @@ public sealed class SimplePromptAnswerer
     private readonly Dictionary<Guid, (long Seq, string? Zone)> _castAt = new();
     private (int Turn, string? Phase, Guid Active)? _window;
     private Guid? _lastCast; // a cast taken back (by us or the engine, CR 732.1) is not a no-op
+    // Cards cast this step whose spell another stack object targeted (e.g. Sink into Stupor returns
+    // a spell to its owner's hand): back in hand later, that object moved it, so not a no-op.
+    private readonly HashSet<Guid> _reachedStack = new();
     private readonly List<string> _findings = new();
 
     /// <summary>Casts that changed nothing: a card cast in a step and offered again later in the
@@ -58,6 +61,12 @@ public sealed class SimplePromptAnswerer
         ArgumentNullException.ThrowIfNull(state);
         var kinds = prompt.ExpectedKinds;
         bool Has(string kind) => kinds.Contains(kind);
+        foreach (var spell in state.Stack)
+        {
+            if (spell.IsBeingCast || spell.SourceCardId is not Guid source || !_castThisWindow.Contains(source)) continue;
+            if (state.Stack.Any(o => o.Id != spell.Id && (o.Targets ?? []).Any(t => t.Id == spell.Id || t.Id == source)))
+                _reachedStack.Add(source);
+        }
 
         GameCommand command =
             Has(nameof(MulliganCommand)) ? new MulliganCommand(Keep: true)
@@ -109,15 +118,28 @@ public sealed class SimplePromptAnswerer
             _optionsTried.Clear();
             _castThisWindow.Clear();
             _castAt.Clear();
+            _reachedStack.Clear();
         }
         // A card already cast in this step and offered again: the cast changed nothing.
-        foreach (var again in legal.CastableCardIds.Where(id => _castThisWindow.Contains(id)
+        foreach (var again in legal.CastableCardIds.Where(id => _castThisWindow.Contains(id) && !_reachedStack.Contains(id)
             && _castAt.TryGetValue(id, out var at) && at.Seq != state.Seq && at.Zone == ZoneOf(state, id)))
         {
             var finding = $"no-op cast: {NameOf(state, again)} was offered again after it was cast (turn {state.TurnNumber}, {state.Phase})";
             if (!_findings.Any(f => f.StartsWith($"no-op cast: {NameOf(state, again)} ", StringComparison.Ordinal))) _findings.Add(finding);
         }
 
+        // Thorough: each non-mana ability the engine offers (fetches, sacrifice costs, channel from
+        // hand, loyalty), once per step, before the land drop (CR 602.2, 606.3).
+        if (Policy == AnswerPolicy.Thorough)
+        {
+            foreach (var ability in legal.ActivatableAbilities)
+            {
+                if (ability.Kind == "Mana" || !_optionsTried.Add($"ability:{ability.PermanentInstanceId}:{ability.AbilityId}")) continue;
+                return ability.Kind == "Loyalty"
+                    ? new ActivateLoyaltyAbilityCommand(ability.PermanentInstanceId, ability.AbilityId)
+                    : new ActivateAbilityCommand(ability.PermanentInstanceId, ability.AbilityId);
+            }
+        }
         // CR 305.1 — a land the engine says may be played now.
         if (legal.PlayableLandIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)) is var land && land != Guid.Empty)
         {
@@ -300,6 +322,11 @@ public enum AnswerPolicy
     /// <summary>Plays lands, casts the first castable card, attacks with everything eligible;
     /// never blocks. Otherwise as passive.</summary>
     Active,
+
+    /// <summary>As active, and also activates each non-mana ability offered (fetch lands,
+    /// sacrifice costs, channel from hand, loyalty abilities) once per step, before playing a
+    /// land: to reach a deck's abilities in a census (<c>DeckPromptCensusTests</c>).</summary>
+    Thorough,
 }
 
 /// <summary>The prompt's shape is unknown, or it lacks what a legal answer needs.</summary>
