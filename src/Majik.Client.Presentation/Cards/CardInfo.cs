@@ -27,4 +27,9 @@ public interface ICardInfoService
     /// <summary>The card named <paramref name="cardName"/> (front-face names of double-faced
     /// cards resolve too), or null for unknown names, tokens and hidden cards.</summary>
     CardInfo? Get(string cardName);
+
+    /// <summary>One face of a multi-face card by the face's own name: a split card's half
+    /// ("Tear" of "Wear // Tear", CR 709), an adventure ("Petty Theft", CR 715), with that face's
+    /// cost and type line only; null when no card has a face of that name.</summary>
+    CardInfo? GetFace(string faceName) => null;
 }

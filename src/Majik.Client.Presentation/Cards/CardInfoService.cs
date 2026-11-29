@@ -35,6 +35,47 @@ public sealed class CardInfoService : ICardInfoService
                 : null);
     }
 
+    /// <inheritdoc />
+    public CardInfo? GetFace(string faceName)
+    {
+        if (string.IsNullOrWhiteSpace(faceName) || !Faces.Value.TryGetValue(faceName.Trim(), out var at)) return null;
+        var (whole, index) = at;
+        return FaceOf(Get(whole), faceName.Trim(), index);
+    }
+
+    // Every face name of a multi-face card ("Front // Back") to the card's name and the face's index.
+    private static readonly Lazy<Dictionary<string, (string Whole, int Index)>> Faces = new(() =>
+    {
+        var map = new Dictionary<string, (string, int)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var e in CardPool.Value.Search(null, implementedOnly: false, limit: int.MaxValue))
+        {
+            if (!e.Name.Contains(" // ", StringComparison.Ordinal)) continue;
+            var parts = e.Name.Split(" // ");
+            for (var i = 0; i < parts.Length; i++) map.TryAdd(parts[i], (e.Name, i));
+        }
+        return map;
+    });
+
+    /// <summary>Face <paramref name="index"/> of <paramref name="whole"/>: the matching part of the
+    /// joined cost, type line and rules text ("{1}{R} // {W}", "Instant // Instant").</summary>
+    public static CardInfo? FaceOf(CardInfo? whole, string faceName, int index)
+    {
+        if (whole == null) return null;
+        static string Part(string joined, string separator, int i)
+        {
+            var parts = joined.Split(separator);
+            return parts.Length > i ? parts[i].Trim() : i == 0 ? joined : "";
+        }
+        var type = Part(whole.TypeLine, " // ", index);
+        var creature = type.Contains("Creature", StringComparison.Ordinal);
+        return new CardInfo(faceName, Part(whole.ManaCost, " // ", index), type, Part(whole.OracleText, "\n//\n", index),
+            creature ? whole.Power : null, creature ? whole.Toughness : null)
+        {
+            Colors = whole.Colors,
+            ColorIdentity = whole.ColorIdentity,
+        };
+    }
+
     // The pool stores colours as a JSON array (["U","R"]); keep the letters in W U B R G order.
     private static string Letters(string? json) =>
         new("WUBRG".Where(c => json?.Contains(c, StringComparison.Ordinal) == true).ToArray());

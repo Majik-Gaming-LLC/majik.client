@@ -153,8 +153,19 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     {
         ArgumentNullException.ThrowIfNull(item);
         var info = cards.Get(item.Description);
-        if (info != null && item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase))
-            return FromName(item.Description, cards);
+        if (item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase))
+        {
+            // A split half, a fused card or an adventure is on the stack as that face (its name,
+            // cost and types, engine #3813): show the face, not the whole card.
+            if (info == null || !string.Equals(info.Name, item.Description, StringComparison.OrdinalIgnoreCase))
+                if (cards.GetFace(item.Description) is { } face)
+                    return new CardFace(face.Name, face.ManaCost, face.TypeLine, face.OracleText,
+                        face.Power is { } fp && face.Toughness is { } ft ? $"{fp}/{ft}" : null, null, info?.Name ?? face.Name, false)
+                    {
+                        Tint = TintOf(face, face.TypeLine),
+                    };
+            if (info != null) return FromName(item.Description, cards);
+        }
         // The description is the title (it stays when the small frame drops its rules text);
         // the kind is the type line.
         return new CardFace(item.Description, "", Humanize(item.Kind), item.RulesText ?? "", null, null, null, false)

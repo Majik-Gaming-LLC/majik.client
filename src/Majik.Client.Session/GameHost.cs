@@ -85,6 +85,12 @@ public sealed class GameHost : IAsyncDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown bot policy."),
         }, SimCombatBudgetMs: combatBudgetMs);
 
+    /// <summary>The one place a bot seat's agent is built. When the engine's own factory
+    /// (<c>BotSeat.Create(player, deck, seed)</c>, engine #3906) is on main, it replaces this
+    /// body (majik.client#45).</summary>
+    private static BotPlayerAgent CreateBot(Majik.Core.Players.Player player, GameHostOptions o, Seat seat) =>
+        new(player, BotConfigFor(o.For(seat).Deck, o.Seed, o.BotPolicy, o.BotCombatBudgetMs));
+
     /// <summary>Seat that plays first (0 = Alice, 1 = Bob), derived from the seed.</summary>
     internal static int FirstPlayerSlot(int seed) => new Random(seed).Next(2);
 
@@ -128,7 +134,7 @@ public sealed class GameHost : IAsyncDisposable
             var player = seat == Seat.Alice ? facade.Alice : facade.Bob;
             if (o.For(seat).Controller == SeatController.Bot)
             {
-                var bot = new BotPlayerAgent(player, BotConfigFor(o.For(seat).Deck, o.Seed, o.BotPolicy, o.BotCombatBudgetMs));
+                var bot = CreateBot(player, o, seat);
                 if (seat == Seat.Alice) facade.ReplaceAliceAgent(bot);
                 else facade.ReplaceBobAgent(bot);
                 host._bots[(int)seat] = bot;

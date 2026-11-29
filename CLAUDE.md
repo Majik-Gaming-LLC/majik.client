@@ -96,6 +96,16 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `PayManaPrompt` reads `PromptDto.ManaPayment` when present: `Heading` ("Pay {1}{R} for
   Lightning Bolt"), `Remaining` (only as the engine reports it; the client never subtracts),
   `CanAutoPay` and `PaysFor` (stack entry, else source card, to light). Null → the old wording.
+  Every mana prompt lights your untapped permanents with a mana ability (`ProducedManaColors`;
+  the prompt lists no sources) as Selectable, so they are clickable and in the Tab ring. With
+  `CanAutoPay` false (a Treasure-only cost, an attack tax, escalate) there is never a one-click
+  or automatic pay, even with the AutoPayMana setting: pick sources, then "Pay with N chosen",
+  or Cancel / Esc (gallery 43d).
+- A split half, fused card or adventure on the stack is named for its face (engine #3813):
+  `CardFace.ForStackItem` draws that face (`ICardInfoService.GetFace`: the face's part of the
+  joined cost and type line) when the whole-card lookup misses.
+- Bot seats are built in one place, `GameHost.CreateBot` (to become the engine's
+  `BotSeat.Create`, #45).
 - Face-down permanents (CR 708): `CardView.IsFaceDown`, and `FaceDownCard` for the controller
   only; never show a name the DTO does not give.
 - `MatchViewModel.SafetyNetMessage`: the engine's loop safety net ended the game (a draw,
@@ -494,7 +504,7 @@ cast with no choosable mode or no target offers `CancelCastCommand`, and the scr
 the cast back).
 `AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
 step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
-`DeckPromptCensusTests`: the owner's decks (Yawg and Burn) in both seats, seeds 1-12. Every prompt
+`DeckPromptCensusTests`: the owner's decks (Yawg and Burn) in both seats, seeds 1-20. Every prompt
 must classify (never `UnknownPrompt`), and the test output is a census of what the games reached
 (prompt kinds, non-normal cast options, abilities, choices, targets, modes): read it to see which
 of the decks' mechanics a game exercised.

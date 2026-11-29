@@ -62,4 +62,20 @@ public class CardInfoServiceTests
         delver!.Name.Should().StartWith("Delver of Secrets");
         delver.TypeLine.Should().Contain("Creature");
     }
+
+    [Fact]
+    public void Face_OfASplitCardOrAnAdventure_HasThatFacesCostAndType()
+    {
+        // Engine #3813: on the stack a split half or an adventure is named as that face.
+        var tear = _cards.GetFace("Tear")!;
+        tear.Name.Should().Be("Tear");
+        tear.ManaCost.Should().Be("{W}");
+        tear.TypeLine.Should().Be("Instant");
+        _cards.GetFace("Wear")!.ManaCost.Should().Be("{1}{R}");
+        var stomp = _cards.GetFace("Stomp")!;
+        stomp.ManaCost.Should().Be("{1}{R}");
+        stomp.TypeLine.Should().Contain("Adventure");
+        stomp.Power.Should().BeNull("the adventure is an instant");
+        _cards.GetFace("Not A Card Name").Should().BeNull();
+    }
 }

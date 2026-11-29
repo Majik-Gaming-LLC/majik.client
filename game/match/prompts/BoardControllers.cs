@@ -486,8 +486,10 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
 
     public override void Enter()
     {
-        // Scripted runs (autoplay, gallery) always show the payment prompt.
-        if (Screen.Settings.AutoPayMana && !Debug.Autoplay.Active && !Autoload.SessionHost.Instance.Args.Has("gallery"))
+        // Scripted runs (autoplay, gallery) always show the payment prompt, and so does a cost the
+        // engine cannot pay automatically (only a Treasure or a sacrifice source can pay it, an
+        // attack tax, escalate): then you pick the sources, or cancel.
+        if (Screen.Settings.AutoPayMana && prompt.CanAutoPay && !Debug.Autoplay.Active && !Autoload.SessionHost.Instance.Args.Has("gallery"))
         {
             Cluster.Set("Paying mana", "");
             Cluster.SetPrimary("Paying", null);
@@ -499,7 +501,7 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
 
     public override void Refresh()
     {
-        if (!Screen.Settings.AutoPayMana || Debug.Autoplay.Active || Autoload.SessionHost.Instance.Args.Has("gallery") || Vm.LastRejection != null) Show();
+        if (!Screen.Settings.AutoPayMana || !prompt.CanAutoPay || Debug.Autoplay.Active || Autoload.SessionHost.Instance.Args.Has("gallery") || Vm.LastRejection != null) Show();
     }
 
     private void Show()
@@ -513,7 +515,7 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
         if (_sources.Count > 0) info.Add("[b]Chosen:[/b] " + string.Join(", ", _sources.Select(NameOf)));
         Cluster.Set(heading,
             prompt.CanAutoPay ? "Pay automatically, or click your lands and other mana sources to choose them."
-                : "Click your lands and other mana sources to choose them.",
+                : "This cost can't be paid automatically: click the mana sources to use (lit), then pay." + (prompt.CanCancel ? " Esc cancels." : ""),
             info.Count == 0 ? null : string.Join(System.Environment.NewLine, info));
         var actions = new List<SecondaryAction>();
         if (prompt.CanAutoPay)

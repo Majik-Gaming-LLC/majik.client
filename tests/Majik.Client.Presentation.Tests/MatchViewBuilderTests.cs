@@ -465,4 +465,30 @@ public class MatchViewBuilderTests
         not.You.Attackables.Should().ContainSingle(c => c.InstanceId == id);
         not.You.Creatures.Should().BeEmpty();
     }
+
+    [Fact]
+    public void ManaPrompt_LightsYourUntappedManaSources_Only()
+    {
+        // CR 601.2g: a cost the engine cannot pay automatically (a Treasure, an attack tax) is
+        // paid by picking sources; the prompt does not list them, so your untapped permanents
+        // with a mana ability are lit (and so in the Tab ring).
+        var mountain = Land("Mountain") with { ProducedManaColors = "R" };
+        var tapped = Land("Mountain", tapped: true) with { ProducedManaColors = "R" };
+        var treasure = Card("Treasure", "Artifact") with { ProducedManaColors = "WUBRG" };
+        var bear = Creature("Grizzly Bears", 2, 2);
+        var theirs = Land("Forest") with { ProducedManaColors = "G" };
+        var state = State(Me, Player(Me, "Me", battlefield: Zone(mountain, tapped, treasure, bear)),
+            Player(Bot, "Bot", battlefield: Zone(theirs)));
+        var prompt = Classify(Prompt(nameof(ChooseManaCommand), nameof(CancelCastCommand)) with
+        {
+            ManaPayment = new ManaPaymentViewDto(null, bear.InstanceId, "Grizzly Bears", "{1}", "{1}", AutoPayAvailable: false),
+        });
+
+        var view = MatchViewBuilder.Build(state, Me, prompt);
+
+        view.You.Battlefield.Where(c => c.Highlight == CardHighlight.Selectable).Select(c => c.InstanceId)
+            .Should().BeEquivalentTo([mountain.InstanceId, treasure.InstanceId]);
+        view.Opponent.Battlefield.Should().OnlyContain(c => c.Highlight == CardHighlight.None);
+        MatchViewBuilder.Build(state, Me, null).You.Battlefield.Should().OnlyContain(c => c.Highlight == CardHighlight.None);
+    }
 }

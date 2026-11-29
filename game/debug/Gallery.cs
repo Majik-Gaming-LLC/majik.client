@@ -946,6 +946,15 @@ public static class DemoBoards
                 ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
                 ManaPayment = new ManaPaymentViewDto(null, lavamancer.InstanceId, "Grim Lavamancer", "{R}", "{R}", AutoPayAvailable: true),
             });
+        // A cost the engine cannot pay automatically (a Treasure-only cost, an attack tax; engine
+        // AutoPayAvailable false): no one-click pay; your untapped mana sources are lit to pick.
+        var treasure = C("Treasure", "", ["Artifact"], mana: "WUBRG");
+        yield return ("43d-pay-mana-pick-sources", State(myField: [lavamancer, swiftspear, treasure, .. myLands]) with { PriorityPlayerId = null },
+            P(me, "ChooseManaCommand") with
+            {
+                ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
+                ManaPayment = new ManaPaymentViewDto(null, lavamancer.InstanceId, "Grim Lavamancer", "{R}", "{R}", AutoPayAvailable: false),
+            });
         // A target that is an ability on the stack (engine #3680, StackCandidateDto.Kind).
         var guideTrigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger") { SourceCardId = guide.InstanceId };
         var consign = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Consign to Memory") { Targets = [], IsBeingCast = true };

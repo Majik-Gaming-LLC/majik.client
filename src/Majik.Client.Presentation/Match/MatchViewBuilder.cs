@@ -43,7 +43,11 @@ public static class MatchViewBuilder
 
     private static PlayerView Player(PlayerDto p, GameStateDto state, Marks marks, bool isViewer)
     {
-        var battlefield = p.Battlefield.Cards.Select(c => Card(c, marks)).ToList();
+        // A mana prompt (CR 601.2g): your untapped permanents with a mana ability are the sources
+        // you may pick (the prompt does not list them).
+        var battlefield = p.Battlefield.Cards
+            .Select(c => Card(c, marks, isViewer && marks.ManaSources && !c.Tapped && !string.IsNullOrEmpty(c.ProducedManaColors)))
+            .ToList();
         return new PlayerView(
             Id: p.Id,
             Name: p.Name,
@@ -87,7 +91,8 @@ public static class MatchViewBuilder
         IReadOnlySet<Guid> Selectable,
         IReadOnlySet<Guid> Attacking,
         IReadOnlyDictionary<Guid, IReadOnlyList<AbilityRefDto>> Abilities,
-        bool HandSelectable)
+        bool HandSelectable,
+        bool ManaSources = false)
     {
         public static readonly Marks None = new(new HashSet<Guid>(), new HashSet<Guid>(), new HashSet<Guid>(),
             new Dictionary<Guid, IReadOnlyList<AbilityRefDto>>(), false);
@@ -109,6 +114,7 @@ public static class MatchViewBuilder
             DamageDivisionPrompt d => None with { Selectable = d.Targets.Select(t => t.TargetId).ToHashSet() },
             // CR 103.4 — the bottom prompt asks for cards from the viewer's own hand.
             BottomCardsPrompt => None with { HandSelectable = true },
+            PayManaPrompt => None with { ManaSources = true },
             _ => None,
         };
     }

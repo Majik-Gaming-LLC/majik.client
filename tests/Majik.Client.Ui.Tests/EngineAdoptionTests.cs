@@ -1,3 +1,4 @@
+using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Session.Prompts;
@@ -304,5 +305,24 @@ public class EngineAdoptionTests
         };
         face.StateNote.Should().Be("Now 3/3 (printed 2/2). Has Flying");
         (face with { PowerToughness = "2/2", GainedKeywords = [] }).StateNote.Should().BeNull();
+    }
+
+    // Engine #3813: a split half or an adventure is on the stack as that face.
+    private sealed class FaceCards : ICardInfoService
+    {
+        public CardInfo? Get(string cardName) => cardName == "Wear // Tear" ? new CardInfo("Wear // Tear", "{1}{R} // {W}", "Instant // Instant", "", null, null) : null;
+        public CardInfo? GetFace(string faceName) => faceName == "Tear" ? new CardInfo("Tear", "{W}", "Instant", "", null, null) : null;
+    }
+
+    [Fact]
+    public void StackSpell_NamedForAFace_ShowsThatFace()
+    {
+        var face = CardFace.ForStackItem(new StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Tear", false), new FaceCards());
+        face.Name.Should().Be("Tear");
+        face.ManaCost.Should().Be("{W}");
+        face.TypeLine.Should().Be("Instant");
+        // The whole card (fused) is still the whole card.
+        CardFace.ForStackItem(new StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Wear // Tear", false), new FaceCards())
+            .ManaCost.Should().Be("{1}{R} // {W}");
     }
 }

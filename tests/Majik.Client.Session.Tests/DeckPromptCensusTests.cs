@@ -27,7 +27,7 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         var unknown = new List<string>();
         void Count(string key) => census[key] = census.GetValueOrDefault(key) + 1;
 
-        for (var seed = 1; seed <= 12; seed++)
+        for (var seed = 1; seed <= 20; seed++)
         {
             await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", deck, botDeck, seed, MaxTurns: 20),
                 new SimplePromptAnswerer(AnswerPolicy.Thorough),
@@ -47,6 +47,10 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
                     if (prompt.ChoiceView is { } cv)
                         Count($"choice  {cv.Kind} {cv.Min}-{cv.Max}: {prompt.Label}");
                     if (prompt.YesNoView is { } yn) Count($"yes/no  {yn.Question}");
+                    if (prompt.Notice is { } notice) Count($"notice  {notice}");
+                    if (prompt.ManaPayment is { AutoPayAvailable: false } pay) Count($"mana    no auto-pay: {pay.SourceName} {pay.TotalCost}");
+                    if (model is ChoicePrompt cp && cp.Options.Count > 0)
+                        Count($"options {cp.Kind}: {string.Join(", ", cp.Options.Select(o => o.Kind).Distinct())}");
                     switch (command)
                     {
                         case CastSpellCommand c:
