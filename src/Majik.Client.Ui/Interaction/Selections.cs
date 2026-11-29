@@ -44,57 +44,158 @@ public sealed class TargetPick
     public GameCommand Command() => Intents.Targets(_selected);
 }
 
-/// <summary>Declaring attackers (CR 508.1): toggle eligible creatures; all attack the opponent.</summary>
+/// <summary>Declaring attackers (CR 508.1): click an eligible creature to send it at the defending
+/// player (or its first offered defender). When the engine offers a choice of defender (a
+/// planeswalker, CR 508.1b; engine #3702 <c>DefenderIds</c>), the creature just sent in is armed:
+/// clicking an offered defender redirects it; clicking it again pulls it back. Only creatures and
+/// defenders the prompt offers are accepted; the prompt's fields say whether the plan is legal.</summary>
 public sealed class AttackPlan
 {
+    private readonly Dictionary<Guid, Guid> _at = new();
     private readonly List<Guid> _attackers = new();
+    private readonly AttackersPrompt _prompt;
 
-    public AttackPlan(AttackersPrompt prompt) =>
-        Eligible = (prompt ?? throw new ArgumentNullException(nameof(prompt))).EligibleAttackerIds;
+    /// <param name="defendingPlayerId">The player under attack unless a creature is redirected.</param>
+    public AttackPlan(AttackersPrompt prompt, Guid defendingPlayerId = default)
+    {
+        _prompt = prompt ?? throw new ArgumentNullException(nameof(prompt));
+        Eligible = prompt.EligibleAttackerIds;
+        DefendingPlayerId = defendingPlayerId;
+    }
 
     public IReadOnlyList<Guid> Eligible { get; }
 
+    public Guid DefendingPlayerId { get; }
+
     public IReadOnlyList<Guid> Attackers => _attackers;
+
+    /// <summary>The attacker waiting for its defender (only when it has a choice), if any.</summary>
+    public Guid? Armed { get; private set; }
 
     public bool IsAttacking(Guid id) => _attackers.Contains(id);
 
+    /// <summary>What <paramref name="attacker"/> attacks, or null when it is not attacking.</summary>
+    public Guid? DefenderOf(Guid attacker) => _at.TryGetValue(attacker, out var d) ? d : null;
+
+    /// <summary>The attackers aimed at <paramref name="defender"/>, in the order sent in.</summary>
+    public IReadOnlyList<Guid> AttackersOf(Guid defender) => _attackers.Where(a => _at[a] == defender).ToList();
+
+    /// <summary>The players and planeswalkers <paramref name="attacker"/> may attack.</summary>
+    public IReadOnlyList<Guid> DefendersFor(Guid attacker) =>
+        _prompt.OptionFor(attacker)?.DefenderIds ?? (DefendingPlayerId == Guid.Empty ? [] : [DefendingPlayerId]);
+
+    /// <summary>Every defender some eligible attacker may attack.</summary>
+    public IReadOnlySet<Guid> Defenders => Eligible.SelectMany(DefendersFor).ToHashSet();
+
+    /// <summary>Whether a click on <paramref name="defender"/> would aim the armed attacker at it.</summary>
+    public bool CanAim(Guid defender) => Armed is Guid a && DefendersFor(a).Contains(defender);
+
+    private bool HasChoice(Guid attacker) => DefendersFor(attacker).Count > 1;
+
+    private Guid DefaultFor(Guid attacker) => _prompt.OptionFor(attacker) is { } o
+        ? Majik.Client.Session.Prompts.CombatChecks.DefaultDefender(o, DefendingPlayerId)
+        : DefendingPlayerId;
+
+    /// <summary>A click on one of your creatures: send it in, arm it (to choose its defender), or
+    /// pull it back. False when it is not an eligible attacker.</summary>
     public bool Toggle(Guid id)
     {
         if (!Eligible.Contains(id)) return false;
-        if (!_attackers.Remove(id)) _attackers.Add(id);
+        if (!_attackers.Contains(id))
+        {
+            _attackers.Add(id);
+            _at[id] = DefaultFor(id);
+            Armed = HasChoice(id) ? id : null;
+            return true;
+        }
+        if (HasChoice(id) && Armed != id)
+        {
+            Armed = id;
+            return true;
+        }
+        _attackers.Remove(id);
+        _at.Remove(id);
+        if (Armed == id) Armed = null;
+        return true;
+    }
+
+    /// <summary>A click on a player or planeswalker: aim the armed attacker at it. False when
+    /// nothing is armed or the armed creature may not attack it.</summary>
+    public bool Aim(Guid defender)
+    {
+        if (!CanAim(defender)) return false;
+        _at[Armed!.Value] = defender;
+        Armed = null;
         return true;
     }
 
     public void All()
     {
-        _attackers.Clear();
-        _attackers.AddRange(Eligible);
+        foreach (var id in Eligible.Where(e => !_attackers.Contains(e)))
+        {
+            _attackers.Add(id);
+            _at[id] = DefaultFor(id);
+        }
+        Armed = null;
     }
 
-    public void Clear() => _attackers.Clear();
+    public void Clear()
+    {
+        _attackers.Clear();
+        _at.Clear();
+        Armed = null;
+    }
+
+    /// <summary>The declaration as it stands.</summary>
+    public IReadOnlyList<AttackerDeclarationDto> Declarations => _attackers.Select(a => new AttackerDeclarationDto(a, _at[a])).ToList();
+
+    /// <summary>Why the engine would refuse this declaration, read from the prompt's fields
+    /// (engine #3702); null when they find nothing wrong.</summary>
+    public Majik.Client.Session.Prompts.CombatProblem? Problem =>
+        Majik.Client.Session.Prompts.CombatChecks.Attack(_prompt.Options, _prompt.RequirementsToObey, Declarations);
+
+    /// <summary>The creatures flagged "attacks each combat if able" (CR 508.1d).</summary>
+    public bool MustAttack(Guid id) => _prompt.OptionFor(id)?.MustAttack == true;
+
+    /// <summary>Every chosen attacker at its defender.</summary>
+    public GameCommand Command() => _attackers.Count == 0 ? Intents.NoAttack() : Intents.Attack(Declarations);
 
     /// <summary>Every chosen attacker attacks <paramref name="defenderId"/> (the opponent).</summary>
     public GameCommand Command(Guid defenderId) =>
         _attackers.Count == 0 ? Intents.NoAttack() : Intents.Attack(_attackers, defenderId);
 }
 
-/// <summary>Declaring blockers (CR 509.1): click one of your eligible creatures, then the
-/// attacker it blocks. Clicking an assigned blocker again removes its block.</summary>
+/// <summary>Declaring blockers (CR 509.1): click one of your creatures that can block, then the
+/// attacker it blocks (only attackers it may legally block, engine #3702 <c>BlockOptions</c>).
+/// Clicking an assigned blocker again removes its block.</summary>
 public sealed class BlockPlan
 {
     private readonly Dictionary<Guid, Guid> _blocks = new();
     private readonly List<Guid> _order = new();
+    private readonly BlockersPrompt _prompt;
 
     public BlockPlan(BlockersPrompt prompt)
     {
-        ArgumentNullException.ThrowIfNull(prompt);
-        Eligible = prompt.EligibleBlockerIds;
+        _prompt = prompt ?? throw new ArgumentNullException(nameof(prompt));
+        Eligible = prompt.Blockers;
         Attackers = prompt.AttackerIds;
     }
 
+    /// <summary>The creatures that can block something now.</summary>
     public IReadOnlyList<Guid> Eligible { get; }
 
     public IReadOnlyList<Guid> Attackers { get; }
+
+    /// <summary>Whether the armed blocker may block <paramref name="attacker"/>.</summary>
+    public bool CanAssign(Guid attacker) => Armed is Guid b && _prompt.CanBlock(b, attacker);
+
+    /// <summary>The blockers assigned to <paramref name="attacker"/>.</summary>
+    public int BlockersOn(Guid attacker) => _blocks.Values.Count(a => a == attacker);
+
+    /// <summary>Why the engine would refuse this declaration, read from the prompt's fields
+    /// (engine #3702); null when they find nothing wrong.</summary>
+    public Majik.Client.Session.Prompts.CombatProblem? Problem =>
+        Majik.Client.Session.Prompts.CombatChecks.Block(_prompt.Options, _prompt.Rules, _prompt.RequirementsToObey, _order.Select(b => new BlockerDeclarationDto(b, _blocks[b])).ToList());
 
     /// <summary>The blocker waiting for its attacker, if any.</summary>
     public Guid? Armed { get; private set; }
@@ -120,7 +221,7 @@ public sealed class BlockPlan
             Armed = Armed == id ? null : id;
             return true;
         }
-        if (Attackers.Contains(id) && Armed is Guid blocker)
+        if (Attackers.Contains(id) && Armed is Guid blocker && _prompt.CanBlock(blocker, id))
         {
             _blocks[blocker] = id;
             _order.Remove(blocker);
@@ -175,6 +276,26 @@ public sealed class PickSet
     }
 
     public bool CanConfirm => _picked.Count >= Min && _picked.Count <= Max;
+}
+
+/// <summary>A choice of cards that are all in your own hand (a discard, e.g. the cleanup discard
+/// down to the maximum hand size, CR 514.1, engine #3714): picked in the hand itself, on the
+/// board, rather than in a modal (the design keeps modals for hidden or off-board cards).</summary>
+public static class HandPick
+{
+    public static bool Applies(ChoicePrompt prompt, IEnumerable<Guid> handIds)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        ArgumentNullException.ThrowIfNull(handIds);
+        if (prompt.IsYesNo || prompt.IsModes || prompt.IsOrderAll || prompt.Options.Count == 0) return false;
+        if (!string.Equals(prompt.Kind, "PickN", StringComparison.OrdinalIgnoreCase) && !string.Equals(prompt.Kind, "PickOne", StringComparison.OrdinalIgnoreCase)) return false;
+        var hand = handIds.ToHashSet();
+        return prompt.Options.All(o => o.Kind == "Card" && hand.Contains(o.Id));
+    }
+
+    /// <summary>The word on a picked card's tag: "Discard" when the engine's label says so, else "Chosen".</summary>
+    public static string Verb(ChoicePrompt prompt) =>
+        prompt?.Label is { } l && l.StartsWith("Discard", StringComparison.OrdinalIgnoreCase) ? "Discard" : "Chosen";
 }
 
 /// <summary>Two piles: scry (top / bottom, CR 701.20), surveil (top / graveyard, CR 701.42), or

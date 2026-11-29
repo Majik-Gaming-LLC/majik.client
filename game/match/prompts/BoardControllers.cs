@@ -49,21 +49,17 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     public override void CardClicked(CardNode node)
     {
         if (node.Card is not { } card) return;
-        if (prompt.PlayableLandIds.Contains(card.InstanceId))
+        // A card in your hand: everything the prompt lists for it (play, cast, an ability).
+        if (node.Zone == BoardZone.Hand || prompt.PlayableLandIds.Contains(card.InstanceId) || prompt.CastableCardIds.Contains(card.InstanceId))
         {
-            Submit(Intents.PlayLand(card.InstanceId));
-            return;
-        }
-        if (prompt.CastableCardIds.Contains(card.InstanceId))
-        {
-            Cast(card.InstanceId);
+            Act(card.InstanceId);
             return;
         }
         var abilities = prompt.AbilitiesOf(card.InstanceId);
+        var oracle = Vm.Cards.Get(card.Name)?.OracleText;
         var choices = new List<(string Label, Action Do, string Tag)>();
         foreach (var a in abilities)
         {
-            var text = card.Abilities.FirstOrDefault(d => d.Id == a.AbilityId)?.Description;
             if (a.Kind == "Mana" && card.ProducedManaColors.Length > 1)
             {
                 foreach (var colour in card.ProducedManaColors)
@@ -71,7 +67,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
             }
             else
             {
-                var label = text is { Length: > 0 } ? text : a.Kind == "Mana" ? $"Add {{{card.ProducedManaColors}}}" : $"{a.Kind} ability";
+                var label = a.Kind == "Mana" ? $"Add {{{card.ProducedManaColors}}}" : AbilityText.For(card, a, oracle, "Battlefield", abilities);
                 choices.Add((label, () => Submit(Intents.Activate(a)), $"ability:{a.AbilityId}|"));
             }
         }
@@ -84,41 +80,50 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         Menu(choices);
     }
 
-    /// <summary>The prompt's castable cards in <paramref name="zone"/> (graveyard / exile), for
-    /// the zone viewer to light.</summary>
-    public IReadOnlyList<Guid> CastableFrom(string zone) => prompt.CastableFrom(zone);
-
-    /// <summary>Cast a castable card (CR 601.2b): at once when the engine lists one way, else a
-    /// menu of the engine's labels (cast normally, a pitch cost, flashback).</summary>
-    public void Cast(Guid cardInstanceId)
+    /// <summary>The cards in your <paramref name="zone"/> (graveyard / exile) the prompt lets you do
+    /// something with: cast them (flashback, from exile) or use an ability (engine #3716), for the
+    /// pile's count and the zone viewer to light.</summary>
+    public IReadOnlyList<Guid> CastableFrom(string zone)
     {
-        switch (CastChoice.For(prompt, cardInstanceId))
-        {
-            case CastChoice.Direct d:
-                Submit(Intents.Cast(cardInstanceId, d.OptionId));
-                break;
-            case CastChoice.Ask ask:
-                AskHow(cardInstanceId, ask.Options);
-                break;
-        }
+        var cards = zone == "Graveyard" ? View.You.Graveyard : zone == "Exile" ? View.You.Exile : [];
+        return prompt.CastableFrom(zone)
+            .Concat(cards.Where(c => prompt.AbilitiesOf(c.InstanceId).Any(a => a.Kind != "Mana")).Select(c => c.InstanceId))
+            .Distinct().ToList();
     }
 
-    // Several ways to cast: a small sheet (the engine's labels, in its order) over the board, the
-    // way a modal prompt asks; Cancel or Esc closes it and nothing is cast.
+    /// <summary>Cast or use a card from your hand, graveyard or exile (CR 601.2b, 602): at once when
+    /// the prompt lists one thing to do with it, else a sheet of the engine's labels (cast normally,
+    /// a pitch cost, flashback, play it as a land, cycle it).</summary>
+    public void Cast(Guid cardInstanceId) => Act(cardInstanceId);
+
+    /// <summary>Every lit card in <paramref name="zone"/> is only castable (the viewer says "cast"), not used for an ability.</summary>
+    public bool OnlyCasts(string zone) => CastableFrom(zone).All(id => !prompt.AbilitiesOf(id).Any(a => a.Kind != "Mana"));
+
+    private void Act(Guid cardInstanceId)
+    {
+        if (View.FindCard(cardInstanceId) is not { } card) return;
+        var zone = View.You.Graveyard.Contains(card) ? "Graveyard" : View.You.Exile.Contains(card) ? "Exile" : "Hand";
+        var rows = CardActions.For(prompt, card, Vm.Cards.Get(card.Name)?.OracleText, zone);
+        if (rows.Count == 1) Submit(rows[0].Command);
+        else if (rows.Count > 1) AskHow(card.Name, rows);
+    }
+
+    // Several things to do: a small sheet (the engine's labels, in its order) over the board, the
+    // way a modal prompt asks; Cancel or Esc closes it and nothing happens.
     private ModalShell? _how;
 
-    private void AskHow(Guid cardInstanceId, IReadOnlyList<CastOptionDto> options)
+    private void AskHow(string cardName, IReadOnlyList<CardAction> rows)
     {
         CloseHow();
-        var name = View.FindCard(cardInstanceId)?.Name is { Length: > 0 } n ? n : "this card";
-        var sheet = _how = new ModalShell().Set("Cast " + name, "How do you cast it?");
+        var (title, question) = CardActions.Sheet(cardName.Length > 0 ? cardName : "this card", rows);
+        var sheet = _how = new ModalShell().Set(title, question);
         sheet.PanelWidth = Tokens.CastChoiceWidth;
-        foreach (var o in options)
-            sheet.Body.AddChild(ModalController.Tagged(new RichRow(CastChoice.RowText(o), () =>
+        foreach (var r in rows)
+            sheet.Body.AddChild(ModalController.Tagged(new RichRow(r.Text, () =>
             {
                 CloseHow();
-                Submit(Intents.Cast(cardInstanceId, o.Id));
-            }, minHeight: 48), $"cast:{o.Id}"));
+                Submit(r.Command);
+            }, minHeight: 48), r.Tag));
         sheet.AddButton("Cancel", V.Secondary, CloseHow);
         Screen.ModalLayer.AddChild(sheet);
         sheet.EnsureFocus(0);
@@ -271,10 +276,14 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
     }
 }
 
-/// <summary>Declare attackers (CR 508.1): click glowing creatures to send them in; they attack the bot.</summary>
+/// <summary>Declare attackers (CR 508.1): click glowing creatures to send them in, at the bot by
+/// default. When a planeswalker can be attacked too (engine #3702 <c>DefenderIds</c>), the creature
+/// just sent in waits for its defender: click the planeswalker (or the bot's plate) to aim it.
+/// A creature that must attack is tagged; the button stays disabled, with the reason, until the
+/// declaration obeys the prompt's requirements and restrictions.</summary>
 public sealed class AttackersController(MatchScreen screen, AttackersPrompt prompt) : PromptController(screen)
 {
-    private readonly AttackPlan _plan = new(prompt);
+    private readonly AttackPlan _plan = new(prompt, screen.Vm.View.Opponent.Id);
 
     public override void Enter() => Show();
 
@@ -282,15 +291,21 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
 
     private void Show()
     {
-        Cluster.Set(prompt.EligibleAttackerIds.Count == 0 ? "No creature can attack" : "Choose your attackers",
-            "Click a glowing creature to send it in. Click again to pull it back.");
+        var hint = _plan.Armed is Guid armed
+            ? $"Click what {NameOf(armed)} attacks: {string.Join(" or ", _plan.DefendersFor(armed).Select(NameOf))}. Click it again to pull it back."
+            : _plan.Defenders.Count > 1
+                ? "Click a glowing creature to send it in, then what it attacks. Click it again to pull it back."
+                : "Click a glowing creature to send it in. Click again to pull it back.";
+        var problem = _plan.Problem;
+        var reason = problem == null ? null : $"[color=#{Tokens.Danger.ToHtml(false)}]{CombatCopy.Reason(problem, NameOf)}[/color]";
+        Cluster.Set(prompt.EligibleAttackerIds.Count == 0 ? "No creature can attack" : "Choose your attackers", hint, reason);
         var n = _plan.Attackers.Count;
         Cluster.SetPrimary(n == 0 ? "No attacks  ·  Space" : $"Attack with {n}  ·  Space",
-            () => Submit(_plan.Command(View.Opponent.Id)), n == 0 ? V.Primary : V.Attack);
+            problem == null ? () => Submit(_plan.Command()) : null, n == 0 ? V.Primary : V.Attack);
         Cluster.SetSecondary(
             new SecondaryAction("Attack with all", () => { _plan.All(); Changed(); }, prompt.EligibleAttackerIds.Count > 0),
             new SecondaryAction("Clear  ·  Esc", () => { _plan.Clear(); Changed(); }, n > 0));
-        Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
+        if (problem == null) Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
     }
 
     private void Changed()
@@ -307,27 +322,47 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
 
     public override void CardClicked(CardNode node)
     {
-        if (node.Card is { } c && _plan.Toggle(c.InstanceId)) Changed();
+        if (node.Card is not { } c) return;
+        if (_plan.Aim(c.InstanceId) || _plan.Toggle(c.InstanceId)) Changed();
     }
+
+    public override void PlayerClicked(Guid playerId)
+    {
+        if (_plan.Aim(playerId)) Changed();
+    }
+
+    public override bool PlayerSelectable(Guid playerId) => _plan.CanAim(playerId);
 
     public override string? PlateStatus(bool you)
     {
-        if (you || _plan.Attackers.Count == 0) return null;
+        if (you) return null;
+        var at = _plan.AttackersOf(View.Opponent.Id);
+        if (at.Count == 0) return _plan.CanAim(View.Opponent.Id) ? "Can be attacked" : null;
         // Mockup wording: what the defender may take (blocks can lower it).
-        var power = _plan.Attackers.Sum(id => View.FindCard(id)?.Power ?? 0);
-        return $"Taking up to {power}";
+        return $"Taking up to {at.Sum(id => View.FindCard(id)?.Power ?? 0)}";
     }
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback) =>
-        _plan.IsAttacking(card.InstanceId) ? new CardLook(CombatGlow.Attacker(declared: true), false) : fallback;
+        _plan.IsAttacking(card.InstanceId)
+            ? new CardLook(CombatGlow.Attacker(declared: true), false)
+            // A planeswalker the armed attacker may attack: a target (cyan).
+            : _plan.CanAim(card.InstanceId) ? new CardLook(CardGlow.Selectable, false)
+            : fallback;
 
-    public override (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone) =>
-        _plan.IsAttacking(card.InstanceId) ? ("Attacking", CardGlow.Attacking) : (null, CardGlow.None);
+    public override (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone)
+    {
+        if (_plan.IsAttacking(card.InstanceId)) return ("Attacking", CardGlow.Attacking);
+        var at = _plan.AttackersOf(card.InstanceId);
+        if (at.Count > 0) return ($"Taking up to {at.Sum(id => View.FindCard(id)?.Power ?? 0)}", CardGlow.Attacking);
+        // CR 508.1d: "attacks each combat if able".
+        if (_plan.MustAttack(card.InstanceId)) return ("Must attack", CardGlow.Playable);
+        return (null, CardGlow.None);
+    }
 
     public override IEnumerable<Arrow> Arrows()
     {
         // Board E: no line across the board; an ember marker under the defender's life total.
-        if (_plan.Attackers.Count == 0) yield break;
+        if (_plan.AttackersOf(View.Opponent.Id).Count == 0) yield break;
         // The head only, just under the defender's plate, pointing up at it. (DrawArrow stops 34 px
         // short of the target, so the target is 34 px above where the tip should be.)
         var tip = PlateFoot(false) + new Vector2(0, 2);
@@ -356,14 +391,18 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
             .Concat(prompt.AttackerIds.Where(a => !_plan.IsBlocked(a))
                 .Select(a => $"[color=#{Tokens.Danger.ToHtml(false)}][b]{NameOf(a)}[/b][/color] is unblocked ({View.FindCard(a)?.Power ?? 0} power)."))
             .ToList();
-        var hint = prompt.EligibleBlockerIds.Count == 0 ? WhatHappens()
+        var hint = _plan.Eligible.Count == 0 ? WhatHappens()
             : _plan.Armed is Guid armed ? $"Now click the attacker {NameOf(armed)} should block."
             : "Click one of your glowing creatures, then the attacker it should block.";
-        Cluster.Set(prompt.EligibleBlockerIds.Count == 0 ? "No creature can block" : "Choose your blockers", hint, string.Join("\n", lines));
+        // Engine #3702: the button stays disabled, with the reason, until the blocks are legal.
+        var problem = _plan.Problem;
+        if (problem != null) lines.Insert(0, $"[color=#{Tokens.Danger.ToHtml(false)}]{CombatCopy.Reason(problem, NameOf)}[/color]");
+        Cluster.Set(_plan.Eligible.Count == 0 ? "No creature can block" : "Choose your blockers", hint, string.Join("\n", lines));
         var n = _plan.Blocks.Count;
-        Cluster.SetPrimary(n == 0 ? "No blocks  ·  Space" : $"Block with {n}  ·  Space", () => Submit(_plan.Command()), n == 0 ? V.Primary : V.Block);
+        Cluster.SetPrimary(n == 0 ? "No blocks  ·  Space" : $"Block with {n}  ·  Space", problem == null ? () => Submit(_plan.Command()) : null,
+            n == 0 ? V.Primary : V.Block);
         Cluster.SetSecondary(new SecondaryAction("Clear blocks  ·  Esc", () => { _plan.Clear(); Changed(); }, n > 0 || _plan.Armed != null));
-        Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
+        if (problem == null) Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
     }
 
     private void Changed()
@@ -402,14 +441,19 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
     {
         // The blocker being assigned and the assigned ones: green; the attackers it may block: cyan.
         if (_plan.Armed == card.InstanceId || _plan.AttackerOf(card.InstanceId) != null) return new CardLook(CombatGlow.Blocker(assigned: true), false);
-        if (_plan.Armed != null && prompt.AttackerIds.Contains(card.InstanceId)) return new CardLook(CombatGlow.AttackerToBlock, false);
+        // Only the attackers the armed blocker may legally block (engine #3702 BlockOptions).
+        if (_plan.CanAssign(card.InstanceId)) return new CardLook(CombatGlow.AttackerToBlock, false);
         return fallback;
     }
 
-    public override (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone) =>
-        _plan.AttackerOf(card.InstanceId) != null ? ("Blocking", CardGlow.Blocking)
-        : prompt.AttackerIds.Contains(card.InstanceId) ? ("Attacking", CardGlow.Attacking)
-        : (null, CardGlow.None);
+    public override (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone)
+    {
+        if (_plan.AttackerOf(card.InstanceId) != null) return ("Blocking", CardGlow.Blocking);
+        if (!prompt.AttackerIds.Contains(card.InstanceId)) return (null, CardGlow.None);
+        // CR 509.1b-c: an attacker that needs several blockers or must be blocked says so.
+        var rule = prompt.RuleFor(card.InstanceId);
+        return (CombatCopy.BlockRuleTag(rule?.MinBlockers ?? 1, rule?.MustBeBlockedByAllAble == true) ?? "Attacking", CardGlow.Attacking);
+    }
 
     public override IEnumerable<Arrow> Arrows()
     {
@@ -510,4 +554,68 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
             ? item.Id == pays.StackEntryId || (!PaidEntryOnStack && item.SourceCardId == pays.SourceCardId)
                 ? new CardLook(CardGlow.Attacking, false) : fallback with { Dim = true }
             : fallback;
+}
+
+/// <summary>A choice of cards from your own hand (a discard: the cleanup discard down to the
+/// maximum hand size, CR 514.1, engine #3714): click the cards in your hand, then confirm. The
+/// engine's label is the heading; the button stays disabled until the count is right.</summary>
+public sealed class HandPickController(MatchScreen screen, ChoicePrompt prompt) : PromptController(screen)
+{
+    private readonly PickSet _picks = new(prompt.Options.Select(o => o.Id), prompt.Min, prompt.Max);
+    private readonly string _verb = HandPick.Verb(prompt);
+
+    public override void Enter() => Show();
+
+    public override void Refresh() => Show();
+
+    private void Show()
+    {
+        var k = _picks.Picked.Count;
+        var count = prompt.Min == prompt.Max ? $"{prompt.Min}" : $"{prompt.Min} to {prompt.Max}";
+        var what = _verb == "Discard" ? "to discard" : "";
+        Cluster.Set(prompt.Text, $"Click {count} card{(prompt.Max == 1 ? "" : "s")} in your hand {what}. {k} chosen.".Replace("  ", " "),
+            k == 0 ? null : "[b]Chosen:[/b] " + string.Join(", ", _picks.Picked.Select(NameOf)));
+        if (_picks.CanConfirm)
+            Cluster.SetPrimary(_verb == "Discard" ? $"Discard {k}  ·  Space" : $"Confirm {k}  ·  Space", () => Submit(Intents.Choose(prompt, _picks.Picked)));
+        else
+            Cluster.SetPrimary(k < prompt.Min ? $"Choose {prompt.Min - k} more" : $"Choose at most {prompt.Max}", null);
+        var clear = new SecondaryAction("Clear  ·  Esc", Clear, k > 0);
+        if (prompt.CanCancelCast)
+            Cluster.SetSecondary(clear, new SecondaryAction("Cancel", () => Submit(Intents.CancelCast())));
+        else Cluster.SetSecondary(clear);
+        if (_picks.CanConfirm) Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private void Clear()
+    {
+        foreach (var id in _picks.Picked.ToList()) _picks.Toggle(id);
+        Show();
+        Restyle();
+    }
+
+    public override void Cancel()
+    {
+        if (_picks.Picked.Count > 0 || !prompt.CanCancelCast) Clear();
+        else Submit(Intents.CancelCast());
+    }
+
+    public override void CardClicked(CardNode node)
+    {
+        if (node.Card is not { } c || !_picks.Toggle(c.InstanceId)) return;
+        Show();
+        Restyle();
+    }
+
+    public override CardLook Look(CardView card, BoardZone zone, CardLook fallback) =>
+        _picks.IsPicked(card.InstanceId) ? new CardLook(CardGlow.Chosen, false) : fallback;
+
+    public override (string? Text, CardGlow Colour) Tag(CardView card, BoardZone zone) =>
+        _picks.IsPicked(card.InstanceId) ? (_verb, CardGlow.Chosen) : (null, CardGlow.None);
+
+    public override void DebugStage()
+    {
+        if (prompt.Options.Count > 0) _picks.Toggle(prompt.Options[0].Id);
+        Show();
+        Restyle();
+    }
 }

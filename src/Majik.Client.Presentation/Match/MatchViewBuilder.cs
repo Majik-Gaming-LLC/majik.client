@@ -102,7 +102,8 @@ public static class MatchViewBuilder
             TargetsPrompt t => None with { Selectable = t.CandidateIds.ToHashSet() },
             // A creature that can attack or block is actionable (gold), not a target (cyan).
             AttackersPrompt a => None with { Playable = a.EligibleAttackerIds.ToHashSet() },
-            BlockersPrompt b => None with { Playable = b.EligibleBlockerIds.ToHashSet(), Attacking = b.AttackerIds.ToHashSet() },
+            // Only creatures with a legal block (engine #3702 BlockOptions) are actionable.
+            BlockersPrompt b => None with { Playable = b.Blockers.ToHashSet(), Attacking = b.AttackerIds.ToHashSet() },
             ChoicePrompt c => None with { Selectable = c.Options.Where(o => o.Kind != "Value").Select(o => o.Id).ToHashSet() },
             DamageDivisionPrompt d => None with { Selectable = d.Targets.Select(t => t.TargetId).ToHashSet() },
             // CR 103.4 — the bottom prompt asks for cards from the viewer's own hand.

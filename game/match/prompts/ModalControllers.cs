@@ -578,13 +578,13 @@ public partial class ZoneViewer : ModalShell
     /// from exile): lit gold, clickable and in the Tab order; <paramref name="onCast"/> casts one
     /// (after the viewer closes).</param>
     public ZoneViewer(string owner, string zone, IReadOnlyList<CardView> cards, ICardInfoService info,
-        IReadOnlyCollection<Guid>? castable = null, Action<Guid>? onCast = null)
+        IReadOnlyCollection<Guid>? castable = null, Action<Guid>? onCast = null, string verb = "cast")
     {
         var name = zone == "Graveyard" ? "graveyard" : "exile";
         castable ??= [];
         var lit = cards.Count(c => castable.Contains(c.InstanceId));
-        var sub = $"{cards.Count} card{(cards.Count == 1 ? "" : "s")}" + (lit > 0 ? $" · {lit} you can cast" : "");
-        var hint = lit > 0 ? "Click a glowing card to cast it." : zone == "Graveyard" ? "Top of the graveyard first." : "";
+        var sub = $"{cards.Count} card{(cards.Count == 1 ? "" : "s")}" + (lit > 0 ? $" · {lit} you can {verb}" : "");
+        var hint = lit > 0 ? $"Click a glowing card to {verb} it." : zone == "Graveyard" ? "Top of the graveyard first." : "";
         Set(owner + " " + name, sub, hint);
         PanelWidth = 900;
         var size = cards.Count > 12 ? Tokens.CardModalSmall : Tokens.CardModal;

@@ -570,7 +570,7 @@ public partial class Match : Control
             ?? DeckOf(DeckNamed(v.Opponent.Name));
         _arena.SetIdentities(_youDeck ?? VisibleDeck(v.You), _oppDeck ?? VisibleDeck(v.Opponent));
         var attacking = v.You.NonLands.Concat(v.Opponent.NonLands)
-            .Any(card => _controller.Tag(card, BoardZone.Battlefield).Text == "Attacking");
+            .Any(card => Majik.Client.Ui.Interaction.CombatCopy.MarksAttacker(_controller.Tag(card, BoardZone.Battlefield).Text));
         _arena.Layout(field, lineY - o.Y, Local(_oppLands.GetGlobalRect()), Local(oppFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
             Centre(YourPlate.LifeRing) - o, Centre(OppPlate.LifeRing) - o, v.You.IsActive, attacking,
             (v.Opponent.Lands.Count == 0, v.Opponent.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
@@ -680,7 +680,8 @@ public partial class Match : Control
         var priority = player.Id == Vm.View.You.Id ? _controller as PriorityController : null;
         ModalLayer.AddChild(new ZoneViewer(player.Name == Vm.View.You.Name ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards,
             priority?.CastableFrom(zone).ToHashSet(),
-            priority == null ? null : id => { if (_controller == priority) priority.Cast(id); }));
+            priority == null ? null : id => { if (_controller == priority) priority.Cast(id); },
+            priority?.OnlyCasts(zone) == false ? "use" : "cast"));
     }
 
     public override void _UnhandledInput(InputEvent e)

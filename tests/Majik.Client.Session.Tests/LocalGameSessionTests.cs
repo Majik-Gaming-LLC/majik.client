@@ -360,13 +360,17 @@ public class LocalGameSessionTests
                 ended.Outcome.Should().NotBe(GameOutcome.Faulted, ended.FaultText);
                 return;
             }
-            var kinds = ((PromptMessage)message).Prompt.ExpectedKinds;
+            var prompt = ((PromptMessage)message).Prompt;
+            var kinds = prompt.ExpectedKinds;
             GameCommand answer = kinds switch
             {
                 _ when kinds.Contains(nameof(MulliganCommand)) => new MulliganCommand(Keep: true),
                 _ when kinds.Contains(nameof(PassPriorityCommand)) => new PassPriorityCommand(),
                 _ when kinds.Contains(nameof(DeclareAttackersCommand)) => new DeclareAttackersCommand([]),
                 _ when kinds.Contains(nameof(DeclareBlockersCommand)) => new DeclareBlockersCommand([]),
+                // CR 514.1 (engine #3714): over seven cards at cleanup, discard the first ones offered.
+                _ when kinds.Contains(nameof(ChoiceCommand)) && prompt.ChoiceView is { } view
+                    => new ChoiceCommand(view.Kind, (prompt.ChoiceOptions ?? []).Take(view.Min).Select(o => o.Id).ToList()),
                 _ => throw new InvalidOperationException($"Unexpected prompt {string.Join("/", kinds)}"),
             };
             var result = await session.SubmitAsync(answer);

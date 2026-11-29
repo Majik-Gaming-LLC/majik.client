@@ -141,12 +141,46 @@ public sealed record OrderTriggersPrompt(PromptDto Raw, IReadOnlyList<TriggerOpt
 public sealed record AttackersPrompt(PromptDto Raw, IReadOnlyList<Guid> EligibleAttackerIds) : PromptModel(Raw)
 {
     public override string Text => EligibleAttackerIds.Count == 0 ? "No creature can attack" : "Declare attackers";
+
+    /// <summary>Engine #3702 (CR 508.1): per attacker, what it may attack (players and
+    /// planeswalkers), whether it must attack and whether it can't attack alone. Null from an
+    /// engine that sends none (then every attacker attacks the opponent).</summary>
+    public IReadOnlyList<AttackOptionDto>? Options => Raw.AttackOptions;
+
+    /// <summary>CR 508.1d: how many must-attack creatures a legal declaration attacks with.</summary>
+    public int? RequirementsToObey => Raw.RequirementsToObey;
+
+    /// <summary>The option for one attacker, or null.</summary>
+    public AttackOptionDto? OptionFor(Guid attackerId) => Options?.FirstOrDefault(o => o.AttackerId == attackerId);
 }
 
 /// <summary>Declare blockers (CR 509.1) for the attacking creatures.</summary>
 public sealed record BlockersPrompt(PromptDto Raw, IReadOnlyList<Guid> AttackerIds, IReadOnlyList<Guid> EligibleBlockerIds) : PromptModel(Raw)
 {
-    public override string Text => EligibleBlockerIds.Count == 0 ? "No creature can block" : "Declare blockers";
+    public override string Text => Blockers.Count == 0 ? "No creature can block" : "Declare blockers";
+
+    /// <summary>Engine #3702 (CR 509.1a-b): per blocker that can block something, the attackers it
+    /// may legally block. A client draws blocks only from these. Null from an older engine.</summary>
+    public IReadOnlyList<BlockOptionDto>? Options => Raw.BlockOptions;
+
+    /// <summary>Per attacker: the fewest blockers it needs if blocked, and whether all creatures able
+    /// to block it must (CR 509.1b-c). Empty when the engine sends none.</summary>
+    public IReadOnlyList<AttackerBlockRuleDto> Rules => Raw.AttackerBlockRules ?? [];
+
+    /// <summary>CR 509.1c: how many blockers a legal declaration puts on must-be-blocked attackers.</summary>
+    public int? RequirementsToObey => Raw.RequirementsToObey;
+
+    /// <summary>The creatures that can block now: those with a block option, else (an older
+    /// engine) every eligible blocker.</summary>
+    public IReadOnlyList<Guid> Blockers => Options?.Select(o => o.BlockerId).ToList() ?? EligibleBlockerIds;
+
+    /// <summary>Whether <paramref name="blocker"/> may block <paramref name="attacker"/>.</summary>
+    public bool CanBlock(Guid blocker, Guid attacker) => Options is { } options
+        ? options.Any(o => o.BlockerId == blocker && o.AttackerIds.Contains(attacker))
+        : EligibleBlockerIds.Contains(blocker) && AttackerIds.Contains(attacker);
+
+    /// <summary>The rule for one attacker, or null.</summary>
+    public AttackerBlockRuleDto? RuleFor(Guid attackerId) => Rules.FirstOrDefault(r => r.AttackerId == attackerId);
 }
 
 /// <summary>Scry (CR 701.20): each card to the top (in order) or the bottom.</summary>

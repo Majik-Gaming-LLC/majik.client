@@ -28,6 +28,8 @@
     <ProjectReference Include="..\..\src\Majik.Client.Session\Majik.Client.Session.csproj" />
     <!-- Real-game checks of the battlefield ranks (#35) read the view the client builds. -->
     <ProjectReference Include="..\..\src\Majik.Client.Presentation\Majik.Client.Presentation.csproj" />
+    <!-- Real-game checks of how the screen reads a prompt (a hand pick, #42). -->
+    <ProjectReference Include="..\..\src\Majik.Client.Ui\Majik.Client.Ui.csproj" />
   </ItemGroup>
 
 </Project>

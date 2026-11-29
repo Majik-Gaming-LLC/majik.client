@@ -101,6 +101,8 @@ public partial class UiDriver : Node
                 break;
             case PlayLandCommand l:
                 yield return CardOrTile(l.LandInstanceId);
+                // A land with an ability it can use from the hand (cycling): the sheet asks which.
+                yield return Tagged("land", "play it as a land") with { OnlyIfUnanswered = true };
                 break;
             case CastSpellCommand c:
                 // From a graveyard or exile (flashback): open the glowing pile, then its card.
@@ -110,10 +112,12 @@ public partial class UiDriver : Node
                 if (pile != null) yield return new Step("the glowing pile", () => pile);
                 yield return CardOrTile(c.CardInstanceId);
                 // Several ways to cast: the sheet asks which.
-                if (c.CastOptionId != null)
-                    yield return Tagged($"cast:{c.CastOptionId}", "how to cast it") with { OnlyIfUnanswered = true };
+                yield return Tagged($"cast:{c.CastOptionId}", "how to cast it") with { OnlyIfUnanswered = true };
                 break;
             case ActivateAbilityCommand a:
+                // An ability of a graveyard card (engine #3716): open the glowing pile first.
+                if (_vm!.View.You.Graveyard.Any(x => x.InstanceId == a.PermanentInstanceId))
+                    yield return new Step("the glowing pile", () => _match!.YourPlate.GraveButton);
                 yield return CardOrTile(a.PermanentInstanceId);
                 yield return Tagged($"ability:{a.AbilityId}|", "its ability in the menu") with { OnlyIfUnanswered = true };
                 break;
@@ -156,7 +160,12 @@ public partial class UiDriver : Node
                 yield return new Step("Cancel", () => (Control?)_match!.Cluster.Secondary.FirstOrDefault(b => b.Text.StartsWith("Cancel", StringComparison.Ordinal)) ?? ByTag("cancel-cast"), Key: Key.Escape);
                 break;
             case DeclareAttackersCommand a:
-                foreach (var d in a.Attackers) yield return CardOrTile(d.AttackerInstanceId);
+                foreach (var d in a.Attackers)
+                {
+                    yield return CardOrTile(d.AttackerInstanceId);
+                    // A planeswalker defender (CR 508.1b): click it while its attacker waits.
+                    if (d.DefenderId != _vm!.View.Opponent.Id) yield return new Step($"defender {NameOf(d.DefenderId)}", () => Card(d.DefenderId));
+                }
                 yield return primary;
                 break;
             case DeclareBlockersCommand b:
@@ -200,8 +209,9 @@ public partial class UiDriver : Node
                 yield return new Step(yes ? "Yes" : "No", () => ModalButtons().FirstOrDefault(b => !b.Disabled && (yes ? IsPrimary(b) : !IsPrimary(b))));
                 break;
             case ChoiceCommand c:
-                foreach (var id in c.SelectedInstanceIds) yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) };
-                yield return modalPrimary with { OnlyIfUnanswered = true };
+                foreach (var id in c.SelectedInstanceIds) yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) ?? Card(id) };
+                // Cards from your own hand are picked on the board (a discard): the cluster's button confirms.
+                yield return (ModalButtons().Any() ? modalPrimary : primary) with { OnlyIfUnanswered = true };
                 break;
             case ChooseDamageDivisionCommand d:
                 foreach (var a in d.Allocations) foreach (var s in StepTo($":{a.TargetId}", a.Amount)) yield return s;

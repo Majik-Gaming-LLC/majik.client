@@ -12,7 +12,10 @@ namespace Majik.Client.Session.Scripting;
 /// <see cref="AnswerPolicy.Active"/> also plays: a land whenever
 /// <see cref="LegalActionsDto.PlayableLandIds"/> offers one, else the first
 /// <see cref="LegalActionsDto.CastableCardIds"/> entry, and attacks with every
-/// <see cref="PromptDto.EligibleAttackerIds"/>; it never blocks either. Legality is never decided
+/// <see cref="PromptDto.EligibleAttackerIds"/>; it never blocks either. Both obey the prompt's combat
+/// fields (engine #3702, <see cref="Prompts.CombatChecks"/>): a creature that must attack attacks, one
+/// that can't attack alone gets company or stays home, and blocks required by "all creatures able to
+/// block it do so" are made. Legality is never decided
 /// here: it only picks from the ids the engine offered.
 /// <para>A prompt whose shape is unknown, or which lacks what a legal answer needs, throws
 /// <see cref="UnanswerablePromptException"/>; it is a gap in the prompt surface (or here),
@@ -79,7 +82,7 @@ public sealed class SimplePromptAnswerer
             : Has(nameof(OrderTriggersCommand)) ? OrderTriggers(prompt)
             // CR 508.1 / 509.1 — declaring no attackers / no blockers is always legal.
             : Has(nameof(DeclareAttackersCommand)) ? Attackers(prompt, state)
-            : Has(nameof(DeclareBlockersCommand)) ? new DeclareBlockersCommand([])
+            : Has(nameof(DeclareBlockersCommand)) ? Blockers(prompt)
             : Has(nameof(ChooseScryCommand)) ? Scry(prompt)
             : Has(nameof(ChooseSurveilCommand)) ? Surveil(prompt)
             : Has(nameof(ChooseLibraryPickCommand)) ? new ChooseLibraryPickCommand(prompt.Candidates?.FirstOrDefault()?.InstanceId)
@@ -155,16 +158,28 @@ public sealed class SimplePromptAnswerer
             .FirstOrDefault(c => c.InstanceId == id)?.Name ?? id.ToString();
 
     // CR 508.1 — passive declares no attackers; active attacks the opponent with everything eligible.
+    // Either way the declaration obeys the prompt's combat fields (engine #3702): a creature that
+    // must attack attacks, one that can't attack alone gets company or stays home.
     private DeclareAttackersCommand Attackers(PromptDto prompt, GameStateDto state)
     {
-        if (Policy == AnswerPolicy.Passive) return new DeclareAttackersCommand([]);
+        if (Policy == AnswerPolicy.Passive && prompt.AttackOptions is not { Count: > 0 }) return new DeclareAttackersCommand([]);
         if (prompt.EligibleAttackerIds is not { } eligible)
             throw new UnanswerablePromptException(prompt, "attack prompt without EligibleAttackerIds");
         if (eligible.Count == 0) return new DeclareAttackersCommand([]);
         var opponent = state.Players.FirstOrDefault(p => p.Id != prompt.PlayerId)
             ?? throw new UnanswerablePromptException(prompt, "no opponent in the state to attack");
-        return new DeclareAttackersCommand(eligible.Select(id => new AttackerDeclarationDto(id, opponent.Id)).ToList());
+        IReadOnlyList<Guid> wanted = Policy == AnswerPolicy.Passive ? [] : eligible;
+        var declaration = Prompts.CombatChecks.LegalAttack(prompt, opponent.Id, wanted)
+            ?? throw new UnanswerablePromptException(prompt, "no attack declaration obeys the prompt's combat requirements");
+        return new DeclareAttackersCommand(declaration.ToList());
     }
+
+    // CR 509.1 — no blocks, unless the prompt's requirements (all creatures able to block an
+    // attacker must) make that illegal: then the fewest blocks the prompt accepts.
+    private static DeclareBlockersCommand Blockers(PromptDto prompt) =>
+        Prompts.CombatChecks.LegalBlock(prompt) is { } blocks
+            ? new DeclareBlockersCommand(blocks.ToList())
+            : throw new UnanswerablePromptException(prompt, "no block declaration obeys the prompt's combat requirements");
 
     // CR 103.4 — put exactly BottomCount cards from hand on the bottom.
     private static ChooseCardsToBottomCommand Bottom(PromptDto prompt, GameStateDto state)

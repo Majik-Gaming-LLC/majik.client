@@ -4,6 +4,7 @@ using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Layout;
+using Majik.Client.Ui.Interaction;
 using Majik.Client.Game.Theme;
 
 namespace Majik.Client.Game.Table;
@@ -320,7 +321,7 @@ public partial class BoardView : Control
                 {
                     var rect = m == 0 ? slot.Top : slot.Behind ?? slot.Top;
                     if (region == YourFront || region == OppFront)
-                        rect = AttackStep.Apply(rect, _overlay.Tag(pile.Members[m], BoardZone.Battlefield).Text == "Attacking",
+                        rect = AttackStep.Apply(rect, CombatCopy.MarksAttacker(_overlay.Tag(pile.Members[m], BoardZone.Battlefield).Text),
                             region == YourFront, Tokens.AttackStep);
                     // A row too long even at the minimum scale overlaps evenly (RowLayout): one group.
                     _pileOf[pile.Members[m].InstanceId] = row.Overlapping ? $"row:{zBase}" : pile.Count > 1 ? $"pile:{pile.Top.InstanceId}" : null;
@@ -550,7 +551,7 @@ public partial class BoardView : Control
         if (node.Card is { Tapped: false } && w.Card is { Tapped: true }) Debug.MotionTrace.Mark("tap", node, name);
         if (w.Card != null && w.Zone == BoardZone.Battlefield)
         {
-            var attacking = _overlay.Tag(w.Card, w.Zone).Text == "Attacking";
+            var attacking = CombatCopy.MarksAttacker(_overlay.Tag(w.Card, w.Zone).Text);
             if (attacking && _attackingShown.Add(w.Key)) Debug.MotionTrace.Mark("attack", node, name);
             else if (!attacking) _attackingShown.Remove(w.Key);
         }

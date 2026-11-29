@@ -28,6 +28,9 @@ public abstract class PromptController : IBoardOverlay
     public static PromptController For(MatchScreen screen, PromptModel? prompt)
     {
         if (prompt == null) return new WaitingController(screen);
+        // Cards picked from your own hand (a discard): in the hand itself, not a modal.
+        if (prompt is ChoicePrompt c && !c.IsEmptyRequired && HandPick.Applies(c, screen.Vm.View.You.Hand.Select(h => h.InstanceId)))
+            return new HandPickController(screen, c);
         return PromptSurfaces.For(prompt) switch
         {
             PromptSurface.Board => prompt switch
