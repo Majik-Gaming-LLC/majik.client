@@ -942,7 +942,11 @@ public partial class CardNode : Control
         _quad.Texture = _baked;
         _quad.Position = _bakeOrigin;
         _quad.Size = logical;
-        _quad.Visible = true;
+        if (!_quad.Visible)
+        {
+            _quad.Visible = true;
+            UpdateBadges(); // the badges waited for the face
+        }
         if (_bakeAgain) { _bakeAgain = false; MarkFaceDirty(); }
     }
 
@@ -1095,9 +1099,14 @@ public partial class CardNode : Control
         // The preview of a real image shows the card as printed; the panel's "Now 3/2 (printed
         // 2/2)" line says when the current values differ, so no plaque over the printed box. A
         // painted modal tile or preview carries it in the type bar instead (#26).
-        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar;
+        // #30: no plaque on the stack (a spell is not a creature yet; its P/T is in its text and
+        // the preview, and the plaque would cover the stack card's rules text). A plaque or counter
+        // badge never shows before the face it belongs to has been drawn (a baked face is hidden
+        // until its first bake), so none floats without its card.
+        var faceShown = !Baked || _quad.Visible;
+        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone != BoardZone.Stack && faceShown;
         _counters.Text = Face.Counters ?? "";
-        _counterBadge.Visible = Face.Counters != null;
+        _counterBadge.Visible = Face.Counters != null && faceShown;
         // Badges keep a readable size when the card is scaled down, and stay upright: each is
         // anchored to a corner of the card's on-screen (rotated) bounding box and counter-rotated.
         _badgeRotation = Rotation;

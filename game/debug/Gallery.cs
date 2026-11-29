@@ -511,6 +511,21 @@ public static class DemoBoards
             Candidates = fetchable,
             LibraryView = lib,
         });
+        // #30: a creature spell on the stack shows no P/T plaque (it would cover its rules text),
+        // and nothing of it floats over the board while a modal is open.
+        var mycospawn = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Sowing Mycospawn");
+        yield return ("35b-library-search-creature-spell-on-stack", State(stack: [mycospawn]) with { PriorityPlayerId = null },
+            P(me, "ChooseLibraryPickCommand") with
+            {
+                Label = "Search for a land card",
+                Candidates = fetchable,
+                LibraryView = lib,
+            });
+        var botsMycospawn = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Sowing Mycospawn");
+        yield return ("35c-creature-spell-on-stack", State(stack: [botsMycospawn]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [hand[3].InstanceId], []),
+        });
         var revealed = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2) };
         yield return ("36-modal-row-reveal", board, P(me, "ChooseFromRevealedCommand") with
         {
