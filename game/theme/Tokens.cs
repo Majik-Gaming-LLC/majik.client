@@ -257,19 +257,52 @@ public static class Tokens
     public static readonly Rect2 CompactImageCrop = new(0, 0, 1, 0.52f);
     /// <summary>A compact tile on the board: half a battlefield card's height.</summary>
     public static readonly Vector2 CardCompact = new(112, 81);
-    /// <summary>The half row's height while it has tiles (0 when empty).</summary>
-    /// <summary>A half row's least height while it has tiles; it shares the spare height with its
-    /// land row (<see cref="CompactRowShare"/> of the land row's share).</summary>
-    public const float CompactRowMin = 46;
-    public const float CompactRowShare = 0.8f;
-    /// <summary>A land row's least height; less while it shares with a half row (1280x720 has no spare).</summary>
+    // Row heights (Ui.Layout.BoardRows splits the battlefield): each row's least height (its cards
+    // stay readable) and the most it can use. Spare height goes to the creature rows, then the half
+    // rows, then the land rows.
+    /// <summary>A half row while it has tiles (0 when empty); its least height includes
+    /// <see cref="CompactTagGap"/> on your side.</summary>
+    public const float CompactRowMin = 70;
+    public const float CompactRowMax = 95;
+    /// <summary>Your half row's top margin: a creature's plaque and tag hang into it.</summary>
+    public const float CompactTagGap = 14;
+    /// <summary>A creature planeswalker's loyalty shield (#35), left of its P/T plaque: fill, ring,
+    /// shoulder and point radii, and the gap to the plaque (logical px).</summary>
+    public static readonly Color LoyaltyFill = new(0.07f, 0.09f, 0.13f, 0.95f);
+    public static readonly Color LoyaltyRing = new(0.78f, 0.84f, 0.92f, 0.8f);
+    public const int LoyaltyShoulder = 3;
+    public const int LoyaltyPoint = 11;
+    public const float LoyaltyGap = 4;
+
+    /// <summary>Room above your land row for a pile's count (it hangs over the pile's top edge).</summary>
+    public const float PileCountClear = 12;
+    /// <summary>The tap mark on a tapped compact tile (owner decision on #34): a disc this many
+    /// screen pixels across, with a light ring and the tap arrow; the tile is also slightly dimmed.</summary>
+    public const int TapMarkSize = 24;
+    /// <summary>A compact tile's name bar height in canonical pixels (the art window is below it).</summary>
+    public const float CompactNameBar = 30;
+    public const float TapMarkRing = 1.5f;
+    public static readonly Color TapMarkFill = new(0.05f, 0.07f, 0.11f, 0.92f);
+    public static readonly Color TapMarkRingColour = new(0.93f, 0.91f, 0.86f, 0.9f);
+    public static readonly Color TapMarkInk = new(0.97f, 0.95f, 0.9f);
+    /// <summary>A land row's least height: with <see cref="LandRowGap"/> above its cards when no
+    /// half row sits between it and the creatures; the readable minimum of a land card (#34) when one does.</summary>
     public const float LandRowMin = 100;
-    public const float LandRowMinShared = 76;
-    /// <summary>A creature row's least height; a little less beside a half row (1280x720).</summary>
-    public const float FrontRowMin = 166;
-    public const float FrontRowMinShared = 136;
+    public const float LandRowMinShared = 90;
+    /// <summary>A creature row's least height and the most it uses (a battlefield card and its tag).</summary>
+    public const float FrontRowMin = 120;
+    public const float FrontRowMax = 166;
+    /// <summary>The combat line's gap between the two creature rows.</summary>
+    public const float CombatGap = 40;
     /// <summary>The gap between the planeswalker / battle spot and the creatures in the front rank.</summary>
     public const float AttackableGap = 36;
+    // Quiet markers (#34): the planeswalker spot's dashed outline and the half row's rail.
+    public const float SpotMarkerPad = 6;
+    public static readonly Color SpotMarker = new(1f, 0.886f, 0.667f, 0.22f);
+    public const float RailPad = 5;
+    public const int RailRadius = 10;
+    public static readonly Color RailFill = new(1f, 1f, 1f, 0.05f);
+    public static readonly Color RailLine = new(1f, 0.886f, 0.667f, 0.16f);
     /// <summary>The most of the front rank's width the planeswalker spot takes beside creatures.</summary>
     public const float AttackableShare = 0.4f;
     public const float HiddenHandGap = 16;

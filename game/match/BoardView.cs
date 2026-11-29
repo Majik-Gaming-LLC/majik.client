@@ -68,10 +68,6 @@ public partial class BoardView : Control
     public Control? OppOthers { get; init; }
     public Control? YourOthers { get; init; }
 
-    /// <summary>How a tapped compact tile reads (owner to pick, #34): false = it stays upright,
-    /// dimmed, with a "Tapped" mark; true = it turns 90 degrees like any tapped permanent.</summary>
-    public static bool CompactTapTurns { get; set; }
-
     /// <summary>The opponent's hidden-hand row: a revealed card (CR 701.20) is a node in its box there.</summary>
     public OppHandRow? OppHand { get; init; }
     public required Control StackColumn { get; init; }
@@ -199,6 +195,63 @@ public partial class BoardView : Control
     private readonly record struct Want(Guid Key, CardView? Card, StackItemView? Item, BoardZone Zone,
         Placement Place, int Z, bool Visible, int Pile, bool Compact = false);
 
+    // Quiet markers (#34, round 8): the planeswalker spot gets a faint dashed outline and a hairline
+    // between it and the creatures; the half row a faint rail under its tiles. Drawn under the cards,
+    // on every table (the arena's ghost-slot style).
+    private readonly List<(Rect2 Rect, bool Spot)> _markers = new();
+
+    /// <summary>Audit / tests: the marker rectangles of the last layout (spot = planeswalker spot).</summary>
+    public IReadOnlyList<(Rect2 Rect, bool Spot)> MarkerRects => _markers;
+
+    private void Markers(List<Want> wants)
+    {
+        _markers.Clear();
+        void Add(int from, int to, bool spot)
+        {
+            var rects = wants.Where(w => w.Visible && w.Zone == BoardZone.Battlefield && w.Z >= from && w.Z < to).Select(w => w.Place.Rect).ToList();
+            if (rects.Count == 0) return;
+            float x = rects.Min(r => r.X), y = rects.Min(r => r.Y), r = rects.Max(r => r.Right), b = rects.Max(r => r.Bottom);
+            var pad = spot ? Tokens.SpotMarkerPad : Tokens.RailPad;
+            _markers.Add((new Rect2(x - pad, y - pad, r - x + 2 * pad, b - y + 2 * pad), spot));
+        }
+        // z bases: half rows 1500 / 3500, planeswalker spots 2600 / 3600 (Layout).
+        Add(1500, 1600, false);
+        Add(3500, 3600, false);
+        Add(2600, 3000, true);
+        Add(3600, 4000, true);
+        QueueRedraw();
+    }
+
+    public override void _Draw()
+    {
+        foreach (var (rect, spot) in _markers)
+        {
+            if (spot)
+            {
+                Dashed(rect, Tokens.SpotMarker);
+                var x = rect.End.X + Tokens.AttackableGap / 2 - Tokens.SpotMarkerPad;
+                DrawLine(new Vector2(Mathf.Round(x) + 0.5f, rect.Position.Y + 8), new Vector2(Mathf.Round(x) + 0.5f, rect.End.Y - 8), Tokens.SpotMarker, 1);
+            }
+            else
+                DrawStyleBox(NightglassTheme.Box(Tokens.RailFill, Tokens.RailLine, 1, Tokens.RailRadius), rect);
+        }
+    }
+
+    private void Dashed(Rect2 r, Color c)
+    {
+        const float dash = 6, gap = 5;
+        void Line(Vector2 a, Vector2 b)
+        {
+            var len = a.DistanceTo(b);
+            var dir = (b - a) / len;
+            for (float t = 0; t < len; t += dash + gap)
+                DrawLine(a + dir * t, a + dir * Mathf.Min(len, t + dash), c, 1);
+        }
+        var p = new Vector2(Mathf.Round(r.Position.X) + 0.5f, Mathf.Round(r.Position.Y) + 0.5f);
+        var e = new Vector2(Mathf.Round(r.End.X) - 0.5f, Mathf.Round(r.End.Y) - 0.5f);
+        Line(p, new Vector2(e.X, p.Y)); Line(new Vector2(e.X, p.Y), e); Line(e, new Vector2(p.X, e.Y)); Line(new Vector2(p.X, e.Y), p);
+    }
+
     private void Layout(Pass pass)
     {
         var view = _view!;
@@ -211,7 +264,7 @@ public partial class BoardView : Control
             var compact = region == OppOthers || region == YourOthers;
             // Identical lands, and identical tokens or other permanents in the half row, pile up with a count.
             var piles = LandOrSingle(cards, region == OppLands || region == YourLands || compact);
-            var slots = piles.Select(p => new RowSlot(p.Top.Tapped && (!compact || CompactTapTurns), p.Count)).ToList();
+            var slots = piles.Select(p => new RowSlot(p.Top.Tapped && !compact, p.Count)).ToList();
             var box = at ?? BoxOf(region);
             // With no creatures, a land row also takes the empty creature row (larger lands, and
             // no ring of empty table).
@@ -219,20 +272,41 @@ public partial class BoardView : Control
             if (region == YourLands && view.You.Creatures.Count == 0) box = Union(box, BoxOf(YourFront));
             // Keep the creature rows' tags ("Came in this turn" hangs under a creature) clear of
             // the land rows, which grow to fill their height.
-            if (region == YourLands) box = box with { Y = box.Y + Tokens.LandRowGap, Height = Math.Max(0, box.Height - Tokens.LandRowGap) };
-            if (region == OppLands) box = box with { Height = Math.Max(0, box.Height - Tokens.LandRowGap / 2) };
+            // With a half row between them, the tags hang into the half row's top margin instead and the
+            // land row keeps its whole height (#34: lands must not shrink first).
+            if (region == YourLands && view.You.Others.Count == 0) box = box with { Y = box.Y + Tokens.LandRowGap, Height = Math.Max(0, box.Height - Tokens.LandRowGap) };
+            if (region == OppLands && view.Opponent.Others.Count == 0) box = box with { Height = Math.Max(0, box.Height - Tokens.LandRowGap / 2) };
+            // A land pile's count hangs over its top edge: keep it off the half row's tiles and the
+            // creature row's tags (badge-apart, #38).
+            if (region == YourLands && piles.Any(p => p.Count > 1)) box = box with { Y = box.Y + Tokens.PileCountClear, Height = Math.Max(0, box.Height - Tokens.PileCountClear) };
+            if (region == YourOthers) box = box with { Y = box.Y + Tokens.CompactTagGap, Height = Math.Max(0, box.Height - Tokens.CompactTagGap) };
             var row = RowLayout.Arrange(slots, box, size.X, size.Y, gap, 0.55f, align);
-            if (region == OppLands && OppLandsLimit?.Invoke() is float limit)
+            if (region == OppLands && OppHand != null)
             {
                 // The hidden hand hangs over the top right: the row either stops before it, or
-                // runs the full width below it. Take whichever gives the larger cards.
-                var right = limit - GetGlobalRect().Position.X - Tokens.HiddenHandGap;
-                var beside = right < box.Right ? box with { Width = Math.Max(0, right - box.X) } : box;
-                var drop = OppHandRow.Peek + Tokens.HiddenHandGap / 2;
-                var below = box with { Y = box.Y + drop, Height = Math.Max(0, box.Height - drop) };
-                var a = RowLayout.Arrange(slots, beside, size.X, size.Y, gap, 0.55f, align);
-                var b = RowLayout.Arrange(slots, below, size.X, size.Y, gap, 0.55f, align);
-                (box, row) = Shown(b, size.X) > Shown(a, size.X) + 0.01f ? (below, b) : (beside, a);
+                // runs the full width below it. Take whichever gives the larger cards. When the
+                // lands would overlap (their names hidden), the backs first close up (#34).
+                var origin = GetGlobalRect().Position.X;
+                (Box, RowArrangement)? Best(bool tight)
+                {
+                    OppHand.Tight = tight;
+                    if (OppLandsLimit?.Invoke() is not float limit) return null;
+                    var right = limit - origin - Tokens.HiddenHandGap;
+                    var beside = right < box.Right ? box with { Width = Math.Max(0, right - box.X) } : box;
+                    var drop = OppHandRow.Peek + Tokens.HiddenHandGap / 2;
+                    var below = box with { Y = box.Y + drop, Height = Math.Max(0, box.Height - drop) };
+                    var a = RowLayout.Arrange(slots, beside, size.X, size.Y, gap, 0.55f, align);
+                    var b = RowLayout.Arrange(slots, below, size.X, size.Y, gap, 0.55f, align);
+                    return Shown(b, size.X) > Shown(a, size.X) + 0.01f ? (below, b) : (beside, a);
+                }
+                var loose = Best(false);
+                if (loose is { } l && l.Item2.Overlapping && Best(true) is { } t && Shown(t.Item2, size.X) > Shown(l.Item2, size.X) + 0.01f)
+                    (box, row) = t;
+                else
+                {
+                    OppHand.Tight = false;
+                    if (loose is { } chosen) (box, row) = chosen;
+                }
             }
             // A region with no size yet (a half row the container has not laid out): the
             // region's ItemRectChanged lays the board out again once it has one.
@@ -261,7 +335,7 @@ public partial class BoardView : Control
         if (OppHand != null && OppHand.IsVisibleInTree())
         {
             var row = BoxOf(OppHand);
-            var r = OppHandRow.Arrange(view.Opponent.HandRevealed, row.Width);
+            var r = OppHandRow.Arrange(view.Opponent.HandRevealed, row.Width, OppHand.Tight);
             for (var i = 0; i < r.Backs.Count; i++)
             {
                 if (!r.Revealed[i]) continue;
@@ -337,6 +411,7 @@ public partial class BoardView : Control
         for (var i = 0; i < view.Stack.Count; i++)
             wants.Add(new Want(view.Stack[i].Id, null, view.Stack[i], BoardZone.Stack, stack[i], 5000 + stack[i].Z, true, 0));
 
+        Markers(wants);
         Continue(wants);
         // A permanent spell resolving (CR 608.3): its stack node goes and its card enters as a new
         // node; the new node starts where the stack card was, so the card visibly moves down.
@@ -369,8 +444,9 @@ public partial class BoardView : Control
             if (w.Zone == BoardZone.OppHand)
                 node.SetBottomStrip(_hoverKey != w.Key ? w.Card!.Name : null);
             else if (w.Compact)
-                // A tapped compact tile that stays upright says so (#34).
-                node.SetBottomStrip(w.Card is { Tapped: true } && !CompactTapTurns ? "Tapped" : null);
+                // A tapped compact tile stays upright, slightly dimmed, with the tap mark (#34, owner
+                // decision): CardNode draws the mark from the card.
+                node.SetBottomStrip(null);
             else if (w.Zone == BoardZone.Stack)
                 // Every entry below the top shows only its bottom edge: name it there (two
                 // firings of one trigger are two entries, each labelled and hoverable).

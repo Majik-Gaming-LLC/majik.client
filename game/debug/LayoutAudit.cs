@@ -128,13 +128,29 @@ public static class LayoutAudit
                     new Box(bb.X + (bb.Width - text.X) / 2, bb.Y + (bb.Height - text.Y) / 2, text.X, text.Y))
                     { Area = LayoutAuditRules.ButtonLabelArea, Text = capped.Text, InModal = ctx.InModal });
             }
+            // #38: a board card's badges and (upright) name bar, for the badge-apart rule.
+            if (node is CardNode boardCard && boardCard.Zone == BoardZone.Battlefield && !boardCard.Leaving && !boardCard.IsMoving && boardCard.Key != Guid.Empty)
+            {
+                foreach (var badge in boardCard.ShownBadges)
+                    o.Add(new AuditNode(PathOf(badge), AuditRole.Other, BoxOf(badge))
+                        { Area = LayoutAuditRules.BoardBadgeArea, Key = boardCard.Key, Group = boardCard.Pile });
+                if (boardCard.NameBarBox is { } bar && Mathf.Abs(Mathf.Wrap(boardCard.RotationDegrees, -180, 180)) < 0.5f)
+                {
+                    var t = boardCard.GetGlobalTransformWithCanvas();
+                    var a = t * bar.Position;
+                    var b = t * bar.End;
+                    o.Add(new AuditNode(PathOf(boardCard) + "#name", AuditRole.Other, new Box(Mathf.Min(a.X, b.X), Mathf.Min(a.Y, b.Y), Mathf.Abs(b.X - a.X), Mathf.Abs(b.Y - a.Y)))
+                        { Area = LayoutAuditRules.NameBarBoxArea, Key = boardCard.Key, Group = boardCard.Pile });
+                }
+            }
             if (node is CardNode plaqued && !plaqued.Leaving && !plaqued.IsMoving)
             {
                 // A modal tile or preview has no board key: its node id pairs its plaque and rules text.
                 var key = plaqued.Key != Guid.Empty ? plaqued.Key : new Guid((int)(plaqued.GetInstanceId() & 0x7fffffff), 0, 0, new byte[8]);
-                if (plaqued.PlaqueBadge is { } plaque && plaque.IsVisibleInTree())
-                    o.Add(new AuditNode(PathOf(plaque), AuditRole.Other, BoxOf(plaque))
-                        { Area = LayoutAuditRules.PlaqueArea, Key = key, InModal = ctx.InModal });
+                foreach (var plaque in new[] { plaqued.PlaqueBadge, plaqued.LoyaltyBadge })
+                    if (plaque != null && plaque.IsVisibleInTree())
+                        o.Add(new AuditNode(PathOf(plaque), AuditRole.Other, BoxOf(plaque))
+                            { Area = LayoutAuditRules.PlaqueArea, Key = key, InModal = ctx.InModal });
                 if (plaqued.RulesTextBox is { } rules)
                 {
                     var t = plaqued.GetGlobalTransformWithCanvas();

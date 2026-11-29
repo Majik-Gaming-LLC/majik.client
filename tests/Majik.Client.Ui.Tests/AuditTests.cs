@@ -222,6 +222,24 @@ public class LayoutAuditRulesTests
         Check(cap, label with { Rect = new Box(1100, 776, 220, 32) }).Should().BeEmpty();
     }
 
+    // #38: on the board a card's badge (plaque, count, counters, tag, tap mark) never covers another
+    // card's badge or name bar, unless both are in one pile or one overlapping row.
+    [Fact]
+    public void ABoardBadge_OverAnotherCardsBadgeOrNameBar_IsAHardFinding()
+    {
+        Guid clue = Guid.NewGuid(), drc = Guid.NewGuid();
+        var count = new AuditNode("board/clue/count", AuditRole.Other, new Box(480, 400, 30, 18)) { Area = LayoutAuditRules.BoardBadgeArea, Key = clue };
+        var plaque = new AuditNode("board/drc/pt", AuditRole.Other, new Box(476, 392, 38, 22)) { Area = LayoutAuditRules.BoardBadgeArea, Key = drc };
+        Check(count, plaque).Should().ContainSingle(f => f.Rule == LayoutAuditRules.BadgeApart);
+
+        var nameBar = new AuditNode("board/drc#name", AuditRole.Other, new Box(440, 396, 80, 20)) { Area = LayoutAuditRules.NameBarBoxArea, Key = drc };
+        Check(count, nameBar).Should().ContainSingle(f => f.Rule == LayoutAuditRules.BadgeApart);
+
+        Check(count, plaque with { Rect = new Box(476, 360, 38, 22) }).Should().BeEmpty("apart");
+        Check(count, plaque with { Key = clue }).Should().BeEmpty("one card's own badges");
+        Check(count with { Group = "pile:1" }, plaque with { Group = "pile:1" }).Should().BeEmpty("one pile");
+    }
+
     // #26: a P/T plaque is never covered by another card in a modal row, nor over its own rules text.
     [Fact]
     public void ModalPlaque_UnderTheNextTile_IsAHardFinding()

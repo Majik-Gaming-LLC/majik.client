@@ -32,15 +32,24 @@ public partial class OppHandRow : Control
     }
 
     /// <summary>The layout for <paramref name="revealed"/> in a row <paramref name="width"/> wide.</summary>
-    public static HiddenHandLayout.Result Arrange(IReadOnlyList<bool> revealed, float width) =>
-        HiddenHandLayout.Layout(revealed, width, CardW, CardH, Peek);
+    /// <summary>Backs overlap as far as they may, so the land row keeps readable lands (#34);
+    /// BoardView sets it when the lands need the room.</summary>
+    public bool Tight
+    {
+        get => _tight;
+        set { if (_tight == value) return; _tight = value; QueueRedraw(); }
+    }
+    private bool _tight;
+
+    public static HiddenHandLayout.Result Arrange(IReadOnlyList<bool> revealed, float width, bool tight = false) =>
+        HiddenHandLayout.Layout(revealed, width, CardW, CardH, Peek, tight);
 
     /// <summary>Left edge (local x) of what the row shows for <paramref name="count"/> cards in a row
     /// <paramref name="width"/> wide: the count label left of the backs. Null with no cards.</summary>
     public float? LeftEdge(IReadOnlyList<bool> revealed, float width)
     {
         var count = revealed.Count;
-        var r = Arrange(revealed, width);
+        var r = Arrange(revealed, width, Tight);
         if (r.Backs.Count == 0) return null;
         var font = _more.GetThemeFont("font");
         var size = _more.GetThemeFontSize("font_size");
@@ -56,7 +65,7 @@ public partial class OppHandRow : Control
 
     public override void _Draw()
     {
-        var r = Arrange(_revealed, Size.X);
+        var r = Arrange(_revealed, Size.X, Tight);
         // The painted card back (the same one a hidden card shows), with its drop shadow.
         var tex = Paints.CardBack(new Vector2(CardW, CardH), Tokens.FrameRadius / Tokens.CardHand.X);
         var shadow = NightglassTheme.Box(new Color(0, 0, 0, 0), new Color(0, 0, 0, 0), 0, 8, Tokens.CardShadow, 8);

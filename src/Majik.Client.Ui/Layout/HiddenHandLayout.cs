@@ -8,6 +8,9 @@ namespace Majik.Client.Ui.Layout;
 /// </summary>
 public static class HiddenHandLayout
 {
+    /// <summary>How much of each back shows in a tight row (still more than the 25% floor).</summary>
+    public const float TightStep = 0.3f;
+
     /// <summary>Backs drawn before the rest becomes "+N".</summary>
     public const int MaxShown = 7;
 
@@ -26,7 +29,9 @@ public static class HiddenHandLayout
     /// <summary>The same for a hand with some cards revealed to the viewer (CR 701.20), one flag per
     /// card in hand order: every revealed card is drawn, face up in its own position; backs fill
     /// the rest up to <see cref="MaxShown"/> (the first ones in hand order).</summary>
-    public static Result Layout(IReadOnlyList<bool> revealed, float width, float cardWidth, float cardHeight, float visibleHeight)
+    /// <param name="tight">Backs overlap as far as they may (<see cref="TightStep"/> of a card's
+    /// width each), leaving the opponent's land row the room (#34: lands keep a readable size).</param>
+    public static Result Layout(IReadOnlyList<bool> revealed, float width, float cardWidth, float cardHeight, float visibleHeight, bool tight = false)
     {
         var count = revealed.Count;
         if (count <= 0 || width <= 0) return new Result([], 0, [], []);
@@ -38,7 +43,7 @@ public static class HiddenHandLayout
         // Overlap: each back shows at least 40% of its width, more when there is room.
         // Backs overlap; with a revealed card the cards sit side by side when there is room, so
         // each face shows its whole width (its name tab).
-        var spread = indices.Any(i => revealed[i]) ? cardWidth + 4 : cardWidth * 0.62f;
+        var spread = indices.Any(i => revealed[i]) ? cardWidth + 4 : cardWidth * (tight ? TightStep : 0.62f);
         var step = shown == 1 ? cardWidth : Math.Min(spread, (width - cardWidth) / (shown - 1));
         step = Math.Max(step, cardWidth * 0.25f);
         var total = cardWidth + step * (shown - 1);

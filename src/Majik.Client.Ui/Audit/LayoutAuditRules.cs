@@ -144,6 +144,11 @@ public static class LayoutAuditRules
     public const string TextApart = "text-apart";
     public const string KeycapClear = "keycap-clear";
     public const string BadgeClear = "badge-clear";
+    public const string BadgeApart = "badge-apart";
+
+    /// <summary><see cref="AuditNode.Area"/> of a board card's badge (plaque, pile count, counters,
+    /// tag, tap mark) and of a board card's name bar (its box, upright cards only) (#38).</summary>
+    public const string BoardBadgeArea = "board-badge", NameBarBoxArea = "name-bar-box";
     public const string OutlineFlush = "outline-flush";
     public const string ButtonTextClear = "button-text-clear";
     public const string LabelCentred = "label-centred";
@@ -157,7 +162,7 @@ public static class LayoutAuditRules
     public const string KeycapArea = "keycap", ButtonLabelArea = "button-label", PlaqueArea = "pt-plaque", RulesArea = "rules-text";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -188,6 +193,7 @@ public static class LayoutAuditRules
         CheckRealGame(frame, findings);
         CheckTextApart(frame, findings);
         CheckKeycapsAndPlaques(frame, findings);
+        CheckBoardBadges(frame, findings);
         CheckButtons(frame, findings);
         return findings;
     }
@@ -281,6 +287,26 @@ public static class LayoutAuditRules
                 else if (slop > Paint.ButtonSkin.HitSlop + 0.5f)
                     o.Add(Hard(f, ButtonHit, b, $"\"{Short(b.Text)}\" can be hit {slop:0.#} px past its shape (at most {Paint.ButtonSkin.HitSlop})"));
             }
+        }
+    }
+
+    // ── Board badges (#38) ──────────────────────────────────────────────
+    // A board card's badge never covers another card's badge or name bar; cards of one pile or of
+    // one evenly overlapping row (one Group) overlap by design.
+    private static void CheckBoardBadges(AuditFrame f, List<AuditFinding> o)
+    {
+        var badges = f.Nodes.Where(n => n.Area == BoardBadgeArea).ToList();
+        var bars = f.Nodes.Where(n => n.Area == NameBarBoxArea).ToList();
+        bool Apart(AuditNode a, AuditNode b) => a.Key == b.Key || (a.Group != null && a.Group == b.Group);
+        for (var i = 0; i < badges.Count; i++)
+        {
+            var a = badges[i];
+            for (var j = i + 1; j < badges.Count; j++)
+                if (!Apart(a, badges[j]) && OverlapArea(a.Rect, badges[j].Rect, Tolerance) > 0)
+                    o.Add(Hard(f, BadgeApart, a, $"a badge covers another card's badge ({badges[j].Path})"));
+            foreach (var bar in bars)
+                if (!Apart(a, bar) && OverlapArea(a.Rect, bar.Rect, Tolerance) > 0)
+                    o.Add(Hard(f, BadgeApart, a, $"a badge covers another card's name ({bar.Path})"));
         }
     }
 

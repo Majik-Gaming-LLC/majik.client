@@ -69,6 +69,8 @@ public static class NightglassTheme
         public const string Info = "InfoPanel";
         public const string Well = "WellPanel";
         public const string BadgePanel = "BadgePanel";
+        /// <summary>A creature planeswalker's loyalty shield beside its P/T plaque (#35).</summary>
+        public const string LoyaltyPanel = "LoyaltyPanel";
         public const string TextFrame = "TextFramePanel";
         public const string Pill = "PillPanel";
         public const string FrameBar = "FrameBarPanel";
@@ -176,6 +178,11 @@ public static class NightglassTheme
         Panel(t, V.Info, Box(new Color(0.024f, 0.039f, 0.071f, 0.7f), new Color(1f, 0.886f, 0.667f, 0.25f), 1, 12), 12);
         Panel(t, V.Well, Box(new Color(0, 0, 0, 0.18f), new Color(1f, 0.886f, 0.667f, 0.35f), 1, 14), 12);
         Panel(t, V.BadgePanel, Box(CardBack, new Color(1f, 0.886f, 0.667f, 0.7f), 1, 8, new Color(0, 0, 0, 0.6f), 6), 1, 8);
+        // A shield: square shoulders, a rounded point (the loyalty frame's shape), cool ring.
+        var shield = Box(Tokens.LoyaltyFill, Tokens.LoyaltyRing, 1, 0, new Color(0, 0, 0, 0.6f), 6);
+        shield.CornerRadiusTopLeft = shield.CornerRadiusTopRight = Tokens.LoyaltyShoulder;
+        shield.CornerRadiusBottomLeft = shield.CornerRadiusBottomRight = Tokens.LoyaltyPoint;
+        Panel(t, V.LoyaltyPanel, shield, 1, 7);
         Panel(t, V.TextFrame, Box(Rgb(0x111925), new Color(1f, 0.886f, 0.667f, 0.55f), 2, 7), 7);
         Panel(t, V.Pill, Box(Brass, Brass, 0, 99), 1, 8);
         var bar = Box(FrameBar, FrameBar, 0, 7);

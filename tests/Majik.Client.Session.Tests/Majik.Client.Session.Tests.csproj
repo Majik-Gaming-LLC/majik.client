@@ -26,6 +26,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Majik.Client.Session\Majik.Client.Session.csproj" />
+    <!-- Real-game checks of the battlefield ranks (#35) read the view the client builds. -->
+    <ProjectReference Include="..\..\src\Majik.Client.Presentation\Majik.Client.Presentation.csproj" />
   </ItemGroup>
 
 </Project>

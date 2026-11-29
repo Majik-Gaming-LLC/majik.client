@@ -10,8 +10,9 @@ public sealed record LandGroup(IReadOnlyList<CardView> Members)
     public int Count => Members.Count;
 }
 
-/// <summary>Groups the back row: identical untapped lands (same name, same highlight, no counters,
-/// nothing attached) stack into one pile; tapped or otherwise distinct lands stand alone.
+/// <summary>Groups a row: identical permanents (same name, same highlight, same tapped state, no
+/// counters, nothing attached) stack into one pile, tapped and untapped ones in separate piles;
+/// otherwise distinct ones stand alone. Lands group before a row shrinks (#34, round 8).
 /// Display only: every land keeps its own instance id.</summary>
 public static class LandGroups
 {
@@ -19,15 +20,15 @@ public static class LandGroups
     {
         ArgumentNullException.ThrowIfNull(lands);
         var groups = new List<List<CardView>>();
-        var byKey = new Dictionary<(string, CardHighlight), List<CardView>>();
+        var byKey = new Dictionary<(string, CardHighlight, bool), List<CardView>>();
         foreach (var land in lands)
         {
-            if (land.Tapped || land.Counters.Count > 0 || land.Attached.Count > 0 || land.IsHidden)
+            if (land.Counters.Count > 0 || land.Attached.Count > 0 || land.IsHidden)
             {
                 groups.Add([land]);
                 continue;
             }
-            var key = (land.Name, land.Highlight);
+            var key = (land.Name, land.Highlight, land.Tapped);
             if (byKey.TryGetValue(key, out var pile))
             {
                 pile.Add(land);

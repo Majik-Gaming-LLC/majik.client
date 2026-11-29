@@ -781,8 +781,8 @@ public static class DemoBoards
         yield return ("50b-stress-opp-lands-hidden-hand", State(oppField: tenLands, oppHand: 7), P(me, "PassPriorityCommand"));
         // #34: permanents that are neither creatures nor lands sit in a half row of compact tiles
         // between the land and creature ranks (placement from current types only); identical
-        // tokens pile up with a count. Both sides; tapped tiles dim with a "Tapped" mark (or turn,
-        // with --compact-tap=turn).
+        // tokens pile up with a count. Both sides; a tapped tile stays upright, slightly dimmed, with
+        // the tap mark (owner decision).
         CardSnapshotDto Clue(bool tapped = false) => C("Clue", "", ["Artifact"], tapped: tapped);
         CardSnapshotDto Treasure(bool tapped = false) => C("Treasure", "", ["Artifact"], tapped: tapped);
         yield return ("55-others-clues", State(myField: [swiftspear, drc, slickshot, .. myLands, Clue(), Clue(), Clue(tapped: true)],
@@ -804,6 +804,16 @@ public static class DemoBoards
         yield return ("55c-others-crowded", State(myField: Crowd(false, karn), oppField: Crowd(false, chandra), oppHand: 5), P(me, "PassPriorityCommand"));
         yield return ("55d-others-crowded-tapped", State(myField: Crowd(true, karn with { InstanceId = Guid.NewGuid() }),
             oppField: Crowd(true, chandra with { InstanceId = Guid.NewGuid() }), oppHand: 5), P(me, "PassPriorityCommand"));
+        // #35: a creature planeswalker (Kaito, Bane of Nightmares, engine #3645) is in the creature
+        // rank on his controller's turn with his P/T plaque and loyalty shield, and in the
+        // planeswalker spot otherwise (placement from the state's current types only).
+        var kaitoId = Guid.NewGuid();
+        var kaitoCreature = C("Kaito, Bane of Nightmares", "{2}{U}{B}", ["Legendary", "Planeswalker", "Creature"], 3, 4, counters: new() { ["Loyalty"] = 4 }) with { InstanceId = kaitoId };
+        var kaitoWalker = C("Kaito, Bane of Nightmares", "{2}{U}{B}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 4 }) with { InstanceId = kaitoId };
+        yield return ("55e-creature-planeswalker-your-turn", State(myField: [swiftspear, kaitoCreature, .. myLands, Clue()],
+            oppField: [guide, .. oppLands, chandra with { InstanceId = Guid.NewGuid() }]), P(me, "PassPriorityCommand"));
+        yield return ("55f-creature-planeswalker-bots-turn", State(myField: [swiftspear, kaitoWalker, .. myLands, Clue()],
+            oppField: [guide, .. oppLands, chandra with { InstanceId = Guid.NewGuid() }]) with { ActivePlayerId = bot }, P(me, "PassPriorityCommand"));
         var loneAttacker = guide with { Tapped = true };
         var noBlocks = State(myField: [.. myLands], oppField: [loneAttacker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         Hovers["54-no-blockers-bot-attacks"] = myLands[0].InstanceId;

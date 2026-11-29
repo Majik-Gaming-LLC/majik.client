@@ -1,4 +1,5 @@
 using Godot;
+using Majik.Client.Ui.Layout;
 using Majik.Client.Game.Autoload;
 using Majik.Client.Game.Debug;
 using Majik.Client.Game.Table;
@@ -36,20 +37,25 @@ public partial class Match : Control
     private Control _yourFront = null!;
     private Control _oppOthers = null!, _yourOthers = null!;
 
-    // A half row takes its height only while it has tiles (#34), shared with its land row: both
-    // expand (lands first), each at least Tokens.CompactRowMin, so the creature rows keep theirs.
+    // The battlefield's rows (#34, round 8): Ui.Layout.BoardRows splits the height between both
+    // sides; a half row has height only while it holds tiles, and lands never shrink below readable.
     private void UpdateOthersRows()
     {
-        foreach (var (others, lands, front, has) in new[] { (_oppOthers, _oppLands, _oppFront, Vm.View.Opponent.Others.Count > 0), (_yourOthers, _yourLands, _yourFront, Vm.View.You.Others.Count > 0) })
+        // From the screen's height, never the column's own (the rows' minimums set that: a loop).
+        var height = Size.Y - MarginTop - MarginBottom - Tokens.CombatGap - Tokens.HandRoom;
+        SideNeeds Needs(bool has) => new(new RowNeed(Tokens.FrontRowMin, Tokens.FrontRowMax),
+            has ? new RowNeed(Tokens.CompactRowMin, Tokens.CompactRowMax) : RowNeed.None,
+            new RowNeed(has ? Tokens.LandRowMinShared : Tokens.LandRowMin, float.MaxValue));
+        var (opp, you) = BoardRows.Split(Mathf.Max(0, height), Needs(Vm.View.Opponent.Others.Count > 0), Needs(Vm.View.You.Others.Count > 0));
+        foreach (var (others, lands, front, rows) in new[] { (_oppOthers, _oppLands, _oppFront, opp), (_yourOthers, _yourLands, _yourFront, you) })
         {
-            front.CustomMinimumSize = new Vector2(0, has ? Tokens.FrontRowMinShared : Tokens.FrontRowMin);
-            others.CustomMinimumSize = new Vector2(0, has ? Tokens.CompactRowMin : 0);
-            others.SizeFlagsVertical = has ? SizeFlags.ExpandFill : SizeFlags.Fill;
-            others.SizeFlagsStretchRatio = Tokens.CompactRowShare;
-            lands.CustomMinimumSize = new Vector2(0, has ? Tokens.LandRowMinShared : Tokens.LandRowMin);
+            front.CustomMinimumSize = new Vector2(0, Mathf.Floor(rows.Front));
+            others.CustomMinimumSize = new Vector2(0, Mathf.Floor(rows.Others));
+            lands.CustomMinimumSize = new Vector2(0, Mathf.Floor(rows.Lands));
         }
     }
     private Control _centre = null!;
+    private const int MarginTop = 16, MarginBottom = 14;
 
     public MatchViewModel Vm { get; private set; } = null!;
     public BoardView Board { get; private set; } = null!;
@@ -143,8 +149,6 @@ public partial class Match : Control
         var table = new TableBackground().Full();
         AddChild(table);
         // --table=b1|b2: the arena surface (#27) in place of the teal table and its inlay.
-        // #34, owner to pick: --compact-tap=turn turns a tapped compact tile; default: dim and mark.
-        BoardView.CompactTapTurns = SessionHost.Instance.Args.Get("compact-tap") == "turn";
         var variant = SessionHost.Instance.Args.Get("table") switch
         {
             "b1" => TableVariant.B1,
@@ -187,11 +191,12 @@ public partial class Match : Control
         handBand.OffsetTop = Majik.Client.Ui.Layout.HandFanLayout.LiftPlayable;
         handBand.OffsetLeft = 40;
         handBand.OffsetRight = -40;
-        // The land rows take the spare height (their cards grow toward creature size), so the
-        // creature rows stay next to the combat line (mockup).
+        // Row heights come from Ui.Layout.BoardRows (UpdateOthersRows); the land rows also expand to
+        // take any rounding left over, so the creature rows stay next to the combat line (mockup).
         oppLands.SizeFlagsVertical = SizeFlags.ExpandFill;
         yourLands.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _centre = VBox(0, oppLands, _oppOthers, _oppFront, Region(40), _yourFront, _yourOthers, yourLands, handRoom).Expand(true, true);
+        _centre = VBox(0, oppLands, _oppOthers, _oppFront, Region(Tokens.CombatGap), _yourFront, _yourOthers, yourLands, handRoom).Expand(true, true);
+        Resized += () => { if (Vm?.View != null) UpdateOthersRows(); };
 
         // ── Right: stack and log above the action cluster ───────────────
         var stackRegion = new Control { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
@@ -219,7 +224,7 @@ public partial class Match : Control
         CallDeferred(MethodName.UpdateLogWidth);
         right.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
 
-        AddChild(Margin(HBox(18, left, _centre, right), 14, 16, 14, 14).Full());
+        AddChild(Margin(HBox(18, left, _centre, right), 14, MarginTop, 14, MarginBottom).Full());
 
         Board = new BoardView
         {

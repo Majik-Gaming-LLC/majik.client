@@ -196,14 +196,24 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   in the front rank (`PlayerView.Creatures`), lands that are not creatures in the back rank,
   planeswalkers and battles (they can be attacked) full-size in their own spot at the front rank's
   left end by the life plates (`PlayerView.Attackables`, `Tokens.AttackableGap`; loyalty on the
-  plaque from the state's "Loyalty" counter, `CardFace.CurrentLoyalty`; a creature planeswalker
-  keeps its P/T plaque and shows loyalty as a counter badge, engine #3645, item #35), and everything else
+  plaque from the state's "Loyalty" counter, `CardFace.CurrentLoyalty`, drawn as a shield,
+  `V.LoyaltyPanel`; a creature planeswalker, engine #3645, sits in the creature rank while its types
+  include Creature with its P/T plaque and the loyalty shield just left of it, `CardFace.LoyaltyBesidePlaque`,
+  #35, gallery 55e/55f; loyalty is never a generic counter badge), and everything else
   (artifacts, enchantments, Clue and other noncreature tokens) in a half row of compact tiles between them (`PlayerView.Others`; `CardNode.CompactTile`: name bar
   and art window, `Tokens.CompactFrameHeight`; an image shows its top, `Tokens.CompactImageCrop`).
-  The half row takes height only while it has tiles, sharing its land row's spare height
-  (`Tokens.CompactRowMin`, `CompactRowShare`, the land row's minimum drops to `LandRowMinShared`). Identical
-  ones pile with a count (`LandGroups`). A tapped tile stays upright, dimmed, with a "Tapped" mark;
-  `--compact-tap=turn` turns it instead (owner to pick). Gallery 55-55d. The log
+  The half row takes height only while it has tiles. `Ui.Layout.BoardRows.Split` divides the battlefield
+  height: every row first gets its minimum (`Tokens.FrontRowMin`, `CompactRowMin`, `LandRowMin`, or
+  `LandRowMinShared` beside a half row), then the spare goes to the creature rows up to `FrontRowMax`,
+  then the half rows up to `CompactRowMax`, then the lands (the shorter side catching up first, so the
+  combat line stays centred). Identical permanents pile with a count (`LandGroups`, keyed by name,
+  highlight and tapped: tapped and untapped piles are separate). A crowded opponent land row may tighten
+  the hidden hand (`HiddenHandLayout` `tight`, `TightStep`) when that shows more of each land. Quiet
+  markers show where the planeswalker spot (dashed outline) and the half row (a faint rail) are
+  (`BoardView.Markers`, `Tokens.SpotMarker`, `Rail*`). Audit rule `badge-apart` (hard, #38): a board
+  card's badge never covers another card's badge or upright name bar (same card or pile allowed). A tapped tile stays upright, slightly dimmed (`CardLook.Slight`), with the tap
+  mark (`match/TapMark`: a disc with the tap arrow, `Tokens.TapMarkSize` screen px, bottom-right of the art window, the pile count bottom-left;
+  owner decision on #34), which is what tells it from a tile a prompt does not offer (full dim, no mark). Gallery 55-55d. The log
   panel is oldest-first and follows new lines unless scrolled up ("New entries" jumps back).
   A tapped painted frame draws its name upright on a pill. With no image a card is the
   painted frame of `Board/FrameTint` (colours from the engine's printed Colors / ColorIdentity). The right side follows board E: the action cluster's width

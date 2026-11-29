@@ -88,8 +88,21 @@ public partial class CardNode : Control
     private readonly VBoxContainer _full;
     private readonly CenterContainer _compact;
     private readonly Label _name, _cost, _type, _typePt, _text, _bigName;
-    private readonly PanelContainer _ptBadge, _counterBadge, _tagPill, _countPill;
-    private readonly Label _pt, _counters, _tag, _count;
+    private readonly PanelContainer _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill;
+    private readonly Label _pt, _loyalty, _counters, _tag, _count;
+    private readonly TapMark _tapMark;
+
+    /// <summary>Audit (#38): the badges drawn on this card now (plaque, counters, tag, pile count, tap mark).</summary>
+    public IEnumerable<Control> ShownBadges =>
+        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark }.Where(b => b.Visible && b.IsVisibleInTree());
+
+    /// <summary>Audit (#38): the name bar's box in the card's own (canonical) coordinates (the top
+    /// of the frame, through the bar), or null when the face is not drawn.</summary>
+    public Rect2? NameBarBox => !_quad.Visible && Baked ? null
+        : new Rect2(0, 0, Body.X, Tokens.FramePad + _nameBar.Size.Y);
+
+    /// <summary>The tap mark when it is shown (a tapped compact tile; audit).</summary>
+    public Control? TapMarkBadge => _tapMark.Visible ? _tapMark : null;
     private Tween? _move;
     private Tween? _pulse;
     private Tween? _castPulse;
@@ -246,10 +259,13 @@ public partial class CardNode : Control
         _face.AddChild(_abilityPanel);
 
         (_ptBadge, _pt) = Badge(V.BadgePanel, V.Badge);
+        (_loyaltyBadge, _loyalty) = Badge(V.LoyaltyPanel, V.Badge);
         (_counterBadge, _counters) = Badge(V.BadgePanel, V.Small);
         (_tagPill, _tag) = Badge(V.Pill, V.Tag);
         (_countPill, _count) = Badge(V.Pill, V.Tag);
-        foreach (var b in new Control[] { _ptBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
+        _tapMark = new TapMark { Visible = false };
+        AddChild(_tapMark);
+        foreach (var b in new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
         HookFace(_face);
     }
 
@@ -1111,6 +1127,9 @@ public partial class CardNode : Control
     /// <summary>The P/T plaque when it is shown (audit).</summary>
     public Control? PlaqueBadge => _ptBadge.Visible ? _ptBadge : null;
 
+    /// <summary>A creature planeswalker's loyalty shield when it is shown (#35; audit).</summary>
+    public Control? LoyaltyBadge => _loyaltyBadge.Visible ? _loyaltyBadge : null;
+
     /// <summary>The rules text box in the card's own (canonical) coordinates when it is shown (audit).</summary>
     public Rect2? RulesTextBox
     {
@@ -1135,6 +1154,8 @@ public partial class CardNode : Control
         // planeswalker shows its printed loyalty there (current loyalty is in the counters).
         var plaque = Plaque;
         _pt.Text = plaque ?? "";
+        // Loyalty always reads as the same shield (#35): a walker's plaque, or beside a creature's P/T.
+        _ptBadge.ThemeTypeVariation = Face.PowerToughness == null && plaque != null && Face.Loyalty != null ? V.LoyaltyPanel : V.BadgePanel;
         // The preview of a real image shows the card as printed; the panel's "Now 3/2 (printed
         // 2/2)" line says when the current values differ, so no plaque over the printed box. A
         // painted modal tile or preview carries it in the type bar instead (#26).
@@ -1144,6 +1165,9 @@ public partial class CardNode : Control
         // until its first bake), so none floats without its card.
         var faceShown = !Baked || _quad.Visible;
         _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone != BoardZone.Stack && faceShown;
+        // #35: a creature planeswalker's loyalty is a shield just left of its P/T plaque.
+        _loyalty.Text = Face.CurrentLoyalty?.ToString() ?? "";
+        _loyaltyBadge.Visible = Face.LoyaltyBesidePlaque && _ptBadge.Visible && _zone != BoardZone.Modal;
         _counters.Text = Face.Counters ?? "";
         _counterBadge.Visible = Face.Counters != null && faceShown;
         // Badges keep a readable size when the card is scaled down, and stay upright: each is
@@ -1158,12 +1182,23 @@ public partial class CardNode : Control
         // over the printed P/T box, so the next tile in the row never covers it (#26).
         if (_zone == BoardZone.Modal) Place(_ptBadge, new Vector2(half.X - Tokens.ModalPlaqueInset, half.Y - Tokens.ModalPlaqueInset), new Vector2(1, 1), 1f);
         else Place(_ptBadge, new Vector2(half.X + 6, half.Y + 8), new Vector2(1, 1), k);
+        if (_loyaltyBadge.Visible)
+        {
+            var plaqueWidth = _ptBadge.GetCombinedMinimumSize().X * k;
+            Place(_loyaltyBadge, new Vector2(half.X + 6 - plaqueWidth - Tokens.LoyaltyGap * k, half.Y + 8), new Vector2(1, 1), k);
+        }
         Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
+        _tapMark.Visible = CompactTile && Card is { Tapped: true } && faceShown;
+        // In the bottom-right corner of the art window (a two-line name runs on the left and the cost
+        // sits at the top right), at a fixed screen size, smaller only when the window is shorter.
+        var art = (Body.Y - Tokens.CompactNameBar) * _scale;
+        Place(_tapMark, new Vector2(half.X - 3, half.Y - 3), new Vector2(1, 1),
+            Mathf.Min(1f / _scale, art * 0.92f / Tokens.TapMarkSize / _scale));
         // The pile count sits on the top-right corner, above the name bar (mockup: a brass "×2").
         // A compact tile's row sits right against the creature row's plaques, so its count stays
-        // inside the tile's bottom-right corner, over the art window.
-        if (CompactTile) Place(_countPill, new Vector2(half.X - 3, half.Y - 3), new Vector2(1, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
+        // inside the tile's bottom-left corner, over the art window (the tap mark has the right).
+        if (CompactTile) Place(_countPill, new Vector2(-half.X + 3, half.Y - 3), new Vector2(0, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
         else Place(_countPill, new Vector2(half.X - 4, -half.Y + 3), new Vector2(0.5f, 1), Mathf.Min(k, Tokens.CountPillMaxScale));
         UpdateUprightName(k, half);
         UpdateAbilityPanel(Mathf.Clamp(1f / _scale, 1f, 1.6f));

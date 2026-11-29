@@ -32,6 +32,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// <summary>The type line names a land (display only).</summary>
     public bool IsLand => TypeLine.Contains("Land", StringComparison.Ordinal);
 
+    /// <summary>A creature planeswalker (#35): the plaque is its P/T and its current loyalty is a
+    /// shield beside it.</summary>
+    public bool LoyaltyBesidePlaque => PowerToughness != null && CurrentLoyalty != null;
+
     /// <summary>The type line names a creature (display only: the P/T plaque).</summary>
     public bool IsCreature => TypeLine.Contains("Creature", StringComparison.Ordinal);
 
@@ -81,9 +85,9 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             type,
             info?.OracleText ?? "",
             pt,
-            // A walker's loyalty is its plaque; a creature planeswalker's plaque is its P/T, so its
-            // loyalty stays a badge beside it (both numbers show, engine #3645; #35 refines the look).
-            CountersText(pt == null ? card.Counters.Where(c => c.Key != LoyaltyCounter).ToDictionary() : card.Counters),
+            // Loyalty is never a generic counter: a walker's is its plaque, and a creature
+            // planeswalker's (engine #3645) is a shield beside its P/T plaque (#35).
+            CountersText(card.Counters.Where(c => c.Key != LoyaltyCounter).ToDictionary()),
             card.Name,
             false)
         {

@@ -8,23 +8,24 @@ namespace Majik.Client.Ui.Tests;
 public class BoardTests
 {
     [Fact]
-    public void Lands_IdenticalUntapped_StackTogether_TappedStandAlone()
+    public void Lands_Identical_StackTogether_TappedAndUntappedInSeparatePiles()
     {
+        // Round 8 (#34): tapped identical lands pile too, apart from the untapped ones.
         var groups = LandGroups.Group([
             Make.Card("Mountain"), Make.Card("Mountain"), Make.Card("Mountain", tapped: true),
-            Make.Card("Steam Vents"), Make.Card("Mountain")]);
+            Make.Card("Steam Vents"), Make.Card("Mountain"), Make.Card("Mountain", tapped: true)]);
 
-        groups.Select(g => (g.Top.Name, g.Count)).Should().Equal(("Mountain", 3), ("Mountain", 1), ("Steam Vents", 1));
-        groups[1].Top.Tapped.Should().BeTrue();
+        groups.Select(g => (g.Top.Name, g.Top.Tapped, g.Count)).Should().Equal(
+            ("Mountain", false, 3), ("Mountain", true, 2), ("Steam Vents", false, 1));
     }
 
     [Fact]
     public void HalfRow_IdenticalTokens_PileWithACount_EachKeepsItsId()
     {
-        // #34: three untapped Clues are one tile "x3"; a tapped one and a Treasure stand alone.
+        // #34: three untapped Clues are one tile "x3"; the tapped ones another pile; a Treasure alone.
         var clues = Enumerable.Range(0, 3).Select(_ => Make.Card("Clue")).ToList();
-        var groups = LandGroups.Group([.. clues, Make.Card("Clue", tapped: true), Make.Card("Treasure")]);
-        groups.Select(g => (g.Top.Name, g.Count)).Should().Equal(("Clue", 3), ("Clue", 1), ("Treasure", 1));
+        var groups = LandGroups.Group([.. clues, Make.Card("Clue", tapped: true), Make.Card("Treasure"), Make.Card("Clue", tapped: true)]);
+        groups.Select(g => (g.Top.Name, g.Count)).Should().Equal(("Clue", 3), ("Clue", 2), ("Treasure", 1));
         groups[0].Members.Select(m => m.InstanceId).Should().Equal(clues.Select(c => c.InstanceId), "a prompt can still pick any one");
     }
 
@@ -39,12 +40,26 @@ public class BoardTests
     }
 
     [Fact]
-    public void ACreaturePlaneswalker_ShowsItsPowerToughness_AndItsLoyalty()
+    public void ACreaturePlaneswalker_ShowsItsPowerToughness_AndItsLoyalty_BothFirstClass()
     {
-        var kaito = Make.Card("Kaito, Bane of Nightmares", land: false, power: 3, toughness: 4, counters: new() { ["Loyalty"] = 4 });
+        // #35: P/T on the plaque and loyalty on its own shield beside it, never a generic counter.
+        var kaito = Make.Card("Kaito, Bane of Nightmares", land: false, power: 3, toughness: 4, counters: new() { ["Loyalty"] = 4, ["Stun"] = 1 });
         var face = CardFace.From(kaito, new Make.Cards());
         face.PowerToughness.Should().Be("3/4");
-        face.Counters.Should().Be("Loyalty ×4");
+        face.CurrentLoyalty.Should().Be(4);
+        face.LoyaltyBesidePlaque.Should().BeTrue();
+        face.Counters.Should().Be("Stun ×1");
+    }
+
+    [Fact]
+    public void APlaneswalkerOnly_HasLoyaltyOnItsPlaque_NotBesideIt()
+    {
+        var kaito = Make.Card("Kaito, Bane of Nightmares", land: false, counters: new() { ["Loyalty"] = 5 });
+        var face = CardFace.From(kaito, new Make.Cards());
+        face.PowerToughness.Should().BeNull();
+        face.CurrentLoyalty.Should().Be(5);
+        face.LoyaltyBesidePlaque.Should().BeFalse();
+        face.Counters.Should().BeNull();
     }
 
     [Fact]
