@@ -28,6 +28,11 @@ public sealed class SimplePromptAnswerer
     private readonly HashSet<Guid> _triedThisWindow = new();
     private readonly HashSet<string> _optionsTried = new();
     private readonly HashSet<Guid> _castThisWindow = new();
+    // The state's sequence number when each card was cast: offered again at the same number, the
+    // engine refused the cast (the prompt stays, nothing happened); later, it changed nothing.
+    // and the zone it was cast from: back in that zone later, the cast changed nothing (in another
+    // zone, e.g. the graveyard for flashback, it is a new cast, not a finding).
+    private readonly Dictionary<Guid, (long Seq, string? Zone)> _castAt = new();
     private (int Turn, string? Phase, Guid Active)? _window;
     private Guid? _lastCast; // a cast taken back (by us or the engine, CR 732.1) is not a no-op
     private readonly List<string> _findings = new();
@@ -100,9 +105,11 @@ public sealed class SimplePromptAnswerer
             _triedThisWindow.Clear();
             _optionsTried.Clear();
             _castThisWindow.Clear();
+            _castAt.Clear();
         }
         // A card already cast in this step and offered again: the cast changed nothing.
-        foreach (var again in legal.CastableCardIds.Where(_castThisWindow.Contains))
+        foreach (var again in legal.CastableCardIds.Where(id => _castThisWindow.Contains(id)
+            && _castAt.TryGetValue(id, out var at) && at.Seq != state.Seq && at.Zone == ZoneOf(state, id)))
         {
             var finding = $"no-op cast: {NameOf(state, again)} was offered again after it was cast (turn {state.TurnNumber}, {state.Phase})";
             if (!_findings.Any(f => f.StartsWith($"no-op cast: {NameOf(state, again)} ", StringComparison.Ordinal))) _findings.Add(finding);
@@ -123,6 +130,7 @@ public sealed class SimplePromptAnswerer
             if (_castThisWindow.Contains(option.CardInstanceId)) continue;
             _triedThisWindow.Add(option.CardInstanceId);
             _castThisWindow.Add(option.CardInstanceId);
+            _castAt[option.CardInstanceId] = (state.Seq, ZoneOf(state, option.CardInstanceId));
             _lastCast = option.CardInstanceId;
             return new CastSpellCommand(option.CardInstanceId, [], null, null, option.Id);
         }
@@ -131,11 +139,16 @@ public sealed class SimplePromptAnswerer
         {
             _triedThisWindow.Add(spell);
             _castThisWindow.Add(spell);
+            _castAt[spell] = (state.Seq, ZoneOf(state, spell));
             _lastCast = spell;
             return new CastSpellCommand(spell, [], null, null);
         }
         return new PassPriorityCommand();
     }
+
+    private static string? ZoneOf(GameStateDto state, Guid id) =>
+        state.Players.SelectMany(p => new[] { ("Hand", p.Hand), ("Graveyard", p.Graveyard), ("Exile", p.Exile) })
+            .FirstOrDefault(z => z.Item2.Cards.Any(c => c.InstanceId == id)).Item1;
 
     private static string NameOf(GameStateDto state, Guid id) =>
         state.Players.SelectMany(p => p.Hand.Cards.Concat(p.Graveyard.Cards).Concat(p.Exile.Cards))

@@ -408,6 +408,20 @@ public class SimplePromptAnswererTests
     }
 
     [Fact]
+    public void Active_ARefusedCast_IsNotRetried_NorReportedAsANoOp()
+    {
+        // The engine refuses the cast ("X is not supported yet", #3626): the same prompt stays and
+        // the state does not move.
+        var sink = Card("Sink into Stupor");
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        var state = State(sink);
+        var legal = Legal(casts: [sink.InstanceId]);
+        active.Answer(Priority(legal), state).Should().BeOfType<CastSpellCommand>();
+        active.Answer(Priority(legal), state).Should().BeOfType<PassPriorityCommand>();
+        active.Findings.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Active_ACastThatChangesNothing_IsNotRetriedInTheStep_AndIsReported()
     {
         // A spell accepted and resolved to nothing comes back to the same offer once the stack
@@ -418,8 +432,8 @@ public class SimplePromptAnswererTests
         var legal = Legal(casts: [sink.InstanceId]);
         active.Answer(Priority(legal), state).Should().BeOfType<CastSpellCommand>();
         var onStack = state with { Stack = [new StackObjectDto(Guid.NewGuid(), "Spell", Me, "Sink into Stupor")] };
-        active.Answer(Priority(Legal()), onStack).Should().BeOfType<PassPriorityCommand>();
-        active.Answer(Priority(legal), state).Should().BeOfType<PassPriorityCommand>("never the same cast twice in a step");
+        active.Answer(Priority(Legal()), onStack with { Seq = state.Seq + 1 }).Should().BeOfType<PassPriorityCommand>();
+        active.Answer(Priority(legal), state with { Seq = state.Seq + 2 }).Should().BeOfType<PassPriorityCommand>("never the same cast twice in a step");
         active.Findings.Should().ContainSingle().Which.Should().Contain("Sink into Stupor");
     }
 
