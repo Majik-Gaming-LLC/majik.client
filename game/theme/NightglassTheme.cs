@@ -59,6 +59,10 @@ public static class NightglassTheme
         public const string StopNowYours = "StopNowYoursToggle";
         public const string StopNowTheirs = "StopNowTheirsToggle";
         public const string LifeRing = "LifeRingButton";
+        /// <summary>A large count (game over), in Inter lining figures (#31).</summary>
+        public const string Numeral = "NumeralLabel";
+        /// <summary>The number being chosen (X, a damage division), in Inter lining figures (#31).</summary>
+        public const string NumeralBig = "NumeralBigLabel";
 
         public const string Glass = "GlassPanel";
         public const string Log = "LogPanel";
@@ -88,6 +92,13 @@ public static class NightglassTheme
         var serifSc = LoadFont("MarcellusSC-Regular.ttf") ?? serif;
         if (ui != null) t.DefaultFont = ui;
         Font? caps = serifSc == null ? null : new FontVariation { BaseFont = serifSc, SpacingGlyph = 1 };
+        // #31: large numerals (life totals, game-over counts) in Inter: Marcellus's zero reads as a
+        // capital O. Lining tabular figures (OpenType tnum), so digits line up and do not jitter.
+        Font? numerals = uiBold == null ? null : new FontVariation
+        {
+            BaseFont = uiBold,
+            OpentypeFeatures = new Godot.Collections.Dictionary { [TextServerManager.GetPrimaryInterface().NameToTag("tnum")] = 1 },
+        };
 
         // ── Labels ───────────────────────────────────────────────────────
         t.SetColor("font_color", "Label", Text);
@@ -107,8 +118,10 @@ public static class NightglassTheme
         Label(t, V.Muted, TextFaint, FontBodyMin, null);
         Label(t, V.Small, TextSoft, FontBodyMin, null);
         Label(t, V.Warning, Danger, FontUi, uiBold);
-        Label(t, V.Life, Text, FontLife, serif);
-        Label(t, V.Badge, Rgb(0xfff6e6), 16, serif);
+        Label(t, V.Life, Text, FontLife, numerals);
+        Label(t, V.Numeral, Text, FontModalTitle, numerals);
+        Label(t, V.NumeralBig, Text, FontTitle, numerals);
+        Label(t, V.Badge, Rgb(0xfff6e6), 16, numerals);
         // The painted frame (mockup .nm): Marcellus name, Inter type line and rules text.
         Label(t, V.CardName, FrameInk, 13, serif);
         Label(t, V.CardCost, Brass, 12, uiBold);
@@ -117,7 +130,7 @@ public static class NightglassTheme
         Label(t, V.CardBig, Text, 22, serif);
         Label(t, V.Tag, Rgb(0x2a0f06), 13, caps);
         Label(t, V.DeckName, Text, DeckNameSize, serif);
-        Label(t, V.DamageNumber, DamageNumberInk, DamageNumberSize, serif);
+        Label(t, V.DamageNumber, DamageNumberInk, DamageNumberSize, numerals);
         t.SetColor("font_outline_color", V.DamageNumber, DamageNumberOutlineInk);
         t.SetConstant("outline_size", V.DamageNumber, DamageNumberOutline);
 
@@ -147,7 +160,7 @@ public static class NightglassTheme
         Skin(t, V.Attack, Tokens.Buttons.Combat, TextOnEmber, FontPrimary, 28, buttonCaps, CapHeightMarcellus, lit: true);
         Skin(t, V.Block, Tokens.Buttons.Block, TextOnGreen, FontPrimary, 28, buttonCaps, CapHeightMarcellus, lit: true);
         // The life sphere: PlayerPlate gives it its look (its ring and glow follow the prompt).
-        Skin(t, V.LifeRing, Tokens.Buttons.Life(true, Rgb(0xb8894a), 2, null), Text, FontLife, 0, serif, CapHeightMarcellus);
+        Skin(t, V.LifeRing, Tokens.Buttons.Life(true, Rgb(0xb8894a), 2, null), Text, FontLife, 0, numerals, CapHeightInter);
         foreach (var c in new[] { "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color" })
             t.SetColor(c, V.LifeRing, Text);
         // Toggles that are on keep their label bright.

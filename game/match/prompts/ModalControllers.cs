@@ -443,7 +443,7 @@ public sealed class NumberController : ModalController
         plus.TooltipText = "One more";
         minus.Disabled = !canDown;
         plus.Disabled = !canUp;
-        var label = Label(value, V.Title, HorizontalAlignment.Center).MinSize(90, 0);
+        var label = Label(value, V.NumeralBig, HorizontalAlignment.Center).MinSize(90, 0);
         Tagged(minus, "minus" + tag);
         Tagged(plus, "plus" + tag);
         Tagged(label, "value" + tag);

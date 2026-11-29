@@ -115,6 +115,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Theme: every colour and size is in `theme/Tokens.cs`; `theme/NightglassTheme.cs` builds the
   one `Theme` (type variations in `NightglassTheme.V`). No per-node colour overrides outside
   the card scene, plates and arrows. Fonts (Inter, Marcellus, Marcellus SC; OFL 1.1) are bundled in `game/assets/fonts/`.
+  Numerals that stand alone (life totals, P/T plaques and counts, damage numbers, game-over
+  counts, the number picker) are Inter SemiBold lining tabular figures (`V.Numeral`,
+  `V.NumeralBig`, #31): Marcellus's zero reads as a capital O. The game-end banner's line is one
+  line up to `Tokens.EndBannerMax`, else two balanced lines (`Ui.Layout.BannerLines`).
   Painted surfaces (card frames, art windows, card backs, glows) come from `theme/Paints.cs`,
   rasterised by `Ui/Paint/Painter` (CSS-style gradients, inset rings, Gaussian shadows) and
   cached; 9-slice textures are painted at 1x.

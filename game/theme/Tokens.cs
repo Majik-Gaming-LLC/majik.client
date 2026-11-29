@@ -29,6 +29,9 @@ public static class Tokens
     public const int StatMinWidth = 158;       // one stat on the game-over screen
     public const int EndButtonMinWidth = 186;  // a secondary button on the game-over screen
     public const int FinalBlowLineWidth = 300; // the final-blow sentence beside the card
+    /// <summary>The game-end banner's line (#31): at least this wide; one line up to the maximum
+    /// (48 characters of the 26 px title fit), else two balanced lines.</summary>
+    public const int EndBannerMin = 420, EndBannerMax = 720;
 
     // ── Text ─────────────────────────────────────────────────────────────
     public static readonly Color Text = Rgb(0xeef3f8);

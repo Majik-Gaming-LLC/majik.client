@@ -170,7 +170,7 @@ public partial class GameOver : Control
     private static Control Stat(string value, string caption)
     {
         var c = Label(caption, V.Muted, wrap: true);
-        return Panel(V.Info, VBox(2, Label(value, V.ModalTitle), c)).MinSize(Tokens.StatMinWidth, 0);
+        return Panel(V.Info, VBox(2, Label(value, V.Numeral), c)).MinSize(Tokens.StatMinWidth, 0);
     }
 
     /// <summary>Same decks, a new seed.</summary>

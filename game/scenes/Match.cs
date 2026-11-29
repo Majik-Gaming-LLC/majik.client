@@ -399,12 +399,20 @@ public partial class Match : Control
         var recap = Vm.Recap(SessionHost.Instance.Options?.MaxTurns ?? 200);
         var eyebrow = recap?.FinalBlow != null ? "Final blow" : "Game over";
         var line = recap?.Line ?? "";
-        var banner = Panel(V.Glass, VBox(6, Label(eyebrow, V.Eyebrow, HorizontalAlignment.Center),
-            Label(line, V.ModalTitle, HorizontalAlignment.Center, wrap: true).MinSize(420, 0)));
+        var lineLabel = Label(line, V.ModalTitle, HorizontalAlignment.Center);
+        var banner = Panel(V.Glass, VBox(6, Label(eyebrow, V.Eyebrow, HorizontalAlignment.Center), lineLabel));
         banner.MouseFilter = MouseFilterEnum.Ignore;
         var centre = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
         centre.AddChild(banner);
         _cueLayer.AddChild(centre);
+        // #31: one line when it fits, else two balanced lines (never one word alone), the break
+        // written in so autowrap cannot re-break it.
+        var font = lineLabel.GetThemeFont("font");
+        var size = lineLabel.GetThemeFontSize("font_size");
+        var (text, width) = Majik.Client.Ui.Layout.BannerLines.Fit(line,
+            s => font.GetStringSize(s, HorizontalAlignment.Left, -1, size).X, Tokens.EndBannerMin, Tokens.EndBannerMax);
+        lineLabel.Text = text;
+        lineLabel.CustomMinimumSize = new Vector2(Mathf.Ceil(width) + 2, 0);
         Debug.MotionTrace.Mark("game-end", null, line); // no subject: the strip runs until the screen is still
         if (Settings.ReduceMotion) return;
         dim.Modulate = new Color(1, 1, 1, 0);
