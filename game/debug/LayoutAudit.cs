@@ -41,6 +41,10 @@ public static class LayoutAudit
         var match = tree.CurrentScene as MatchScreen;
         var nodes = new List<AuditNode>();
         _table = tree.CurrentScene == null ? null : Descendants(tree.CurrentScene).OfType<TableBackground>().FirstOrDefault();
+        // The arena (#27) is a shader, not a gradient: read what is on screen under the text instead.
+        var arena = tree.CurrentScene == null ? null : Descendants(tree.CurrentScene).OfType<Majik.Client.Game.Table.ArenaSurface>().FirstOrDefault(a => a.IsVisibleInTree());
+        _shot = arena == null ? null : root.GetTexture().GetImage();
+        _shotScale = _shot == null ? 1f : _shot.GetWidth() / Mathf.Max(1f, visible.Size.X);
         foreach (var child in root.GetChildren())
             Walk(child, new Ctx(match, stretch, false, false, false), nodes);
         if (match?.Board != null)
@@ -90,6 +94,10 @@ public static class LayoutAudit
 
     /// <summary>The table drawn under the current screen (its gradient is the base under text).</summary>
     [ThreadStatic] private static TableBackground? _table;
+
+    /// <summary>The frame as shown, while the arena is the background (null otherwise), and device px per logical px.</summary>
+    [ThreadStatic] private static Image? _shot;
+    [ThreadStatic] private static float _shotScale;
 
     private static void Walk(Node node, Ctx ctx, List<AuditNode> o)
     {
@@ -447,12 +455,33 @@ public static class LayoutAudit
             }
         }
         layers.Reverse();
+        // Over the arena, unless an opaque fill covers it: the colour on screen just outside the
+        // rect (the frame already holds the translucent panels, so they are not composited again).
+        if (_shot != null && !layers.Any(l => l.A >= 0.95f) && ShotUnder(BoxOf(c)) is { } shown) return shown;
         var table = TableUnder(BoxOf(c));
         return Contrast.Composite(new Rgba(table.R, table.G, table.B), layers);
     }
 
     /// <summary>The brightest table colour under the rect (its radial gradient sampled at the
     /// centre and corners), or <see cref="TableBase"/> on a screen without a table.</summary>
+    private static Rgba? ShotUnder(Box r)
+    {
+        if (_shot == null) return null;
+        // A ring just outside the rect, so the text's own glyphs are never read as its background;
+        // the median of the ring, so a neighbouring badge or card edge does not decide it.
+        const float m = 3f;
+        float x0 = r.X - m, y0 = r.Y - m, x1 = r.Right + m, y1 = r.Bottom + m;
+        var ring = new List<Color>();
+        foreach (var (x, y) in new[] { (x0, y0), (x1, y0), (x0, y1), (x1, y1), (r.CentreX, y0), (r.CentreX, y1), (x0, r.CentreY), (x1, r.CentreY) })
+        {
+            var px = Mathf.Clamp((int)(x * _shotScale), 0, _shot.GetWidth() - 1);
+            var py = Mathf.Clamp((int)(y * _shotScale), 0, _shot.GetHeight() - 1);
+            ring.Add(_shot.GetPixel(px, py));
+        }
+        var c = ring.OrderBy(k => k.Luminance).ElementAt(ring.Count / 2);
+        return new Rgba(c.R, c.G, c.B);
+    }
+
     private static Color TableUnder(Box r)
     {
         if (_table is not { Texture: GradientTexture2D tex } t || !GodotObject.IsInstanceValid(t)) return TableBase;

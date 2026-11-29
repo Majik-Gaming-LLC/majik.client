@@ -579,7 +579,9 @@ public partial class Match : Control
         var attacking = v.You.NonLands.Concat(v.Opponent.NonLands)
             .Any(card => Majik.Client.Ui.Interaction.CombatCopy.MarksAttacker(_controller.Tag(card, BoardZone.Battlefield).Text));
         _arena.Layout(field, lineY - o.Y, Local(_oppLands.GetGlobalRect()), Local(oppFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
-            Centre(YourPlate.LifeRing) - o, Centre(OppPlate.LifeRing) - o, v.You.IsActive, attacking,
+            Centre(YourPlate.LifeRing) - o, Centre(OppPlate.LifeRing) - o,
+            new Vector2(centre.Position.X + centre.Size.X / 2 - o.X, _arena.Size.Y), new Vector2(field.Position.X, field.End.X),
+            v.You.IsActive, attacking,
             (v.Opponent.Lands.Count == 0, v.Opponent.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
     }
 

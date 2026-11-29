@@ -320,14 +320,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the window shows. `tools/visual-check.ps1` clears only what its tier writes (crops in
   `artifacts/visual-check/aa/` and other folders stay).
 - Table (#27, owner to pick): `--table=current|b1|b2`, default `current`. b1/b2 are the arena
-  (`match/ArenaSurface`): a floor under the battlefield column, each half lit in its deck's
+  (`match/ArenaSurface`): full-bleed behind the whole match screen (no panel edge), each half lit in its deck's
   colours (`Ui.Board.DeckIdentity` from the deck list's colour identity, lands left out, a colour
   counts at 15% of coloured spells; a scripted board uses the plate's deck name, else the visible
   cards; mono / pair gradient / gold / steel), a front line blending both, back rank (lands) and
   front rank (creatures) with dashed ghost slots while empty, the active half a little brighter,
   the line flaring while attackers are declared and the defending edge flashing on combat damage
   to a player. b1 restrained, b2 bold (`Tokens.ArenaRestrained` / `ArenaBold`). Reduce motion
-  freezes the energy and drops the flash.
+  freezes the energy and drops the flash. The light pools toward each plate (and your hand); the
+  front line and ranks run the full width; glass (`Tokens.ArenaScrim`, `ArenaScrimEdge`, the look's
+  `Scrim`) dims the colour under the side columns so their text stays readable. With the arena on,
+  the layout audit reads contrast from the rendered frame (a ring just outside each text rect)
+  instead of the table gradient.
 - Deck select (#19, `scenes/DeckSelect`): `DeckTile`s (three key cards fanned, as images when
   cached / online and painted frames otherwise, never bundled art; colour pips; archetype; a line
   on how it plays; card count; `CurveStrip`), search plus chips All / Aggro / Midrange / Control /
