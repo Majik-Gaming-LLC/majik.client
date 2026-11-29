@@ -86,7 +86,24 @@ public partial class Match : Control
             .Concat(new[] { OppPlate, YourPlate }.Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
             .Concat(Cluster.TabOrder)
             .ToList();
+        // #29: focus can rest on a control outside the ring (a button turned disabled under it, a
+        // card that stopped glowing). Its links would be stale (a node since freed is a dead end
+        // for Tab), so from it Tab enters the ring at its start (Shift+Tab at its end). Checked
+        // every frame: the ring's ends change.
+        if (GetViewport().GuiGetFocusOwner() is { } focus && ring.Count > 0 && !ring.Contains(focus) && !ModalLayer.IsAncestorOf(focus))
+        {
+            var next = focus.GetPathTo(ring[0]);
+            var previous = focus.GetPathTo(ring[^1]);
+            if (focus.FocusNext.ToString() != next.ToString()) focus.FocusNext = next;
+            if (focus.FocusPrevious.ToString() != previous.ToString()) focus.FocusPrevious = previous;
+        }
         if (ring.SequenceEqual(_tabRing)) return;
+        // A control that leaves the ring keeps no links (they would go stale).
+        foreach (var gone in _tabRing.Where(c => IsInstanceValid(c) && !ring.Contains(c)))
+        {
+            gone.FocusNext = new NodePath();
+            gone.FocusPrevious = new NodePath();
+        }
         _tabRing.Clear();
         _tabRing.AddRange(ring);
         for (var i = 0; i < ring.Count; i++)
@@ -222,6 +239,7 @@ public partial class Match : Control
         OppPlate.ZoneClicked += ShowZone;
         YourPlate.ZoneClicked += ShowZone;
         Cluster.Concede += () => _ = Vm.Concede();
+        Cluster.TabOrderChanged += LinkTabRing;
     }
 
     /// <summary>Layout audit: the screen columns that must never intersect ("stack", "log").</summary>

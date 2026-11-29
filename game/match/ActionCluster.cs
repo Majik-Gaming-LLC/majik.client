@@ -147,28 +147,55 @@ public partial class ActionCluster : VBoxContainer
         if (!_primary.Disabled) _onPrimary?.Invoke();
     }
 
+    // The current action of each secondary button (a button is reused while its slot holds the
+    // same kind of action, so a refresh never frees a button the Tab ring or focus points at).
+    private readonly Dictionary<Button, Action> _secondaryActions = new();
+
+    /// <summary>The secondary buttons were added or removed (#29): the Tab ring must be relinked
+    /// now, before the next key press, not on the next frame.</summary>
+    public event Action? TabOrderChanged;
+
     public void SetSecondary(params SecondaryAction[] actions)
     {
-        foreach (var c in _secondary.GetChildren())
-            if (c != _concede) c.QueueFree();
         if (_concede.GetParent() == null) _secondary.AddChild(_concede);
-        foreach (var a in actions)
+        var existing = Secondary.Where(b => b != _concede && !b.IsQueuedForDeletion()).ToList();
+        var changed = existing.Count != actions.Length;
+        for (var i = 0; i < actions.Length; i++)
         {
+            var a = actions[i];
             var (label, key) = Majik.Client.Ui.Interaction.KeyHint.Split(a.Text);
-            var b = Button(label, null, a.OnPressed, Tokens.PillHeight);
-            if (key != null) b.AddChild(new Keycap { Key = key, Small = true });
-            b.Disabled = !a.Enabled;
-            b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-            if (a.Toggled)
+            Button b;
+            if (i < existing.Count) b = existing[i];
+            else
             {
-                b.ToggleMode = true;
-                b.ThemeTypeVariation = V.Chip;
-                b.SetPressedNoSignal(true);
+                b = Button(label, null, () => { }, Tokens.PillHeight);
+                b.Pressed += () => { if (_secondaryActions.TryGetValue(b, out var act)) act(); };
+                b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+                _secondary.AddChild(b);
             }
-            if (a.Tooltip != null) b.TooltipText = a.Tooltip;
-            _secondary.AddChild(b);
+            _secondaryActions[b] = a.OnPressed;
+            b.Text = label;
+            var cap = b.GetChildren().OfType<Keycap>().FirstOrDefault();
+            if (key == null) cap?.QueueFree();
+            else if (cap == null) b.AddChild(new Keycap { Key = key, Small = true });
+            else cap.Key = key;
+            if (b.Disabled == a.Enabled) changed = true;
+            b.Disabled = !a.Enabled;
+            b.ToggleMode = a.Toggled;
+            b.ThemeTypeVariation = a.Toggled ? V.Chip : "";
+            b.SetPressedNoSignal(a.Toggled);
+            b.TooltipText = a.Tooltip ?? "";
+        }
+        // Buttons no longer needed leave the tree now (never left behind as freed nodes).
+        foreach (var extra in existing.Skip(actions.Length))
+        {
+            _secondaryActions.Remove(extra);
+            if (extra.HasFocus()) extra.ReleaseFocus();
+            _secondary.RemoveChild(extra);
+            extra.QueueFree();
         }
         _secondary.MoveChild(_concede, -1);
+        if (changed) TabOrderChanged?.Invoke();
     }
 
     /// <summary>Light the phase-track segment of the current step.</summary>

@@ -28,6 +28,32 @@ public sealed class KeyboardScenarios(ClientProcess client, ITestOutputHelper ou
     }
 
     [UiScenarioFact]
+    public void Targets_EveryTargetReachableWithTab_WhileTheClusterRefreshes()
+    {
+        // #29: each focus move refreshes the target prompt's cluster (hover, chosen line). The
+        // secondary buttons were rebuilt after the Tab ring was linked, so the big button's Tab
+        // link pointed at a freed button and Tab stopped there. Walk the ring there and back twice.
+        using var app = Launch(new ScenarioOptions { Board = Boards.TargetWithStack });
+        app.Prompt.Should().BeTargets();
+        for (var round = 0; round < 2; round++)
+        {
+            // Choose a target, put focus on the big button, then Esc clears the pick: the big
+            // button is disabled (out of the ring) with focus still on it, and the cluster's
+            // secondary buttons are rebuilt. Tab must still go on from there.
+            app.OpponentBoard.Card("Goblin Guide").Focus();
+            app.Keyboard.Enter();
+            app.Primary.Focus();
+            app.Keyboard.Escape();
+            app.Plate("opponent").Focus();
+            app.Plate("opponent").Should().HaveFocus();
+            app.Button("Concede").Focus();
+            app.Button("Concede").Should().HaveFocus();
+        }
+        app.State.Commands.Should().BeEmpty();
+        app.Layout.ShouldBeClean();
+    }
+
+    [UiScenarioFact]
     public void Attack_ByKeyboard()
     {
         using var app = Launch(new ScenarioOptions { Deck = "Prowess", BotDeck = "Burn", Seed = 1 });
