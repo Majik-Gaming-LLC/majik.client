@@ -44,6 +44,7 @@ $tier = if ($Full) { 'Full' } else { 'Quick' }
 # Automated runs never show a window or take focus: Godot runs on a hidden desktop. The launcher
 # warns (in the run's log) if the visible desktop's foreground window changes meanwhile.
 function Invoke-Godot {
+    # Callers quote '--' (the user-argument separator): a bare -- is eaten by PowerShell when it calls a function.
     if ($Visible) { & $godot @args; return }
     $launcher = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
     if (-not (Test-Path $launcher)) { dotnet build (Join-Path $repo 'tools\VisualCheck') -v q -nologo | Out-Null }
@@ -77,12 +78,12 @@ if ($DesignReview) {
     $worst = 0
     foreach ($size in '1440x900', '1280x720') {
         $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
-        Invoke-Godot --path $game -- @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery", "--audit=$dr\audit\gallery-$size", "--audit-layer=gallery-$size") + $only) *> "$dr\gallery-$size.log"
+        Invoke-Godot --path $game '--' @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery", "--audit=$dr\audit\gallery-$size", "--audit-layer=gallery-$size") + $only) *> "$dr\gallery-$size.log"
         Write-Host "   gallery $size exit $LASTEXITCODE"
         $worst = [math]::Max($worst, $LASTEXITCODE)
         foreach ($p in $plays) {
             $run = "play-$($p[0])-vs-$($p[1])-s$($p[2])".ToLower()
-            Invoke-Godot --path $game -- '--autoplay' '--via-ui=mouse' '--online' '--await-images' "--resolution=$size" "--seed=$($p[2])" `
+            Invoke-Godot --path $game '--' '--autoplay' '--via-ui=mouse' '--online' '--await-images' "--resolution=$size" "--seed=$($p[2])" `
                 "--deck=$($p[0])" "--bot=$($p[1])" "--live=$dr\$size\$run" '--turns=12' '--timeout-s=120' "--audit=$dr\audit\$run-$size" "--audit-layer=$run-$size" *> "$dr\$run-$size.log"
             Write-Host "   $run $size exit $LASTEXITCODE"
             $worst = [math]::Max($worst, $LASTEXITCODE)
@@ -104,7 +105,7 @@ function Step([string]$name, [scriptblock]$body) {
 }
 
 function Godot([string[]]$gameArgs, [string]$log) {
-    Invoke-Godot --path $game -- @gameArgs *> $log
+    Invoke-Godot --path $game '--' @gameArgs *> $log
     return $LASTEXITCODE
 }
 
@@ -169,12 +170,12 @@ if ($tier -eq 'Full' -or $Motion) {
         if (Test-Path $mo) { Get-ChildItem $mo -Force | Remove-Item -Recurse -Force }
         New-Item -ItemType Directory -Force (Join-Path $mo 'runs') | Out-Null
         $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Prowess', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
-        Invoke-Godot --path $game --write-movie "$mo\prowess-vs-burn-s1.avi" --fixed-fps 30 -- @($game_ + '--turns=3') *> "$mo\movie.log"
+        Invoke-Godot --path $game --write-movie "$mo\prowess-vs-burn-s1.avi" --fixed-fps 30 '--' @($game_ + '--turns=3') *> "$mo\movie.log"
         $a = $LASTEXITCODE
         $b = 0
         foreach ($run in @(@(1, 'Prowess', 'Burn'), @(2, 'Burn', 'Prowess'), @(3, 'Prowess', 'DimirMidrange'))) {
             $d = Join-Path $mo "runs\$($run[1])-vs-$($run[2])-s$($run[0])"
-            Invoke-Godot --path $game --fixed-fps 60 -- --autoplay --via-ui=mouse --offline "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
+            Invoke-Godot --path $game --fixed-fps 60 '--' --autoplay --via-ui=mouse --offline "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
                 --resolution=1440x900 "--motion=$d" --timeout-s=400 *> "$d.log"
             $b = [math]::Max($b, $LASTEXITCODE)
         }

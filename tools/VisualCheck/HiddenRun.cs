@@ -50,7 +50,7 @@ internal static class HiddenRun
             cb = Marshal.SizeOf<STARTUPINFO>(),
             lpDesktop = desktop,
             dwFlags = StartfUseStdHandles,
-            hStdInput = GetStdHandle(-10),
+            hStdInput = IntPtr.Zero, // no input: nothing can block reading a console it cannot see
             hStdOutput = GetStdHandle(-11),
             hStdError = GetStdHandle(-12),
         };
