@@ -98,7 +98,9 @@ public static class SelectorResolver
     {
         bool Eq(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         IEnumerable<ScreenNode> q;
-        if (s.Button != null) q = nodes.Where(n => n.Kind == ScreenNodeKind.Button && (Eq(n.Name, s.Button) || Eq(Label(n.Name), s.Button)));
+        if (s.Button != null)
+            q = nodes.Where(n => n.Kind == ScreenNodeKind.Button && (Eq(n.Name, s.Button) || Eq(Label(n.Name), s.Button))
+                && (s.Owner == null || Eq(n.Owner, s.Owner)));
         else if (s.Role != null) q = nodes.Where(n => n.Kind == ScreenNodeKind.Button && Eq(n.Role, s.Role));
         else if (s.Plate != null) q = nodes.Where(n => n.Kind == ScreenNodeKind.Plate && Eq(n.Owner, s.Plate));
         else if (s.Tag != null) q = nodes.Where(n => n.Kind == ScreenNodeKind.Row && Eq(n.Tag, s.Tag));

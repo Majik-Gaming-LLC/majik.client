@@ -48,6 +48,8 @@ public static class NightglassTheme
         public const string Off = "OffButton";
         public const string Stop = "StopToggle";
         public const string Zone = "ZoneButton";
+        /// <summary>A zone pile with cards you may cast from it (flashback, from exile).</summary>
+        public const string ZoneLit = "ZoneLitButton";
         public const string Row = "RowButton";
         public const string Tile = "TileButton";
         public const string Chip = "ChipButton";
@@ -135,6 +137,7 @@ public static class NightglassTheme
         Skin(t, V.StopNowYours, Tokens.Buttons.StopNowYours, Gold, 11, 12, ui, CapHeightInter, toggle: true);
         Skin(t, V.StopNowTheirs, Tokens.Buttons.StopNowTheirs, Ember, 11, 12, ui, CapHeightInter, toggle: true);
         Skin(t, V.Zone, Tokens.Buttons.Zone, TextSoft, 11, 10, ui, CapHeightInter);
+        Skin(t, V.ZoneLit, Tokens.Buttons.ZoneLit, Gold, 11, 10, ui, CapHeightInter);
         Skin(t, V.Row, Tokens.Buttons.Row, Text, 14, 18, ui, CapHeightInter, padV: 12);
         Skin(t, V.Tile, Tokens.Buttons.Tile, Text, 20, 16, serif, CapHeightMarcellus, padV: 16, toggle: true);
         Skin(t, V.Chip, Tokens.Buttons.Chip, TextSoft, 13, 16, ui, CapHeightInter, toggle: true);

@@ -21,6 +21,8 @@ public partial class PlayerPlate : VBoxContainer
     private readonly Label _libraryCount;
     private readonly Button _grave;
     private readonly Button _exile;
+    private readonly Label _graveCastable;
+    private readonly Label _exileCastable;
     private PlayerView? _player;
     private readonly Label _priority;
     private string _ringState = "";
@@ -53,6 +55,8 @@ public partial class PlayerPlate : VBoxContainer
         _library.MouseFilter = MouseFilterEnum.Pass;
         _grave = ZoneButton("Grave", () => ZoneClicked?.Invoke(_player!, "Graveyard"));
         _exile = ZoneButton("Exile", () => ZoneClicked?.Invoke(_player!, "Exile"));
+        _graveCastable = CastableBadge(_grave);
+        _exileCastable = CastableBadge(_exile);
         var zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
         AddChild(zones);
         SetRing("");
@@ -69,6 +73,26 @@ public partial class PlayerPlate : VBoxContainer
     public Control ExileButton => _exile;
     public Button LifeRing => _life;
 
+    /// <summary>The graveyard / exile piles that hold cards you can cast now (in the Tab ring).</summary>
+    public IEnumerable<Control> CastableZones => new[] { _grave, _exile }.Where(b => b.ThemeTypeVariation == V.ZoneLit && !b.Disabled);
+
+    /// <summary>The count of cards the prompt lets you cast from a pile, a gold disc on its corner.</summary>
+    private static Label CastableBadge(Button zone)
+    {
+        var badge = new Label
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            CustomMinimumSize = new Vector2(Tokens.ZoneBadge, Tokens.ZoneBadge), MouseFilter = MouseFilterEnum.Ignore, Visible = false,
+        };
+        badge.AddThemeStyleboxOverride("normal", NightglassTheme.Box(Tokens.Gold, Tokens.Gold, 0, Tokens.ZoneBadge / 2));
+        badge.AddThemeColorOverride("font_color", Tokens.TextOnGold);
+        badge.AddThemeFontSizeOverride("font_size", Tokens.FontBodyMin);
+        badge.SetAnchorsPreset(LayoutPreset.TopRight);
+        badge.Position = new Vector2(-Tokens.ZoneBadge + 4, -6);
+        zone.AddChild(badge);
+        return badge;
+    }
+
     private static Button ZoneButton(string title, Action onPressed)
     {
         var b = new Button { ThemeTypeVariation = V.Zone, CustomMinimumSize = new Vector2(0, 48), FocusMode = FocusModeEnum.All };
@@ -79,7 +103,8 @@ public partial class PlayerPlate : VBoxContainer
 
     /// <summary>Show <paramref name="player"/>; <paramref name="selectable"/> lights the life ring
     /// cyan (a legal target / choice), <paramref name="chosen"/> brighter.</summary>
-    public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null, bool hasPriority = false)
+    public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null, bool hasPriority = false,
+        int castableFromGrave = 0, int castableFromExile = 0)
     {
         _player = player;
         IsSelectable = selectable;
@@ -92,6 +117,8 @@ public partial class PlayerPlate : VBoxContainer
         _exile.Text = $"Exile\n{player.ExileCount}";
         _grave.Disabled = player.GraveyardCount == 0;
         _exile.Disabled = player.ExileCount == 0;
+        Lit(_grave, _graveCastable, castableFromGrave);
+        Lit(_exile, _exileCastable, castableFromExile);
         _status.Text = statusOverride ?? (_isYou ? "" : $"{player.HandCount} card{(player.HandCount == 1 ? "" : "s")} in hand");
         _status.ThemeTypeVariation = statusOverride != null ? V.Warning : V.Muted;
         // A selectable player's caption ("Legal target") is cyan, the colour of what can be picked.
@@ -102,6 +129,15 @@ public partial class PlayerPlate : VBoxContainer
         _life.Disabled = false;
         _priority.Visible = hasPriority;
         SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
+    }
+
+    // Gold ring and glow plus the count when the priority prompt offers casts from this pile.
+    private static void Lit(Button zone, Label badge, int castable)
+    {
+        zone.ThemeTypeVariation = castable > 0 ? V.ZoneLit : V.Zone;
+        badge.Text = castable.ToString();
+        badge.Visible = castable > 0;
+        zone.TooltipText = castable > 0 ? $"{castable} card{(castable == 1 ? "" : "s")} you can cast from here" : "";
     }
 
     private void RenderPips(Majik.Core.Api.Dtos.ManaPoolDto mana)

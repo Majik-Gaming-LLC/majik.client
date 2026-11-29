@@ -76,14 +76,15 @@ public partial class Match : Control
 
     /// <summary>
     /// One explicit Tab ring over what a player acts on: the cards (layout order), a player plate
-    /// that is a choice, the big button, the secondary buttons, the phase stops; Shift+Tab walks
-    /// it backwards. Godot's default (tree order) would follow draw order, which a focused card
-    /// changes. Relinked whenever the ring changes (checked every frame; it is short).
+    /// that is a choice, your graveyard / exile pile when you can cast from it, the big button, the
+    /// secondary buttons, the phase stops; Shift+Tab walks it backwards. Godot's default (tree
+    /// order) would follow draw order, which a focused card changes. Relinked whenever the ring changes (checked every frame; it is short).
     /// </summary>
     private void LinkTabRing()
     {
         var ring = Board.TabOrder.Cast<Control>()
             .Concat(new[] { OppPlate, YourPlate }.Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
+            .Concat(YourPlate.CastableZones)
             .Concat(Cluster.TabOrder)
             .ToList();
         // #29: focus can rest on a control outside the ring (a button turned disabled under it, a
@@ -481,7 +482,9 @@ public partial class Match : Control
             _controller.PlateStatus(false), hasPriority: v.PriorityPlayerId == v.Opponent.Id);
         YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
             _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null),
-            hasPriority: v.PriorityPlayerId == v.You.Id);
+            hasPriority: v.PriorityPlayerId == v.You.Id,
+            castableFromGrave: (_controller as PriorityController)?.CastableFrom("Graveyard").Count ?? 0,
+            castableFromExile: (_controller as PriorityController)?.CastableFrom("Exile").Count ?? 0);
     }
 
     /// <summary>The controller's look changed (selection, hover) without a new view.</summary>
@@ -628,7 +631,12 @@ public partial class Match : Control
     private void ShowZone(PlayerView player, string zone)
     {
         var cards = zone == "Graveyard" ? player.Graveyard : player.Exile;
-        ModalLayer.AddChild(new ZoneViewer(player.Name == Vm.View.You.Name ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards));
+        // Cards the priority prompt lets you cast from this zone are lit and cast from the viewer;
+        // a viewer left open past its prompt casts nothing.
+        var priority = player.Id == Vm.View.You.Id ? _controller as PriorityController : null;
+        ModalLayer.AddChild(new ZoneViewer(player.Name == Vm.View.You.Name ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards,
+            priority?.CastableFrom(zone).ToHashSet(),
+            priority == null ? null : id => { if (_controller == priority) priority.Cast(id); }));
     }
 
     public override void _UnhandledInput(InputEvent e)

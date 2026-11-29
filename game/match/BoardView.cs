@@ -141,6 +141,9 @@ public partial class BoardView : Control
 
     private List<CardNode> _linkOrder = new();
 
+    /// <summary>The view the board last laid out (where a card was before this layout).</summary>
+    private MatchView? _laidOut;
+
     private void LinkFocus(IEnumerable<CardNode> layoutOrder) => _linkOrder = layoutOrder.ToList();
 
     private readonly Dictionary<Guid, string?> _pileOf = new();
@@ -316,9 +319,13 @@ public partial class BoardView : Control
             if (fresh)
             {
                 var origin = w.Zone == BoardZone.Hand && pass != Pass.Snap ? DrawOrigin() : null;
+                // A spell cast from a graveyard or exile (flashback, CR 702.34) starts at that pile,
+                // as the last laid-out view had its card. Cast from hand it continues the hand node.
+                if (w.Zone == BoardZone.Stack && pass != Pass.Snap && w.Item?.SourceCardId is Guid castFrom && _laidOut != null)
+                    origin = Destination(castFrom, _laidOut);
                 if (origin is { } o)
                 {
-                    Debug.MotionTrace.Mark("draw", node, w.Card?.Name ?? "");
+                    Debug.MotionTrace.Mark(w.Zone == BoardZone.Stack ? "cast" : "draw", node, w.Card?.Name ?? w.Item?.Description ?? "");
                     node.MoveTo(new Placement(new Box(o.X - w.Place.Rect.Width / 4, o.Y - w.Place.Rect.Height / 4,
                         w.Place.Rect.Width / 2, w.Place.Rect.Height / 2), 0, 0), false);
                     node.MoveTo(w.Place, true);
@@ -363,6 +370,7 @@ public partial class BoardView : Control
         var order = wants.OrderBy(w => w.Z).Select(w => _nodes[w.Key]).ToList();
         for (var i = 0; i < order.Count; i++) MoveChild(order[i], i);
         LinkFocus(wants.Select(w => _nodes[w.Key]));
+        _laidOut = view;
         LaidOut?.Invoke();
     }
 

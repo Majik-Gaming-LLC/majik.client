@@ -39,6 +39,7 @@ public partial class ButtonGallery : Control
         new("small chip", V.ChipSmall, new(96, 44), "Earlier", Part: 1),
         new("icon", V.Icon, new(44, 44), "‹›", Part: 1),
         new("zone", V.Zone, new(70, 48), "Grave", Part: 1),
+        new("zone lit", V.ZoneLit, new(70, 48), "Grave", Part: 1),
         new("row", V.Row, new(280, 48), "Choose this mode", Part: 1),
         new("life", V.LifeRing, new(64, 64), "17", Part: 1),
     ];

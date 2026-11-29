@@ -24,6 +24,7 @@ public sealed class SimplePromptAnswerer
     // still fail (the engine does not precheck targets) and return to the same window with the
     // same offer; without this the answerer would try it forever.
     private readonly HashSet<Guid> _triedThisWindow = new();
+    private readonly HashSet<string> _optionsTried = new();
     private (int Turn, string? Phase, Guid Active, int Stack)? _window;
 
     /// <summary>A passive answerer (the default) or an active one.</summary>
@@ -86,6 +87,7 @@ public sealed class SimplePromptAnswerer
         {
             _window = window;
             _triedThisWindow.Clear();
+            _optionsTried.Clear();
         }
 
         // CR 305.1 — a land the engine says may be played now.
@@ -93,6 +95,15 @@ public sealed class SimplePromptAnswerer
         {
             _triedThisWindow.Add(land);
             return new PlayLandCommand(land);
+        }
+        // CR 601.2b — each way the engine lists to cast a card (printed cost, pitch, flashback, from
+        // exile), once per window, by echoing the option's id.
+        foreach (var option in legal.CastOptions ?? [])
+        {
+            var key = $"{option.CardInstanceId}:{option.Id}";
+            if (!legal.CastableCardIds.Contains(option.CardInstanceId) || !_optionsTried.Add(key)) continue;
+            _triedThisWindow.Add(option.CardInstanceId);
+            return new CastSpellCommand(option.CardInstanceId, [], null, null, option.Id);
         }
         // CR 601.2 — a card the engine says may be cast now; targets, X and modes are asked for later.
         if (legal.CastableCardIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)) is var spell && spell != Guid.Empty)

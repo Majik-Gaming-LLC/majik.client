@@ -23,6 +23,10 @@ public static class Boards
     public const string DamageDivision = "40-number-damage-division";
     public const string TargetCancel = "42c-choose-target-cancel";
     public const string CastTakenBack = "42d-cast-taken-back";
+    public const string CastOptionsPitch = "42e-cast-options-pitch";
+    public const string FlashbackFromGraveyard = "42f-flashback-from-graveyard";
+    public const string FlashbackCancel = "42g-flashback-cancel";
+    public const string OwnSpellOnStack = "42h-own-spell-on-stack";
     public const string SacrificeCost = "46b-modal-row-sacrifice-cost";
 }
 
@@ -194,6 +198,9 @@ public sealed class ClientApp : IDisposable
     public UiElement Cancel => Button("Cancel");
 
     public UiElement Plate(string owner) => new(this, new Selector { Plate = owner });
+
+    /// <summary>A player's graveyard or exile pile button ("Grave" / "Exile").</summary>
+    public UiElement Pile(string name, string owner = "you") => new(this, new Selector { Button = name, Owner = owner });
 
     public MulliganView Mulligan => new(this);
 

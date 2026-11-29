@@ -58,6 +58,14 @@ public class ScenarioSelectorTests
             [new ScreenNode(1, ScreenNodeKind.Button, "Pay automatically  ·  Space") { Visible = true }]).Handle.Should().Be(1);
 
     [Fact]
+    public void ByButtonLabel_AndOwner_PicksThatPlayersPile()
+    {
+        ScreenNode Pile(int h, string owner) => new(h, ScreenNodeKind.Button, "Grave") { Owner = owner, Visible = true, Enabled = true };
+        SelectorResolver.Resolve(new Selector { Button = "Grave", Owner = "you" }, [Pile(1, "opponent"), Pile(2, "you")]).Handle.Should().Be(2);
+        SelectorResolver.Resolve(new Selector { Button = "Grave", Owner = "opponent" }, [Pile(1, "opponent"), Pile(2, "you")]).Handle.Should().Be(1);
+    }
+
+    [Fact]
     public void ByPlate_AndTag()
     {
         Pick(new Selector { Plate = "opponent" }).Should().Be(8);

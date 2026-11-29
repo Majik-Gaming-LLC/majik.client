@@ -33,6 +33,8 @@ public partial class CardTile : Control
         if (onClick == null) _card.MouseDefaultCursorShape = CursorShape.Arrow;
     }
 
+    public void FocusCard() => _card.CallDeferred(Control.MethodName.GrabFocus);
+
     public void SetLook(CardGlow glow, bool dim, string? tag = null)
     {
         _card.SetLook(glow, dim);
@@ -572,15 +574,38 @@ public static class DefectLog
 /// <summary>A read-only viewer for a graveyard or exile (Esc or Close).</summary>
 public partial class ZoneViewer : ModalShell
 {
-    public ZoneViewer(string owner, string zone, IReadOnlyList<CardView> cards, ICardInfoService info)
+    /// <param name="castable">Cards the priority prompt lets you cast from this zone (flashback,
+    /// from exile): lit gold, clickable and in the Tab order; <paramref name="onCast"/> casts one
+    /// (after the viewer closes).</param>
+    public ZoneViewer(string owner, string zone, IReadOnlyList<CardView> cards, ICardInfoService info,
+        IReadOnlyCollection<Guid>? castable = null, Action<Guid>? onCast = null)
     {
         var name = zone == "Graveyard" ? "graveyard" : "exile";
-        Set(owner + " " + name, $"{cards.Count} card{(cards.Count == 1 ? "" : "s")}", zone == "Graveyard" ? "Top of the graveyard first." : "");
+        castable ??= [];
+        var lit = cards.Count(c => castable.Contains(c.InstanceId));
+        var sub = $"{cards.Count} card{(cards.Count == 1 ? "" : "s")}" + (lit > 0 ? $" · {lit} you can cast" : "");
+        var hint = lit > 0 ? "Click a glowing card to cast it." : zone == "Graveyard" ? "Top of the graveyard first." : "";
+        Set(owner + " " + name, sub, hint);
         PanelWidth = 900;
         var size = cards.Count > 12 ? Tokens.CardModalSmall : Tokens.CardModal;
         var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
         flow.AddThemeConstantOverride("h_separation", 12);
-        foreach (var c in cards.Reverse()) flow.AddChild(new CardTile(CardFace.From(c, info), size));
+        CardTile? first = null;
+        foreach (var c in cards.Reverse())
+        {
+            var id = c.InstanceId;
+            if (!castable.Contains(id) || onCast == null)
+            {
+                flow.AddChild(new CardTile(CardFace.From(c, info), size));
+                continue;
+            }
+            var tile = ModalController.Tagged(new CardTile(CardFace.From(c, info), size, () => { Close(); onCast(id); }), id.ToString());
+            tile.SetLook(CardGlow.Playable, false);
+            flow.AddChild(tile);
+            first ??= tile;
+        }
+        // The first castable card takes focus, so Enter casts it.
+        if (first != null) first.Ready += () => first.FocusCard();
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(860, Mathf.Min(520, (size.Y + 40) * Mathf.CeilToInt(cards.Count / 7f))) };
         flow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         scroll.AddChild(flow);

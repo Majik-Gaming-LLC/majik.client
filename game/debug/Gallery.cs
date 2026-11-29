@@ -412,14 +412,15 @@ public static class DemoBoards
         var library = Hiddens(41);
 
         GameStateDto State(IEnumerable<CardSnapshotDto>? myHand = null, IEnumerable<CardSnapshotDto>? myField = null,
-            IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4) =>
+            IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4,
+            IEnumerable<CardSnapshotDto>? myGrave = null) =>
             new(Game, 6, "PreCombatMain", me,
                 [
                     new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, Hiddens(oppHand),
                         Z(oppField ?? [guide, eidolon, .. oppLands]), Z([C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
                         Hiddens(44), Z([])),
                     new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
-                        Z(myField ?? [swiftspear, drc, slickshot, .. myLands]), Z([C("Consider", "{U}", ["Instant"])]), library,
+                        Z(myField ?? [swiftspear, drc, slickshot, .. myLands]), Z(myGrave ?? [C("Consider", "{U}", ["Instant"])]), library,
                         Z([])),
                 ],
                 stack ?? [], me, Seq: 100);
@@ -566,6 +567,45 @@ public static class DemoBoards
         {
             LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
             Notice = $"Cannot cast {bolt.InstanceId}: target request 'any target' needs 1 legal target(s); there are 0 (CR 601.2c).",
+        });
+
+        // Cast options (CR 601.2b, engine 66cabd6f): the engine lists every way to cast a card now.
+        // Force of Negation: its printed cost or exiling a blue card from hand (clicking it asks which).
+        var force = C("Force of Negation", "{1}{U}{U}", ["Instant"]);
+        var opt = C("Opt", "{U}", ["Instant"]);
+        yield return ("42e-cast-options-pitch", State(myHand: [force, opt, .. hand.Skip(1)]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [force.InstanceId, opt.InstanceId], [],
+            [
+                new CastOptionDto("normal", force.InstanceId, "Hand", "Normal", "{1}{U}{U}", "Cast Force of Negation"),
+                new CastOptionDto("pitch:" + opt.InstanceId, force.InstanceId, "Hand", "Pitch", "{0}", "Exile Opt from your hand rather than pay Force of Negation's mana cost"),
+                new CastOptionDto("normal", opt.InstanceId, "Hand", "Normal", "{U}", "Cast Opt"),
+            ]),
+        });
+        // Flashback (CR 702.34): Lava Dart in your graveyard; the pile glows with a count.
+        var dart = C("Lava Dart", "{R}", ["Instant"]);
+        var flashbackGrave = new[] { C("Consider", "{U}", ["Instant"]), dart };
+        yield return ("42f-flashback-from-graveyard", State(myHand: hand.Skip(1).Take(2), myGrave: flashbackGrave), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [dart.InstanceId], [],
+                [new CastOptionDto("flashback", dart.InstanceId, "Graveyard", "Flashback", "{0}", "Flashback — Sacrifice a Mountain")]),
+        });
+        // The flashback cast at its target: Lava Dart is on the stack (from the graveyard); Esc takes it back.
+        var dartCast = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart") { Targets = [], IsBeingCast = true, SourceCardId = dart.InstanceId };
+        yield return ("42g-flashback-cancel", State(myHand: hand.Skip(1).Take(2), myGrave: flashbackGrave.Take(1), stack: [dartCast]) with { PriorityPlayerId = null },
+            P(me, "ChooseTargetsCommand") with
+            {
+                ExpectedKinds = ["ChooseTargetsCommand", "CancelCastCommand"],
+                Label = "any target",
+                Candidates = [guide, eidolon, swiftspear, drc, slickshot],
+                PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+            });
+        // Priority comes back to you after you cast (CR 117.3c): with something castable the
+        // client stops on "Resolve" (respond to your own spell, or let it resolve).
+        var yourBolt = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(guide.InstanceId, "Card")]) { SourceCardId = bolt.InstanceId };
+        yield return ("42h-own-spell-on-stack", State(myHand: hand.Skip(1), stack: [yourBolt]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [hand[3].InstanceId], []),
         });
 
         // A refused target answer: the engine's reason shows by the action, the pick stays.

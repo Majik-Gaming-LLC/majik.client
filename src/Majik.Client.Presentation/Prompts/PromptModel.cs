@@ -36,12 +36,26 @@ public abstract record PromptModel(PromptDto Raw)
 /// <param name="Abilities">Abilities the engine says may be activated now.</param>
 /// <param name="HasActionList">False when the engine sent no <see cref="LegalActionsDto"/>
 /// (then the lists are empty and only Pass is offered).</param>
+/// <param name="CastOptions">CR 601.2b / 118.9: every way the engine lets each castable card be
+/// cast now (printed cost, flashback, a pitch cost, a cast from exile), in the engine's order,
+/// with the engine's labels. Empty from an engine that sends none (then a cast is from hand).</param>
 public sealed record PriorityPrompt(PromptDto Raw,
     IReadOnlyList<Guid> PlayableLandIds,
     IReadOnlyList<Guid> CastableCardIds,
     IReadOnlyList<AbilityRefDto> Abilities,
-    bool HasActionList) : PromptModel(Raw)
+    bool HasActionList,
+    IReadOnlyList<CastOptionDto>? CastOptions = null) : PromptModel(Raw)
 {
+    /// <summary>The ways to cast one card, in the engine's order.</summary>
+    public IReadOnlyList<CastOptionDto> OptionsFor(Guid cardInstanceId) =>
+        (CastOptions ?? []).Where(o => o.CardInstanceId == cardInstanceId).ToList();
+
+    /// <summary>Castable cards that the engine lets be cast from <paramref name="zone"/>
+    /// (<c>"Graveyard"</c> or <c>"Exile"</c>), each once, in the engine's order.</summary>
+    public IReadOnlyList<Guid> CastableFrom(string zone) =>
+        (CastOptions ?? []).Where(o => o.Zone == zone && CastableCardIds.Contains(o.CardInstanceId))
+            .Select(o => o.CardInstanceId).Distinct().ToList();
+
     public override string Text => PlayableLandIds.Count + CastableCardIds.Count + Abilities.Count == 0
         ? "Pass priority"
         : "Play, cast or activate - or pass";

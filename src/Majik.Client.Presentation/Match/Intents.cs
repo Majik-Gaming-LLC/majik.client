@@ -19,8 +19,11 @@ public static class Intents
 
     public static GameCommand PlayLand(Guid landInstanceId) => new PlayLandCommand(landInstanceId);
 
-    /// <summary>Cast a card. Targets, X, modes and payment are asked for by later prompts.</summary>
-    public static GameCommand Cast(Guid cardInstanceId) => new CastSpellCommand(cardInstanceId, [], null, null);
+    /// <summary>Cast a card. Targets, X, modes and payment are asked for by later prompts.
+    /// <paramref name="castOptionId"/> echoes a <see cref="CastOptionDto.Id"/> from the prompt (the
+    /// way to cast it: flashback, a pitch cost, ...); null casts it from hand for its printed cost.</summary>
+    public static GameCommand Cast(Guid cardInstanceId, string? castOptionId = null) =>
+        new CastSpellCommand(cardInstanceId, [], null, null, castOptionId);
 
     /// <summary>Activate an ability from <see cref="PriorityPrompt.Abilities"/> /
     /// <see cref="CardView.Activatable"/>. A <c>"Mana"</c> entry needs the colour when the

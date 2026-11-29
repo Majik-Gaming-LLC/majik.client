@@ -308,6 +308,85 @@ public class InteractionTests
         PriorityCopy.Primary(view).Should().Be("Resolve");
     }
 
+    // ── Priority with your own spell on the stack (CR 117.3c) ──────────
+    // After you cast, priority comes back to you. The rule: with nothing else to cast or activate
+    // (only mana abilities), the client passes for you, so a cast never needs a second click; with
+    // something castable (you may want to respond to your own spell), it stops on "Resolve". Full
+    // control always stops.
+
+    [Fact]
+    public void AutoPass_YourSpellOnTop_NothingElseToCast_Passes()
+    {
+        var dart = new StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Lava Dart", false);
+        var view = Make.View(stack: [dart]);
+        AutoPass.ShouldPass(Make.Priority(abilities: [Make.Ability("Mana")]), view, false, Stops).Should().BeTrue();
+        AutoPass.ShouldPass(Make.Priority(abilities: [Make.Ability("Mana")]), view, true, Stops).Should().BeFalse("full control");
+    }
+
+    [Fact]
+    public void AutoPass_YourSpellOnTop_SomethingCastable_StopsOnResolve()
+    {
+        var dart = new StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Lava Dart", false);
+        var view = Make.View(stack: [dart]);
+        var prompt = Make.Priority(casts: [Guid.NewGuid()]);
+        AutoPass.ShouldPass(prompt, view, false, Stops).Should().BeFalse();
+        PriorityCopy.Heading(prompt, view).Should().Be("Your Lava Dart resolves if Bot passes too");
+        PriorityCopy.Hint(prompt, view).Should().Be("Click a glowing card to respond first, or pass.");
+        PriorityCopy.Primary(view).Should().Be("Resolve");
+    }
+
+    // ── Cast options (CR 601.2b) ────────────────────────────────────────
+
+    private static PriorityPrompt WithOptions(Guid[] casts, params CastOptionDto[] options) =>
+        (PriorityPrompt)PromptClassifier.Classify(Make.Dto(nameof(PassPriorityCommand)) with
+        {
+            LegalActions = new LegalActionsDto([], casts, [], options),
+        });
+
+    [Fact]
+    public void CastChoice_OneWay_CastsAtOnce_WithItsId_NoneListed_CastsFromHand()
+    {
+        var bolt = Guid.NewGuid();
+        CastChoice.For(WithOptions([bolt], new CastOptionDto("n", bolt, "Hand", "Normal", "{R}", "Cast Lightning Bolt")), bolt)
+            .Should().Be(new CastChoice.Direct("n"));
+        CastChoice.For(Make.Priority(casts: [bolt]), bolt).Should().Be(new CastChoice.Direct(null));
+    }
+
+    [Fact]
+    public void CastChoice_SeveralWays_AsksWithTheEnginesLabels_InItsOrder()
+    {
+        var force = Guid.NewGuid();
+        var prompt = WithOptions([force],
+            new CastOptionDto("n", force, "Hand", "Normal", "{1}{U}{U}", "Cast Force of Negation"),
+            new CastOptionDto("p1", force, "Hand", "Pitch", "{0}", "Exile Brazen Borrower instead"),
+            new CastOptionDto("p2", force, "Hand", "Pitch", "{0}", "Exile Consider instead"));
+        CastChoice.For(prompt, force).Should().BeOfType<CastChoice.Ask>()
+            .Which.Options.Select(o => o.Label).Should().Equal("Cast Force of Negation", "Exile Brazen Borrower instead", "Exile Consider instead");
+    }
+
+    [Theory]
+    [InlineData("Cast Force of Negation", "{1}{U}{U}", "Cast Force of Negation  {1}{U}{U}")]
+    [InlineData("Flashback — {2}{R}", "{2}{R}", "Flashback — {2}{R}")]
+    [InlineData("Flashback — Sacrifice a Mountain", "{0}", "Flashback — Sacrifice a Mountain")]
+    [InlineData("Exile Opt from your hand rather than pay Force of Negation's mana cost", "", "Exile Opt from your hand rather than pay Force of Negation's mana cost")]
+    public void CastChoice_RowText_AddsTheCost_OnlyWhenTheLabelHasNone(string label, string cost, string expected) =>
+        CastChoice.RowText(new CastOptionDto("o", Guid.NewGuid(), "Hand", "Normal", cost, label)).Should().Be(expected);
+
+    [Fact]
+    public void CastableFrom_CountsEachGraveyardOrExileCardOnce()
+    {
+        var dart = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var prompt = WithOptions([dart, other],
+            new CastOptionDto("f1", dart, "Graveyard", "Flashback", "{0}", "Flashback: sacrifice a Mountain"),
+            new CastOptionDto("f2", dart, "Graveyard", "Flashback", "{0}", "Flashback: sacrifice another Mountain"),
+            new CastOptionDto("x", other, "Exile", "FromExile", "{2}", "Cast from exile"));
+        prompt.CastableFrom("Graveyard").Should().Equal(dart);
+        CastChoice.CountFrom(prompt, "Exile").Should().Be(1);
+        CastChoice.CountFrom(prompt, "Hand").Should().Be(0);
+        CastChoice.CountFrom(null, "Graveyard").Should().Be(0);
+    }
+
     [Fact]
     public void PriorityCopy_EmptyStack_KeepsPass_TheDataDoesNotSayWhatComesNext() =>
         PriorityCopy.Primary(Make.View()).Should().Be("Pass");

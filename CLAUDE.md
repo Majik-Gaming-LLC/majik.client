@@ -154,7 +154,20 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   "Answer the question"; the question is only in the modal.
 - Client pass preference: `AutoPass` passes a priority window whose only actions are mana
   abilities unless Full control or a phase stop (bot's turn) says otherwise. It decides no
-  legality.
+  legality. Priority comes back to the caster after a cast (CR 117.3c, engine 66cabd6f): the
+  same rule applies, so with nothing else to cast or activate the client passes for you (a cast
+  never needs a second click); with something castable it stops on "Resolve"; Full control
+  always stops.
+- Cast options (CR 601.2b, `LegalActionsDto.CastOptions`, `PriorityPrompt.OptionsFor` /
+  `CastableFrom`): `Ui.Interaction.CastChoice` reads them; one way casts at once with its id
+  (`Intents.Cast(id, optionId)`), several ways open a "How do you cast it?" sheet with the
+  engine's labels in its order (`CastChoice.RowText` adds the cost when the label has none;
+  rows tagged `cast:<option id>`; Cancel / Esc closes it). Cards castable from your graveyard or
+  exile light that pile (`V.ZoneLit`, gold, with a count disc); the pile joins the Tab ring and
+  its viewer lights those cards (tagged with their id) and casts on click / Enter. A spell cast
+  from a pile starts its stack node at the pile (`BoardView`, from the last laid-out view); a
+  cancelled one flies back there and a flashback spell leaving the stack flies to exile, both by
+  `Destination`. Gallery 42e-42h.
 - Stack nodes are keyed by stack id (each trigger firing has its own). A spell being cast is
   one continuous node: `BoardView.Continue` re-keys the hand card's node to the new stack entry
   (and back on a cancelled cast), paired by `StackObjectDto.SourceCardId` (`Ui.Board.CastContinuity`),
@@ -314,13 +327,19 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `debug/UiInput` sends real input events; the via-UI driver and the scenario host must never
   call `Intents` or the session to play (setting up a game or a scripted board is allowed).
 - Keyboard: `Match.LinkTabRing` links one explicit Tab ring (cards in layout order, a selectable
-  plate, the big button, secondary buttons, phase stops); an open `ModalShell` keeps focus
-  (`KeepFocusInModal`). Do not rely on tree order for Tab: the board reorders children by z.
+  plate, a castable pile, the big button, secondary buttons, phase stops); an open `ModalShell`
+  keeps focus (`KeepFocusInModal`). Do not rely on tree order for Tab: the board reorders
+  children by z. Focus resting outside the ring (a button disabled under it, #29) is linked into
+  the ring every frame, a control leaving the ring loses its links, and `ActionCluster.SetSecondary`
+  reuses its buttons (relinking at once when the set changes), so no link names a freed node.
 - Golden / scenario mode: `SessionHost.Steady` (text-only cards, no motion, cues frozen, fixed
   size; golden also ignores the real mouse) and `SessionHost.Now` (a fixed clock in golden mode;
   use it for anything drawn on screen that shows a time).
 - `LocalGameOptions.BotCombatBudgetMs`: a generous budget makes a seeded game replay the same
-  (the scenario host uses 120 s); null keeps the engine's wall-clock default.
+  (the scenario host uses 120 s; `SameSeedTests` pins it); null keeps the engine's wall-clock
+  default. Since engine 66cabd6f random rules choices are seeded and the greedy attack pass
+  always completes, but the deep combat pass is still time-bounded, so the scenario host keeps
+  its budget.
 
 ## Global constraints (from the plan)
 
@@ -356,9 +375,11 @@ scripted human (`SimplePromptAnswerer`) against the bot under both `AnswerPolicy
 ordered deck pair x seeds 1-3 x both policies (3,750 games), split over eight
 `FullGameTests_ShardN` classes so xUnit runs them in parallel; about 80 s on 16 threads. Known
 engine defects that stop a game are listed in `tests/Majik.Client.Session.Tests/KnownStuckGames.cs`
-and skipped with a reason. Games are not reproducible per seed (the heuristic bot's combat
-search is wall-clock bounded), so defects that strike only some runs are matched by failure
+and skipped with a reason. With the engine's default combat budget a game is reproducible per
+seed only on an idle machine (the deep combat pass is wall-clock bounded; `SameSeedTests` replays
+two games with a generous budget), so defects that strike only some runs are matched by failure
 signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.
+`SimplePromptAnswerer` tries each cast option once per priority window.
 Add an entry only with the exact failure text and a repro (none today: since engine d8a8563a a
 cast with no choosable mode or no target offers `CancelCastCommand`, and the scripted player takes
 the cast back).

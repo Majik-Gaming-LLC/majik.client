@@ -1,5 +1,6 @@
 using Godot;
 using Majik.Client.Game.Theme;
+using Majik.Client.Game.Ui;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Ui.Board;
@@ -42,6 +43,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     {
         _menu?.QueueFree();
         _menu = null;
+        CloseHow();
     }
 
     public override void CardClicked(CardNode node)
@@ -54,7 +56,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         }
         if (prompt.CastableCardIds.Contains(card.InstanceId))
         {
-            Submit(Intents.Cast(card.InstanceId));
+            Cast(card.InstanceId);
             return;
         }
         var abilities = prompt.AbilitiesOf(card.InstanceId);
@@ -79,12 +81,66 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
             return;
         }
         if (choices.Count == 0) return;
+        Menu(choices);
+    }
+
+    /// <summary>The prompt's castable cards in <paramref name="zone"/> (graveyard / exile), for
+    /// the zone viewer to light.</summary>
+    public IReadOnlyList<Guid> CastableFrom(string zone) => prompt.CastableFrom(zone);
+
+    /// <summary>Cast a castable card (CR 601.2b): at once when the engine lists one way, else a
+    /// menu of the engine's labels (cast normally, a pitch cost, flashback).</summary>
+    public void Cast(Guid cardInstanceId)
+    {
+        switch (CastChoice.For(prompt, cardInstanceId))
+        {
+            case CastChoice.Direct d:
+                Submit(Intents.Cast(cardInstanceId, d.OptionId));
+                break;
+            case CastChoice.Ask ask:
+                AskHow(cardInstanceId, ask.Options);
+                break;
+        }
+    }
+
+    // Several ways to cast: a small sheet (the engine's labels, in its order) over the board, the
+    // way a modal prompt asks; Cancel or Esc closes it and nothing is cast.
+    private ModalShell? _how;
+
+    private void AskHow(Guid cardInstanceId, IReadOnlyList<CastOptionDto> options)
+    {
+        CloseHow();
+        var name = View.FindCard(cardInstanceId)?.Name is { Length: > 0 } n ? n : "this card";
+        var sheet = _how = new ModalShell().Set("Cast " + name, "How do you cast it?");
+        sheet.PanelWidth = Tokens.CastChoiceWidth;
+        foreach (var o in options)
+            sheet.Body.AddChild(ModalController.Tagged(new RichRow(CastChoice.RowText(o), () =>
+            {
+                CloseHow();
+                Submit(Intents.Cast(cardInstanceId, o.Id));
+            }, minHeight: 48), $"cast:{o.Id}"));
+        sheet.AddButton("Cancel", V.Secondary, CloseHow);
+        Screen.ModalLayer.AddChild(sheet);
+        sheet.EnsureFocus(0);
+    }
+
+    private void CloseHow()
+    {
+        _how?.Close();
+        _how = null;
+    }
+
+    public override void Cancel() => CloseHow();
+
+    private void Menu(List<(string Label, Action Do, string Tag)> choices)
+    {
         // A small list of rows with pips ("Add {C}"), keyboard-focusable; Esc closes it.
         _menu?.QueueFree();
         var menu = _menu = new PopupPanel();
         var rows = UiKit.VBox(4);
+        var width = Tokens.MenuNarrow;
         foreach (var (label, act, tag) in choices)
-            rows.AddChild(ModalController.Tagged(new RichRow(label, () => { menu.Hide(); act(); }, minHeight: 40).MinSize(260, 0), tag));
+            rows.AddChild(ModalController.Tagged(new RichRow(label, () => { menu.Hide(); act(); }, minHeight: 40).MinSize(width, 0), tag));
         menu.AddChild(UiKit.Margin(rows, 6, 6, 6, 6));
         Screen.ModalLayer.AddChild(menu);
         menu.Position = (Vector2I)GetMouse();

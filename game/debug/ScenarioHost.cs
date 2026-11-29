@@ -422,6 +422,13 @@ public partial class ScenarioHost : Node
             Add(m.OppPlate.LifeRing, ScreenNodeKind.Plate, vm?.View.Opponent.ShortName ?? "Opponent", s => s with { Owner = "opponent" });
             exclude.Add(m.YourPlate.LifeRing);
             exclude.Add(m.OppPlate.LifeRing);
+            // The graveyard / exile piles: "Grave" / "Exile" (the count is not part of the name), by owner.
+            foreach (var (plate, owner) in new[] { (m.YourPlate, "you"), (m.OppPlate, "opponent") })
+                foreach (var (pile, name) in new[] { ((BaseButton)plate.GraveButton, "Grave"), ((BaseButton)plate.ExileButton, "Exile") })
+                {
+                    exclude.Add(pile);
+                    if (pile.IsVisibleInTree()) Add(pile, ScreenNodeKind.Button, name, s => s with { Owner = owner });
+                }
             foreach (var n in All(m.ModalLayer).OfType<CardNode>())
             {
                 var tag = n.GetParent() is Control t && t.HasMeta(ModalController.AnswerMeta) ? (string)t.GetMeta(ModalController.AnswerMeta) : null;

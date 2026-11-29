@@ -80,6 +80,88 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     }
 
     [UiScenarioFact]
+    public void CastOptions_ForceOfNegation_AsksWhichWay_AndCastsByPitching()
+    {
+        // CR 601.2b / 118.9: two ways to cast it; the client asks, with the engine's labels.
+        using var app = Launch(On(Boards.CastOptionsPitch));
+        app.Prompt.Should().BeKind("Priority");
+        app.Hand.Card("Force of Negation").Should().Glow(Glow.Playable);
+        var opt = app.Hand.Card("Opt").Node.Id;
+        app.Hand.Card("Force of Negation").Click();
+        app.State.Commands.Should().BeEmpty("two ways to cast: the player is asked first");
+        app.Modal.Row("cast:normal").Should().BeEnabled();
+        app.Screen.ShouldMatchGolden("cast-options-menu");
+        app.Layout.ShouldBeClean();
+        // Esc closes the question; nothing is cast.
+        app.Keyboard.Escape();
+        app.Modal.Row("cast:normal").Should().NotExist();
+        app.State.Commands.Should().BeEmpty();
+        app.Hand.Card("Force of Negation").Click();
+        app.Modal.Row($"cast:pitch:{opt}").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains($"pitch:{opt}", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void CastOptions_OneWay_CastsAtOnce()
+    {
+        using var app = Launch(On(Boards.CastOptionsPitch));
+        app.Hand.Card("Opt").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("normal", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void Flashback_FromTheGraveyardPile_ByMouseAndKeyboard()
+    {
+        // CR 702.34: the graveyard pile glows with a count; its viewer lights the castable card.
+        using var app = Launch(On(Boards.FlashbackFromGraveyard));
+        app.Prompt.Should().BeKind("Priority");
+        app.Screen.ShouldMatchGolden("flashback-pile");
+        app.Layout.ShouldBeClean();
+        app.Pile("Grave").Click();
+        app.Modal.Card("Lava Dart").Should().Glow(Glow.Playable);
+        app.Modal.Card("Consider").Should().Glow(Glow.None);
+        app.Screen.ShouldMatchGolden("flashback-viewer");
+        app.Modal.Card("Lava Dart").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("flashback", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void Flashback_ThePileIsInTheTabRing()
+    {
+        using var app = Launch(On(Boards.FlashbackFromGraveyard));
+        app.Pile("Grave").Focus();
+        app.Keyboard.Enter();
+        app.Modal.Card("Lava Dart").Should().HaveFocus();
+        app.Keyboard.Enter();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("flashback", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void Flashback_CancelledAtTheTarget()
+    {
+        // Esc at the target takes the flashback cast back (CR 601.2; the engine returns the card).
+        using var app = Launch(On(Boards.FlashbackCancel));
+        app.Prompt.Should().BeTargets();
+        app.Stack.Card("Lava Dart").Should().Exist();
+        app.Screen.ShouldMatchGolden("flashback-targets");
+        app.Keyboard.Escape();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CancelCast", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void OwnSpellOnTheStack_StopsOnResolve_WhenSomethingIsCastable()
+    {
+        // CR 117.3c: priority comes back to the caster; with a card to respond with, the client
+        // stops and says what passing does.
+        using var app = Launch(On(Boards.OwnSpellOnStack));
+        app.Prompt.Should().BeKind("Priority").WithPrimary("Resolve");
+        app.Screen.ShouldMatchGolden("own-spell-on-stack");
+        app.Layout.ShouldBeClean();
+        app.Primary.Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("PassPriority", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
     public void SacrificeCost_PicksTheArtifact()
     {
         // Arcbound Ravager's "Sacrifice an artifact" asks which artifact (CR 602.2b, 118.3).

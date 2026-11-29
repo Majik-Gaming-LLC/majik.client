@@ -103,7 +103,15 @@ public partial class UiDriver : Node
                 yield return CardOrTile(l.LandInstanceId);
                 break;
             case CastSpellCommand c:
+                // From a graveyard or exile (flashback): open the glowing pile, then its card.
+                var you = _vm!.View.You;
+                Control? pile = you.Graveyard.Any(x => x.InstanceId == c.CardInstanceId) ? _match!.YourPlate.GraveButton
+                    : you.Exile.Any(x => x.InstanceId == c.CardInstanceId) ? _match!.YourPlate.ExileButton : null;
+                if (pile != null) yield return new Step("the glowing pile", () => pile);
                 yield return CardOrTile(c.CardInstanceId);
+                // Several ways to cast: the sheet asks which.
+                if (c.CastOptionId != null)
+                    yield return Tagged($"cast:{c.CastOptionId}", "how to cast it") with { OnlyIfUnanswered = true };
                 break;
             case ActivateAbilityCommand a:
                 yield return CardOrTile(a.PermanentInstanceId);

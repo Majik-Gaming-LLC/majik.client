@@ -384,6 +384,27 @@ public class SimplePromptAnswererTests
     }
 
     [Fact]
+    public void Active_CastsByTheEnginesCastOption_EachWayOncePerWindow()
+    {
+        // CR 601.2b: a card with several ways to cast (printed cost, pitch, flashback) is cast by
+        // echoing the option's id; each way is tried once at a window, then the next card.
+        var force = Guid.NewGuid();
+        var dart = Guid.NewGuid();
+        var legal = new LegalActionsDto([], [force, dart], [],
+        [
+            new CastOptionDto("force:normal", force, "Hand", "Normal", "{1}{U}{U}", "Cast Force of Negation"),
+            new CastOptionDto("force:pitch", force, "Hand", "Pitch", "{0}", "Exile a blue card instead"),
+            new CastOptionDto("dart:flashback", dart, "Graveyard", "Flashback", "{0}", "Flashback: sacrifice a Mountain"),
+        ]);
+        var active = new SimplePromptAnswerer(AnswerPolicy.Active);
+        var state = State();
+        active.Answer(Priority(legal), state).Should().Be(new CastSpellCommand(force, [], null, null, "force:normal") { PlayerId = Me });
+        active.Answer(Priority(legal), state).Should().Be(new CastSpellCommand(force, [], null, null, "force:pitch") { PlayerId = Me });
+        active.Answer(Priority(legal), state).Should().Be(new CastSpellCommand(dart, [], null, null, "dart:flashback") { PlayerId = Me });
+        active.Answer(Priority(legal), state).Should().BeOfType<PassPriorityCommand>();
+    }
+
+    [Fact]
     public void Active_AttacksWithEveryEligibleCreature_AtTheOpponent()
     {
         var a = Guid.NewGuid(); var b = Guid.NewGuid();

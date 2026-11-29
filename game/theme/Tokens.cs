@@ -192,6 +192,12 @@ public static class Tokens
         public static readonly Majik.Client.Ui.Paint.ButtonLook ChipSmall = Chip with { VisualHeight = 30 };
         public static readonly Majik.Client.Ui.Paint.ButtonLook Icon = Chip with { VisualHeight = 28 };
         public static readonly Majik.Client.Ui.Paint.ButtonLook Zone = Glass(8, BrassLine);
+        /// <summary>A graveyard / exile pile holding cards the priority prompt lets you cast
+        /// (flashback, from exile): gold = playable, as on a card.</summary>
+        public static readonly Majik.Client.Ui.Paint.ButtonLook ZoneLit = Glass(8, Gold, 2) with
+        {
+            Glow = R(GoldGlow with { A = 0.55f }), GlowBlur = 14, HoverRing = R(Gold),
+        };
         public static readonly Majik.Client.Ui.Paint.ButtonLook Row = Glass(14, BrassLine);
         public static readonly Majik.Client.Ui.Paint.ButtonLook Tile = Glass(14, new Color(1f, 0.886f, 0.667f, 0.25f)) with
         {
@@ -308,6 +314,12 @@ public static class Tokens
     public const int FontLife = 28;
 
     public const int PillHeight = 44;
+    /// <summary>The castable-count disc on a graveyard / exile pile.</summary>
+    public const int ZoneBadge = 18;
+    /// <summary>Width of a card's pop-up menu (abilities, ways to cast); wide for long labels.</summary>
+    public const int MenuNarrow = 260;
+    /// <summary>The "How do you cast it?" sheet (several ways to cast one card).</summary>
+    public const int CastChoiceWidth = 560;
     public const int PrimaryHeight = 76;
     public const int GlowSize = 34;
 
