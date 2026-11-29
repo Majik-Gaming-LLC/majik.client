@@ -30,8 +30,7 @@ public partial class Match : Control
     private Label _stackInfo = null!;
     private LogPanel _log = null!;
     private PreviewPanel _preview = null!;
-    private TableInlay _inlay = null!;
-    private ArenaSurface? _arena;
+    private ArenaSurface _arena = null!;
     private Control _oppLands = null!, _yourLands = null!;
     private Control _oppFront = null!;
     private Control _yourFront = null!;
@@ -146,24 +145,9 @@ public partial class Match : Control
 
     private void Build()
     {
-        var table = new TableBackground().Full();
-        AddChild(table);
-        // --table=b1|b2: the arena surface (#27) in place of the teal table and its inlay.
-        var variant = SessionHost.Instance.Args.Get("table") switch
-        {
-            "b1" => TableVariant.B1,
-            "b2" => TableVariant.B2,
-            _ => TableVariant.Current,
-        };
-        if (variant != TableVariant.Current)
-        {
-            _arena = new ArenaSurface(variant) { Still = Settings.ReduceMotion }.Full();
-            AddChild(_arena);
-            table.Visible = false;
-        }
-        _inlay = new TableInlay().Full();
-        _inlay.Visible = _arena == null;
-        AddChild(_inlay);
+        // The arena (#27, the owner picked b2): the whole background of the match screen.
+        _arena = new ArenaSurface { Still = Settings.ReduceMotion }.Full();
+        AddChild(_arena);
         _oppHand = new OppHandRow();
         AddChild(_oppHand);
 
@@ -171,6 +155,7 @@ public partial class Match : Control
         OppPlate = new PlayerPlate(false);
         YourPlate = new PlayerPlate(true);
         _preview = new PreviewPanel().Expand(true, true);
+        _preview.Changed += () => { if (Vm?.View != null) UpdateGlass(); };
         var left = VBox(14, OppPlate, _preview, YourPlate, new Control().MinSize(0, 18)).MinSize(200, 0);
 
         // ── Centre: the battlefield rows and the hand band ──────────────
@@ -356,7 +341,7 @@ public partial class Match : Control
         {
             // Debug motion trace: damage has no cue of its own (life and the P/T plaque change).
             // The arena: combat damage to a player flashes their half's edge.
-            if (_arena != null && e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal)
+            if (e.Type.EndsWith("DamageDealtEvent", StringComparison.Ordinal)
                 && e.Payload.TryGetProperty("targetIsPlayer", out var toPlayer) && toPlayer.GetBoolean()
                 && e.Payload.TryGetProperty("damageType", out var kind) && kind.GetString() is { } k && k.Contains("Combat", StringComparison.OrdinalIgnoreCase)
                 && IdOf(e, "targetInstanceId") is Guid player)
@@ -550,10 +535,9 @@ public partial class Match : Control
         var a = _oppFront.GetGlobalRect();
         var b = _yourFront.GetGlobalRect();
         var c = _centre.GetGlobalRect();
-        var o = _inlay.GetGlobalRect().Position;
-        var combat = Vm.CurrentPrompt is AttackersPrompt or BlockersPrompt;
-        _inlay.SetLine((a.End.Y + b.Position.Y) / 2 - o.Y, c.Position.X - o.X, c.End.X - o.X, combat);
-        if (_arena != null) UpdateArena(a, b, c, (a.End.Y + b.Position.Y) / 2);
+        var o = _arena.GetGlobalRect().Position;
+        UpdateArena(a, b, c, (a.End.Y + b.Position.Y) / 2);
+        UpdateGlass();
         // The opponent's hand over the top edge, across the battlefield column.
         _oppHand.Position = new Vector2(c.Position.X - o.X, 0);
         _oppHand.Size = new Vector2(c.Size.X, OppHandRow.Peek + 4);
@@ -568,7 +552,7 @@ public partial class Match : Control
     private void UpdateArena(Rect2 oppFront, Rect2 yourFront, Rect2 centre, float lineY)
     {
         var v = Vm.View;
-        var o = _arena!.GetGlobalRect().Position;
+        var o = _arena.GetGlobalRect().Position;
         Rect2 Local(Rect2 r) => new(r.Position - o, r.Size);
         var bottom = _yourLands.GetGlobalRect().End.Y;
         var field = new Rect2(centre.Position.X - o.X, centre.Position.Y - o.Y, centre.Size.X, bottom - centre.Position.Y);
@@ -580,9 +564,26 @@ public partial class Match : Control
             .Any(card => Majik.Client.Ui.Interaction.CombatCopy.MarksAttacker(_controller.Tag(card, BoardZone.Battlefield).Text));
         _arena.Layout(field, lineY - o.Y, Local(_oppLands.GetGlobalRect()), Local(oppFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
             Centre(YourPlate.LifeRing) - o, Centre(OppPlate.LifeRing) - o,
-            new Vector2(centre.Position.X + centre.Size.X / 2 - o.X, _arena.Size.Y), new Vector2(field.Position.X, field.End.X),
+            new Vector2(centre.Position.X + centre.Size.X / 2 - o.X, _arena.Size.Y),
             v.You.IsActive, attacking,
             (v.Opponent.Lands.Count == 0, v.Opponent.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
+    }
+
+    // The text blocks over the arena get glass behind them (at layout, and when the preview changes).
+    private void UpdateGlass()
+    {
+        var o = _arena.GetGlobalRect().Position;
+        _arena.SetGlass(GlassBlocks().Select(r => new Rect2(r.Position - o, r.Size)).ToList());
+    }
+
+    private IEnumerable<Rect2> GlassBlocks()
+    {
+        yield return OppPlate.GetGlobalRect();
+        yield return YourPlate.GetGlobalRect();
+        foreach (var r in _preview.TextRects) yield return r;
+        if (_stackCaption.Visible) yield return _stackCaption.GetGlobalRect().Merge(_stackInfo.GetGlobalRect());
+        yield return _log.GetGlobalRect();
+        yield return Cluster.GetGlobalRect();
     }
 
     // The bot's plate names its deck ("Bot — Burn"): a scripted board's opponent has a list too.

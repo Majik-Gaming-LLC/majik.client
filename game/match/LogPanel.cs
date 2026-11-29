@@ -147,6 +147,12 @@ public partial class PreviewPanel : Control
     /// <summary>The card the preview shows (what an arrow must not cross).</summary>
     public Control Card => _card;
 
+    /// <summary>Where the preview's visible text sits (the hint, the note under the card), global rects.</summary>
+    public IEnumerable<Rect2> TextRects => new[] { _hint, _note }.Where(l => l.Visible).Select(l => l.GetGlobalRect());
+
+    /// <summary>What the preview shows changed (its text may have moved).</summary>
+    public event Action? Changed;
+
     /// <summary>The name the preview shows now, null when it shows none (scenario state).</summary>
     public string? ShownName => _card.Visible ? _card.Face.Name : null;
 
@@ -173,6 +179,7 @@ public partial class PreviewPanel : Control
             _card.Visible = false;
             _hint.Visible = true;
             _note.Visible = false;
+            Changed?.Invoke();
             return;
         }
         // The frame may grow downward to the panel's room (canonical pixels at the preview's width).
@@ -190,6 +197,7 @@ public partial class PreviewPanel : Control
         _card.Visible = true;
         _hint.Visible = false;
         Layout();
+        Changed?.Invoke();
     }
 
     private readonly Label _note = Label("", V.Small, HorizontalAlignment.Center, wrap: true);

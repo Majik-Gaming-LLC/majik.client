@@ -319,19 +319,20 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   and a game prints `[faces]` stats on exit. Screenshots read the viewport texture, the same image
   the window shows. `tools/visual-check.ps1` clears only what its tier writes (crops in
   `artifacts/visual-check/aa/` and other folders stay).
-- Table (#27, owner to pick): `--table=current|b1|b2`, default `current`. b1/b2 are the arena
-  (`match/ArenaSurface`): full-bleed behind the whole match screen (no panel edge), each half lit in its deck's
-  colours (`Ui.Board.DeckIdentity` from the deck list's colour identity, lands left out, a colour
-  counts at 15% of coloured spells; a scripted board uses the plate's deck name, else the visible
-  cards; mono / pair gradient / gold / steel), a front line blending both, back rank (lands) and
-  front rank (creatures) with dashed ghost slots while empty, the active half a little brighter,
-  the line flaring while attackers are declared and the defending edge flashing on combat damage
-  to a player. b1 restrained, b2 bold (`Tokens.ArenaRestrained` / `ArenaBold`). Reduce motion
-  freezes the energy and drops the flash. The light pools toward each plate (and your hand); the
-  front line and ranks run the full width; glass (`Tokens.ArenaScrim`, `ArenaScrimEdge`, the look's
-  `Scrim`) dims the colour under the side columns so their text stays readable. With the arena on,
-  the layout audit reads contrast from the rendered frame (a ring just outside each text rect)
-  instead of the table gradient.
+- Table (#27; the owner picked b2, 2026-11-29): the match screen's whole background is the arena
+  (`match/ArenaSurface`, look `Tokens.Arena`); there is no other table and no `--table` switch.
+  Each half is lit in its deck's colours (`Ui.Board.DeckIdentity` from the deck list's colour
+  identity, lands left out, a colour counts at 15% of coloured spells; a scripted board uses the
+  plate's deck name, else the visible cards; mono / pair gradient / gold / steel) edge to edge,
+  pooling toward each plate and your hand; a front line blending both runs the full width, with
+  back rank (lands) and front rank (creatures) bands and dashed ghost slots while a rank is empty;
+  the active half a little brighter, the line flaring while attackers are declared and the
+  defending half's window edges flashing on combat damage to a player. Reduce motion freezes the
+  energy and drops the flash. Soft glass sits behind each text block only (plates, preview hint and
+  note, stack text, log, action cluster: `Match.GlassBlocks`, at most `ArenaSurface.GlassMax`),
+  fading out over `Tokens.ArenaScrimEdge` (colour `ArenaScrim`, strength the look's `Scrim`). The
+  layout audit reads contrast over the arena from the rendered frame (the median of a ring just
+  outside each text rect) instead of a table gradient; other screens keep `TableBackground`.
 - Deck select (#19, `scenes/DeckSelect`): `DeckTile`s (three key cards fanned, as images when
   cached / online and painted frames otherwise, never bundled art; colour pips; archetype; a line
   on how it plays; card count; `CurveStrip`), search plus chips All / Aggro / Midrange / Control /

@@ -4,27 +4,14 @@ using Majik.Client.Ui.Board;
 
 namespace Majik.Client.Game.Table;
 
-/// <summary>Which battlefield surface to draw (<c>--table=current|b1|b2</c>, #27; the owner picks).</summary>
-public enum TableVariant
-{
-    /// <summary>The teal table with the brass combat line and rings.</summary>
-    Current,
-
-    /// <summary>Two territories in an arena, restrained (<see cref="Tokens.ArenaRestrained"/>).</summary>
-    B1,
-
-    /// <summary>Two territories in an arena, bold (<see cref="Tokens.ArenaBold"/>).</summary>
-    B2,
-}
-
 /// <summary>
 /// The arena (option B, #27): full-bleed behind the whole match screen (owner direction, 2026-11-29),
 /// each player's half lit in their deck's colours (<see cref="DeckIdentity"/>) out to their plate,
 /// zones and (yours) hand, a glowing front line across the full width where the halves meet (it
 /// flares while attackers are declared), a back rank (lands) and a front rank (creatures) per side
 /// in the battlefield column with ghost slots while a rank is empty, the active player's half a
-/// little brighter, and the defending half's window edges flashing when combat damage lands. Glass
-/// under the side columns keeps their text readable. All procedural: one shader for the floor,
+/// little brighter, and the defending half's window edges flashing when combat damage lands. Soft
+/// glass behind each text block keeps it readable. All procedural: one shader for the floor,
 /// <see cref="Control._Draw"/> for the ghost slots; every value is in <see cref="Tokens"/>.
 /// Display only: it reads the layout and the view, never decides anything.
 /// </summary>
@@ -36,7 +23,8 @@ public partial class ArenaSurface : Control
             shader_type canvas_item;
             uniform vec2 size;
             uniform vec4 field;            // x0, y0, x1, y1 of the battlefield column (px): the ranks
-            uniform vec2 panels;           // the left column's right edge, the right column's left edge (px)
+            uniform vec4 glass_rects[8];   // x0, y0, x1, y1 of each text block over the floor (px)
+            uniform int glass_count;
             uniform float line_y;
             uniform vec4 you_a : source_color;
             uniform vec4 you_b : source_color;
@@ -86,9 +74,17 @@ public partial class ArenaSurface : Control
                 vec3 tint = mix(tint_opp, tint_you, you);
                 float act = you > 0.5 ? max(active, 0.0) : max(-active, 0.0);
 
-                // The glass under the side columns: their text stays readable over the colour.
-                float glass = max(1.0 - smoothstep(panels.x - 8.0, panels.x + scrim_edge * 0.5, p.x),
-                                  smoothstep(panels.y - scrim_edge * 0.5, panels.y + 8.0, p.x));
+                // Glass behind each text block (plates, hint, stack text, log, action cluster): full
+                // inside it, fading out over scrim_edge, so their text stays readable and the
+                // territory colour still reaches the window between and beyond them.
+                float glass = 0.0;
+                for (int i = 0; i < 8; i++) {
+                    if (i >= glass_count) break;
+                    vec4 g = glass_rects[i];
+                    vec2 q = abs(p - (g.xy + g.zw) * 0.5) - (g.zw - g.xy) * 0.5;
+                    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+                    glass = max(glass, 1.0 - smoothstep(0.0, scrim_edge, d));
+                }
 
                 // Territory light, edge to edge: a wash strongest near the front line, pooling toward
                 // the player's plate (and, for you, the hand).
@@ -141,11 +137,10 @@ public partial class ArenaSurface : Control
     private float _flare, _flareTarget, _hitYou, _hitOpp;
     private double _clock;
 
-    public ArenaSurface(TableVariant variant)
+    public ArenaSurface()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        Variant = variant;
-        _look = variant == TableVariant.B2 ? Tokens.ArenaBold : Tokens.ArenaRestrained;
+        _look = Tokens.Arena;
         _floor.Material = _material;
         AddChild(_floor);
         _floor.SetAnchorsPreset(LayoutPreset.FullRect);
@@ -164,8 +159,6 @@ public partial class ArenaSurface : Control
     }
 
     private readonly GhostLayer _ghostLayer;
-
-    public TableVariant Variant { get; }
 
     /// <summary>Motion off (Reduce motion, golden mode): no drifting energy, no flashes, no easing.</summary>
     public bool Still { get; set; }
@@ -201,14 +194,27 @@ public partial class ArenaSurface : Control
         _ => Tokens.ArenaSteel,
     };
 
+    /// <summary>How many text blocks can have glass behind them (the shader's array).</summary>
+    public const int GlassMax = 8;
+
+    /// <summary>The text blocks over the floor that get glass behind them (this control's coordinates).</summary>
+    public void SetGlass(IReadOnlyList<Rect2> glass)
+    {
+        var rects = new Vector4[GlassMax];
+        var n = Mathf.Min(glass.Count, GlassMax);
+        for (var i = 0; i < n; i++)
+            rects[i] = new Vector4(glass[i].Position.X, glass[i].Position.Y, glass[i].End.X, glass[i].End.Y);
+        Set("glass_rects", rects);
+        Set("glass_count", n);
+    }
+
     /// <summary>The layout (in this control's coordinates) and the state the floor reacts to.</summary>
     public void Layout(Rect2 field, float lineY, Rect2 oppBack, Rect2 oppFront, Rect2 youFront, Rect2 youBack,
-        Vector2 plateYou, Vector2 plateOpp, Vector2 handYou, Vector2 panels, bool yourTurn, bool attacking,
+        Vector2 plateYou, Vector2 plateOpp, Vector2 handYou, bool yourTurn, bool attacking,
         (bool Back, bool Front) oppEmpty, (bool Back, bool Front) youEmpty)
     {
         Set("size", Size);
         Set("field", new Vector4(field.Position.X, field.Position.Y, field.End.X, field.End.Y));
-        Set("panels", panels);
         Set("hand_you", handYou);
         Set("line_y", lineY);
         Set("opp_back", new Vector2(oppBack.Position.Y, oppBack.End.Y));
