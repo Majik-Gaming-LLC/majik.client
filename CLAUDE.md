@@ -307,6 +307,21 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 
 ## Visual check (README "Visual check")
 
+- **Automated runs never show a window or take focus** (the machine may be in use). Every
+  rendering run an agent or a tool starts goes through `tools/VisualCheck hidden -- <godot> ...`:
+  Godot runs on its own Win32 desktop (`CreateDesktop`), so no window, focus change, taskbar entry
+  or mouse/keyboard reaches it, and it dies with the launcher (job object). It renders the same:
+  the goldens match the visible-window run within tolerance (pixel-identical in the check,
+  1280x720 and 1440x900). `tools/visual-check.ps1` does this by default (`-Visible` shows the
+  windows, for debugging the tool) and passes `--audio-driver Dummy`; the scenario host
+  (`ClientProcess`) does too (`MAJIK_SCENARIO_VISIBLE=1` shows it). The launcher warns
+  `[hidden] WARNING: the foreground window changed...` (naming the program) if the visible
+  desktop's foreground changes during a run; visual-check prints those as warnings. Input in
+  via-UI and scenario runs is injected into Godot (`UiInput`), never OS-level: nothing calls
+  `WarpMouse` or captures the mouse, and the real mouse cannot reach another desktop.
+  Headless runs (`--headless`, `dotnet test`) need nothing. `tools/run.ps1` is for a person and
+  shows a normal window. Never start a bare Godot window from an automated task.
+
 - `tools/visual-check.ps1` (`-Quick` default: gallery audit + goldens, about 1.5 min; `-Full`:
   plus via-UI play by mouse and keyboard, UI scenario tests, review pack; `-DesignReview`:
   online gallery + two via-UI playthroughs at both sizes with sidecars and contact sheets; `-Motion`

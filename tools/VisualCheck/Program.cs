@@ -15,6 +15,8 @@ namespace Majik.Client.VisualCheck;
 /// <item><c>package --artifacts dir [--changed-only] [--timings file]</c>: the review pack for a
 ///   vision reviewer (layer 4) and the merged <c>report.json</c> / <c>report.html</c>. Exit 1 when
 ///   any hard check failed.</item>
+/// <item><c>hidden [--desktop name] -- exe args...</c>: run a rendering process on its own desktop,
+///   never on the visible one (<see cref="HiddenRun"/>).</item>
 /// </list>
 /// </summary>
 public static class Program
@@ -23,6 +25,8 @@ public static class Program
 
     public static int Main(string[] args)
     {
+        // The child's arguments are passed through untouched.
+        if (args.Length > 0 && args[0] == "hidden") return HiddenRun.Run(args[1..]);
         try
         {
             var a = Args.Parse(args);

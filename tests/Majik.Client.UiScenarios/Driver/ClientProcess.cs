@@ -57,6 +57,8 @@ public sealed class ClientProcess : IDisposable
         return dir?.FullName ?? throw new InvalidOperationException("Majik.Client.sln not found above the test binaries.");
     }
 
+    private static string LauncherPath => Path.Combine(RepoRoot, "tools", "VisualCheck", "bin", "Debug", "net10.0", "Majik.Client.VisualCheck.exe");
+
     private static string GodotPath => Path.Combine(RepoRoot, "tools", "godot", "Godot_v4.7.2-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64_console.exe");
 
     /// <summary>The last lines the client printed (for failure reports).</summary>
@@ -69,13 +71,20 @@ public sealed class ClientProcess : IDisposable
         if (!File.Exists(GodotPath)) throw new InvalidOperationException($"Godot not found at {GodotPath}; run tools/get-godot.ps1.");
         var shots = Path.Combine(ArtifactsRoot, "_shots");
         Directory.CreateDirectory(shots);
-        var psi = new ProcessStartInfo(GodotPath)
+        // Automated runs never show a window or take focus: the client runs on its own hidden
+        // desktop through the VisualCheck launcher (MAJIK_SCENARIO_VISIBLE=1 shows it, for debugging).
+        var visible = Environment.GetEnvironmentVariable("MAJIK_SCENARIO_VISIBLE") == "1";
+        if (!visible && !File.Exists(LauncherPath))
+            throw new InvalidOperationException($"Launcher not found at {LauncherPath}; build tools/VisualCheck (the solution builds it).");
+        var psi = new ProcessStartInfo(visible ? GodotPath : LauncherPath)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             WorkingDirectory = RepoRoot,
         };
+        if (!visible)
+            foreach (var a in new[] { "hidden", "--", GodotPath, "--audio-driver", "Dummy" }) psi.ArgumentList.Add(a);
         foreach (var a in new[] { "--path", Path.Combine(RepoRoot, "game"), "--", "--scenario-host", "--offline", $"--resolution={size}", $"--scenario-out={shots}" })
             psi.ArgumentList.Add(a);
         _output.Clear();
