@@ -76,26 +76,29 @@ public sealed class GameHost : IAsyncDisposable
     /// <summary>The bot agent on <paramref name="seat"/>, or null for a human seat (test seam).</summary>
     internal BotPlayerAgent? BotOn(Seat seat) => _bots[(int)seat];
 
-    /// <summary>Bot configuration for a bot seat playing <paramref name="deck"/>.</summary>
-    /// <param name="combatBudgetMs">The bot's combat-search time budget; null = the engine default
-    /// (wall-clock bounded, so not reproducible). A budget large enough to finish the search makes
-    /// the bot's combat choices the same on every run (UI scenario tests).</param>
-    internal static BotConfig BotConfigFor(string deck, int seed, BotPolicy policy, int? combatBudgetMs = null) =>
-        new(deck, RandomSeed: seed, Strategy: policy switch
-        {
-            BotPolicy.Heuristic => "heuristic",
-            BotPolicy.Mcts => "mcts",
-            _ => throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown bot policy."),
-        }, SimCombatBudgetMs: combatBudgetMs);
+    /// <summary>The engine's strategy name for <paramref name="policy"/> (<c>BotConfig.Strategy</c>).</summary>
+    internal static string StrategyFor(BotPolicy policy) => policy switch
+    {
+        BotPolicy.Heuristic => BotSeat.DefaultStrategy,
+        BotPolicy.Mcts => "mcts",
+        _ => throw new ArgumentOutOfRangeException(nameof(policy), policy, "Unknown bot policy."),
+    };
 
-    /// <summary>The one place a bot seat's agent is built. When the engine's own factory
-    /// (<c>BotSeat.Create(player, deck, seed)</c>, engine #3906) is on main, it replaces this
-    /// body (majik.client#45).</summary>
+    /// <summary>Bot configuration for a bot seat playing <paramref name="deck"/>: the engine's
+    /// (<c>BotSeat.ConfigFor</c>, engine #3906). Its combat search is bounded by work, not time,
+    /// so a seed plays the same game on any machine and under any load.</summary>
+    internal static BotConfig BotConfigFor(string deck, int seed, BotPolicy policy) =>
+        BotSeat.ConfigFor(deck, seed, StrategyFor(policy));
+
+    /// <summary>The one place a bot seat's agent is built: the engine's <c>BotSeat.Create</c>, the
+    /// same construction as the engine's full-game gate (engine #3849 / #3906, majik.client#45).</summary>
     private static BotPlayerAgent CreateBot(Majik.Core.Players.Player player, GameHostOptions o, Seat seat) =>
-        new(player, BotConfigFor(o.For(seat).Deck, o.Seed, o.BotPolicy, o.BotCombatBudgetMs));
+        BotSeat.Create(player, o.For(seat).Deck, o.Seed, StrategyFor(o.BotPolicy));
 
-    /// <summary>Seat that plays first (0 = Alice, 1 = Bob), derived from the seed.</summary>
-    internal static int FirstPlayerSlot(int seed) => new Random(seed).Next(2);
+    /// <summary>Seat that plays first (0 = Alice, 1 = Bob) when no one chose: the engine's coin flip
+    /// for the seed (<c>BotSeat.FirstPlayerSlot</c>), so a seed starts the same game as in the
+    /// engine's gate.</summary>
+    internal static int FirstPlayerSlot(int seed) => BotSeat.FirstPlayerSlot(seed);
 
     /// <summary>Seat that plays first: the chosen one, else the seed's coin flip (CR 103.1).</summary>
     internal static int StartingSlot(Seat? chosen, int seed) => chosen is { } seat ? (int)seat : FirstPlayerSlot(seed);

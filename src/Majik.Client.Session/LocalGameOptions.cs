@@ -13,11 +13,9 @@ namespace Majik.Client.Session;
 /// <param name="AutoPass">Skip priority windows where passing is the only action.</param>
 /// <param name="MaxTurns">Turn cap; reaching it ends the game as a draw.</param>
 /// <param name="BotPolicy">How the bot decides; heuristic by default (see <see cref="Session.BotPolicy"/>).</param>
-/// <param name="BotCombatBudgetMs">The bot's combat-search budget; null = the engine default
-/// (wall-clock bounded). A generous budget makes a seeded game replay the same.</param>
 /// <param name="FirstSeat">Who plays first when chosen (<see cref="Seat.Alice"/> = the human,
 /// <see cref="Seat.Bob"/> = the bot); null = the seed's coin flip (CR 103.1).</param>
 public sealed record LocalGameOptions(string PlayerName, string PlayerDeck, string BotDeck,
                                       int Seed, bool AutoPass = true, int MaxTurns = 200,
-                                      BotPolicy BotPolicy = BotPolicy.Heuristic, int? BotCombatBudgetMs = null,
+                                      BotPolicy BotPolicy = BotPolicy.Heuristic,
                                       Seat? FirstSeat = null);

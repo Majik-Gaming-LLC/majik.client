@@ -47,7 +47,7 @@ public sealed class LocalGameSession : IGameSession
             Alice: new SeatOptions(o.PlayerName, o.PlayerDeck, SeatController.Human),
             Bob: new SeatOptions(BotDeckCatalog.DisplayName(o.BotDeck), o.BotDeck, SeatController.Bot),
             Seed: o.Seed, AutoPass: o.AutoPass, MaxTurns: o.MaxTurns, BotPolicy: o.BotPolicy,
-            BotCombatBudgetMs: o.BotCombatBudgetMs, FirstSeat: o.FirstSeat), hooks);
+            FirstSeat: o.FirstSeat), hooks);
         return new LocalGameSession(host);
     }
 

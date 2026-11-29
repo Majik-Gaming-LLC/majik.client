@@ -17,10 +17,13 @@ public class GameHostTests
         seed);
 
     [Fact]
-    public void BotConfig_CarriesTheCombatBudget_WhenSet()
+    public void BotSeats_AreTheEnginesBotSeat()
     {
-        GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic, combatBudgetMs: 60_000).SimCombatBudgetMs.Should().Be(60_000);
-        GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic).SimCombatBudgetMs.Should().BeNull();
+        // majik.client#45: the client's bot is the engine's seat bot (the gate plays the same one).
+        GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic).Should().Be(Majik.Bot.BotSeat.ConfigFor("Burn", 3));
+        GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic).SimCombatWorkBudget.Should().BeNull("the default search always completes");
+        GameHost.BotConfigFor("Burn", 3, BotPolicy.Mcts).Strategy.Should().Be("mcts");
+        Enumerable.Range(1, 50).Select(GameHost.FirstPlayerSlot).Should().Equal(Enumerable.Range(1, 50).Select(Majik.Bot.BotSeat.FirstPlayerSlot));
     }
 
     [Fact]

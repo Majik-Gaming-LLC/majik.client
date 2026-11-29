@@ -209,18 +209,17 @@ public partial class ScenarioHost : Node
 
     private string ScreenName() => GetTree().CurrentScene?.GetType().Name ?? "";
 
-    /// <summary>A seeded local game, started as Deck select's Start button does. <c>deterministic</c>
-    /// gives the bot a combat-search budget it never runs out of, so the game replays the same.</summary>
+    /// <summary>A seeded local game, started as Deck select's Start button does. A seed replays the
+    /// same game (the bot's search is bounded by work, not time, engine #3906); the request's
+    /// <c>deterministic</c> flag is no longer needed and is ignored.</summary>
     private JsonObject Start(Op op)
     {
         var deck = (string?)op.Req["deck"] ?? "Prowess";
         var bot = (string?)op.Req["bot"] ?? "Burn";
         var seed = (int?)op.Req["seed"] ?? 1;
-        var deterministic = (bool?)op.Req["deterministic"] ?? true;
         _commands.Clear();
         _actions.Clear();
-        SessionHost.Instance.StartLocalGame(new LocalGameOptions("You", deck, bot, seed,
-            BotCombatBudgetMs: deterministic ? 120_000 : null));
+        SessionHost.Instance.StartLocalGame(new LocalGameOptions("You", deck, bot, seed));
         Remember(_actions, $"start {deck} vs {bot} seed {seed}");
         return Ok();
     }

@@ -112,8 +112,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - A split half, fused card or adventure on the stack is named for its face (engine #3813):
   `CardFace.ForStackItem` draws that face (`ICardInfoService.GetFace`: the face's part of the
   joined cost and type line) when the whole-card lookup misses.
-- Bot seats are built in one place, `GameHost.CreateBot` (to become the engine's
-  `BotSeat.Create`, #45).
+- Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
+  deck, seed, strategy)` (#45), the same bot the engine's full-game gate plays; who plays first
+  when no one chose is `BotSeat.FirstPlayerSlot(seed)`.
 - Face-down permanents (CR 708): `CardView.IsFaceDown`, and `FaceDownCard` for the controller
   only; never show a name the DTO does not give.
 - `MatchViewModel.SafetyNetMessage`: the engine's loop safety net ended the game (a draw,
@@ -459,11 +460,11 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Golden / scenario mode: `SessionHost.Steady` (text-only cards, no motion, cues frozen, fixed
   size; golden also ignores the real mouse) and `SessionHost.Now` (a fixed clock in golden mode;
   use it for anything drawn on screen that shows a time).
-- `LocalGameOptions.BotCombatBudgetMs`: a generous budget makes a seeded game replay the same
-  (the scenario host uses 120 s; `SameSeedTests` pins it); null keeps the engine's wall-clock
-  default. Since engine 66cabd6f random rules choices are seeded and the greedy attack pass
-  always completes, but the deep combat pass is still time-bounded, so the scenario host keeps
-  its budget.
+- A seed replays the same game: the bot is the engine's `BotSeat.Create` (engine #3906), whose
+  combat search is bounded by work (`SimCombatWorkBudget`), not time, and random rules choices are
+  seeded (engine 66cabd6f). `SameSeedTests` plays seeded games twice with the default options and
+  compares every command and event. `BotPolicy.Mcts` is still wall-clock bounded (MCTS budget), so
+  it does not replay.
 
 ## Global constraints (from the plan)
 

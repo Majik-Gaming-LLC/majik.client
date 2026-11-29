@@ -42,12 +42,11 @@ public sealed record SeatOptions(string Name, string Deck, SeatController Contro
 /// <param name="AutoPass">Skip priority windows where passing is a human seat's only action.</param>
 /// <param name="MaxTurns">Turn cap; reaching it ends the game as a draw.</param>
 /// <param name="BotPolicy">Strategy for every bot seat.</param>
-/// <param name="BotCombatBudgetMs">Bots' combat-search budget; null = the engine default.</param>
 /// <param name="FirstSeat">The seat that plays first, when the players chose one (CR 103.1);
 /// null = decided by the seed.</param>
 public sealed record GameHostOptions(SeatOptions Alice, SeatOptions Bob, int Seed,
                                      bool AutoPass = true, int MaxTurns = 200,
-                                     BotPolicy BotPolicy = BotPolicy.Heuristic, int? BotCombatBudgetMs = null,
+                                     BotPolicy BotPolicy = BotPolicy.Heuristic,
                                      Seat? FirstSeat = null)
 {
     /// <summary>The options of <paramref name="seat"/>.</summary>
