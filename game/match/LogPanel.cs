@@ -189,10 +189,11 @@ public partial class PreviewPanel : Control
         _card.SetFace(face);
         _card.SetLook(Majik.Client.Ui.Board.CardGlow.None, false);
         // Current values that differ from the printed card (the plaque shows the current P/T).
-        if (!_note.Visible && face.PrintedPowerToughness is { } printed && face.PowerToughness is { } now && printed != now)
+        // What differs from the printed card: the current P/T, keywords gained (#3785).
+        if (!_note.Visible && face.StateNote is { } state)
         {
             _note.Visible = true;
-            _note.Text = $"Now {now} (printed {printed})";
+            _note.Text = state;
         }
         _card.Visible = true;
         _hint.Visible = false;

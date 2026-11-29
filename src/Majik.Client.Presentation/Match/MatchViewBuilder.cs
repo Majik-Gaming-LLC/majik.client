@@ -77,7 +77,8 @@ public static class MatchViewBuilder
             highlight,
             c.ProducedManaColors ?? "",
             c.IsFaceDown,
-            c.FaceDownCard is { } real ? Card(real, Marks.None) : null);
+            c.FaceDownCard is { } real ? Card(real, Marks.None) : null,
+            Keywords: c.Keywords);
     }
 
     /// <summary>The id sets a prompt highlights.</summary>

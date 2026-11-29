@@ -159,7 +159,8 @@ public sealed record CardView(
     string ProducedManaColors = "",
     bool IsFaceDown = false,
     CardView? FaceDownCard = null,
-    bool IsRevealed = false)
+    bool IsRevealed = false,
+    IReadOnlyList<string>? Keywords = null)
 {
     /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;

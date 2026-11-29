@@ -1,6 +1,7 @@
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Session.Prompts;
+using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Interaction;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
@@ -281,5 +282,27 @@ public class EngineAdoptionTests
         var rows = CardActions.For(prompt, Make.Card("Wear // Tear", land: false, id: card), null);
         rows.Select(r => r.Tag).Should().Equal("cast:split-left", "cast:split-right", "cast:fuse");
         rows[2].Command.Should().Be(new CastSpellCommand(card, [], null, null, "fuse"));
+    }
+
+    // #3785: a card snapshot lists its keywords; the preview names the ones its printed text lacks.
+    [Fact]
+    public void GainedKeywords_AreThoseThePrintedTextDoesNotMention()
+    {
+        CardFace.Gained(["Haste", "Flying"], "Haste\nWhenever Goblin Guide attacks, ...").Should().Equal("Flying");
+        CardFace.Gained(["Ward 2", "First strike"], "Ward {2}\nFirst strike").Should().BeEmpty();
+        CardFace.Gained(null, "Flying").Should().BeEmpty();
+        CardFace.Gained(["Trample"], null).Should().Equal("Trample");
+    }
+
+    [Fact]
+    public void StateNote_JoinsTheCurrentPowerAndTheGainedKeywords()
+    {
+        var face = new CardFace("Goblin Guide", "{R}", "Creature", "Haste", "3/3", null, "Goblin Guide", false)
+        {
+            PrintedPowerToughness = "2/2",
+            GainedKeywords = ["Flying"],
+        };
+        face.StateNote.Should().Be("Now 3/3 (printed 2/2). Has Flying");
+        (face with { PowerToughness = "2/2", GainedKeywords = [] }).StateNote.Should().BeNull();
     }
 }

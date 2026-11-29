@@ -59,6 +59,40 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// ability's own panel; its printed text in the enlarged preview). Null when unknown or hidden.</summary>
     public CardFace? Source { get; init; }
 
+    /// <summary>Keyword abilities the permanent has now that its printed text does not give it
+    /// (granted by an effect: <c>CardSnapshotDto.Keywords</c>, engine #3785), e.g. "Flying".</summary>
+    public IReadOnlyList<string> GainedKeywords { get; init; } = [];
+
+    /// <summary>What a preview says under the card beyond the card itself: its current P/T when an
+    /// effect changed it, and the keywords it gained; null when nothing.</summary>
+    public string? StateNote
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (PrintedPowerToughness is { } printed && PowerToughness is { } now && printed != now)
+                parts.Add($"Now {now} (printed {printed})");
+            if (GainedKeywords.Count > 0) parts.Add("Has " + string.Join(", ", GainedKeywords));
+            return parts.Count == 0 ? null : string.Join(". ", parts);
+        }
+    }
+
+    /// <summary>The keywords in <paramref name="keywords"/> the printed text does not mention
+    /// ("Ward 2" counts as mentioned by "Ward {2}"; the check ignores case).</summary>
+    public static IReadOnlyList<string> Gained(IReadOnlyList<string>? keywords, string? printedText)
+    {
+        if (keywords == null || keywords.Count == 0) return [];
+        var text = printedText ?? "";
+        return keywords.Where(k => !text.Contains(Stem(k), StringComparison.OrdinalIgnoreCase)).ToList();
+
+        static string Stem(string keyword)
+        {
+            var cut = keyword.Length;
+            while (cut > 0 && (char.IsDigit(keyword[cut - 1]) || keyword[cut - 1] is ' ' or '{' or '}')) cut--;
+            return cut == 0 ? keyword : keyword[..cut];
+        }
+    }
+
     /// <summary>The state's key for a planeswalker's loyalty (StateSnapshotter projects it, CR 306.5b).</summary>
     public const string LoyaltyCounter = "Loyalty";
 
@@ -95,6 +129,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             PrintedPowerToughness = Printed(info),
             Loyalty = info?.Loyalty,
             CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
+            GainedKeywords = Gained(card.Keywords, info?.OracleText),
         };
     }
 

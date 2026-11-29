@@ -15,7 +15,7 @@ namespace Majik.Client.Session.Tests;
 [Trait("Category", "FullGame")]
 public sealed class SplitCardCastTests
 {
-    [Fact(Skip = "Parked: needs engine 3d0232a2 (#3732, split and adventure cast options); the client is tested on 7e1d2709. Unskip when the engine pin moves.")]
+    [Fact]
     public async Task FireIce_IsOfferedByHalf_AndCastByTheOptionsId()
     {
         var offered = new List<(PromptDto Prompt, GameCommand Command)>();
