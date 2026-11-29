@@ -471,7 +471,7 @@ public partial class UiDriver : Node
     public static string Summary(GameCommand c) => c switch
     {
         ChooseTargetsCommand t => $"Targets[{string.Join(",", t.TargetInstanceIds.Order())}]",
-        DeclareAttackersCommand a => $"Attack[{string.Join(",", a.Attackers.Select(x => x.AttackerInstanceId).Order())}]",
+        DeclareAttackersCommand a => $"Attack[{string.Join(",", a.Attackers.Select(x => $"{x.AttackerInstanceId}>{x.DefenderId}").Order())}]",
         DeclareBlockersCommand b => $"Block[{string.Join(",", b.Blockers.Select(x => $"{x.BlockerInstanceId}>{x.AttackerInstanceId}").Order())}]",
         ChooseManaCommand m => $"Mana[{string.Join(",", m.SourceInstanceIds.Order())}]",
         ChooseCardsToBottomCommand b => $"Bottom[{string.Join(",", b.CardInstanceIds.Order())}]",

@@ -34,7 +34,8 @@ public partial class ModalShell : Control
     /// see it) and fades out over the window, then frees itself. Instant under reduce motion.</summary>
     public void Close()
     {
-        if (HasMeta(ClosingMeta) || IsQueuedForDeletion()) return;
+        // Already freed (closed by someone else, e.g. the scenario host's reset): nothing to do.
+        if (!IsInstanceValid(this) || HasMeta(ClosingMeta) || IsQueuedForDeletion()) return;
         if (Motion.Reduced || !IsInsideTree())
         {
             QueueFree();

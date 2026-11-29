@@ -279,6 +279,13 @@ public partial class Match : Control
     /// <summary>Layout audit: the screen columns that must never intersect ("stack", "log").</summary>
     public string? ColumnName(Control c) => c == _stackCol ? "stack" : c == _log ? "log" : null;
 
+    /// <summary>Scenario host: a new scripted board starts clean (no viewer or preview left from the board before).</summary>
+    public void DebugReset()
+    {
+        foreach (var m in ModalLayer.GetChildren().OfType<ModalShell>().Where(m => !m.HasMeta(ModalShell.ClosingMeta)).ToList()) m.Close();
+        _preview.Show(null);
+    }
+
     /// <summary>Gallery: act as if the pointer were over the card or stack object <paramref name="key"/>.</summary>
     public void DebugHover(Guid key) => OnBoardHover(Board.NodeOf(key));
 
@@ -788,6 +795,12 @@ public partial class Match : Control
 
     /// <summary>Debug gallery: stage the current prompt mid-choice.</summary>
     public void DebugStage() => _controller.DebugStage();
+
+    /// <summary>Gallery: click a card as the player would (opens a "How do you cast it?" sheet).</summary>
+    public void DebugClick(Guid key)
+    {
+        if (Board.NodeOf(key) is { } node) _controller.CardClicked(node);
+    }
 
     private string? ShotName(PromptModel prompt)
     {

@@ -1,3 +1,6 @@
+using Majik.Client.Presentation.Prompts;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Ui.Audit;
 using Majik.Client.Ui.Board;
@@ -386,6 +389,22 @@ public class LayoutAuditRulesTests
             .Should().BeEmpty();
         LayoutAuditRules.Check(new AuditFrame("t", Screen, [Node(offered, CardGlow.None), Node(other, CardGlow.Playable)], null, allowed))
             .Where(f => f.Rule == LayoutAuditRules.Highlights).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void APlaneswalkerAnAttackerMayAttack_MayGlowAsATarget()
+    {
+        // Engine #3702: DefenderIds names the planeswalker; it is cyan while an attacker waits for its defender.
+        var walker = Make.Card("Chandra, Torch of Defiance", land: false) with { Types = ["Planeswalker"] };
+        var view = Make.View() with { Opponent = Make.View().Opponent with { NonLands = [walker] } };
+        var attacker = Guid.NewGuid();
+        var prompt = PromptClassifier.Classify(Make.Dto(nameof(DeclareAttackersCommand)) with
+        {
+            EligibleAttackerIds = [attacker],
+            AttackOptions = [new AttackOptionDto(attacker, [Make.Bot, walker.InstanceId], false, false)],
+        });
+        LayoutAuditRules.AllowedGlows(view, prompt)[walker.InstanceId].Should().BeEquivalentTo([CardGlow.None, CardGlow.Selectable]);
+        LayoutAuditRules.AllowedGlows(view, null)[walker.InstanceId].Should().BeEquivalentTo([CardGlow.None]);
     }
 
     [Fact]

@@ -195,6 +195,30 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   from a pile starts its stack node at the pile (`BoardView`, from the last laid-out view); a
   cancelled one flies back there and a flashback spell leaving the stack flies to exile, both by
   `Destination`. Gallery 42e-42h.
+- Card actions (engine #3716, `Ui.Interaction.CardActions`): clicking a card in your hand or a pile lists
+  what the priority prompt offers for it, in this order: play it as a land (`land`), each cast option
+  (`cast:<id>`), each listed non-mana ability (`ability:<id>|`; cycling, channel, graveyard abilities). One
+  row acts at once; several open the sheet ("How do you cast it?" when every row is a cast, else "What do
+  you do with it?"). Only listed abilities count (engine #3740: `ExpectedKinds` may name
+  `ActivateAbilityCommand` with nothing listed). The pile viewer says "use" instead of "cast" when its
+  cards have abilities. Ability rows are labelled by `AbilityText` from the printed text for the card's
+  zone (the snapshot names activated abilities by type, bg9m9r/majik#3764); a readable description wins.
+  Unknown cast option kinds (split halves, fuse, adventure, engine #3732) show the engine's label.
+  Gallery 58, 58b, 42j.
+- Combat options (engine #3702, `Session.Prompts.CombatChecks`, `Ui.Interaction.AttackPlan` /
+  `BlockPlan`, words in `CombatCopy`): attacks and blocks come only from `AttackOptions` / `BlockOptions`.
+  An attacker that may attack a planeswalker (`DefenderIds`, CR 508.1b) is armed when sent in: click the
+  planeswalker (cyan) or the plate; it attacks the player by default. Must-attack creatures are tagged
+  "Must attack", attackers by their block rule ("2+ blockers", "Must be blocked"). The primary stays
+  disabled, with the reason first in the info lines, until the declaration obeys every restriction and
+  `RequirementsToObey` (CR 508.1d, 509.1c). The scripted player declares the nearest legal attack and block
+  (`CombatChecks.LegalAttack` / `LegalBlock`). An older engine without the fields checks nothing.
+  Gallery 56, 56b, 57, 57b.
+- Picking cards in your own hand (`HandPickController`, `HandPick.Applies`: a PickN/PickOne choice whose
+  options are all cards in your hand, e.g. the cleanup discard, CR 514.1, engine #3714) happens on the
+  board, not in a modal: picked cards glow brighter and rise, the primary reads "Discard N". Gallery 59.
+- While a creature of yours shows a tag, your half row steps down `Tokens.CompactTagClear` and land piles
+  get `PileTagClear` more room, so the tag never covers a tile's name or a pile count (#41, gallery 55h).
 - Stack nodes are keyed by stack id (each trigger firing has its own). A spell being cast is
   one continuous node: `BoardView.Continue` re-keys the hand card's node to the new stack entry
   (and back on a cancelled cast), paired by `StackObjectDto.SourceCardId` (`Ui.Board.CastContinuity`),

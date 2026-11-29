@@ -253,10 +253,35 @@ public partial class BoardView : Control
         Line(p, new Vector2(e.X, p.Y)); Line(new Vector2(e.X, p.Y), e); Line(e, new Vector2(p.X, e.Y)); Line(new Vector2(p.X, e.Y), p);
     }
 
+    /// <summary>The pill under a card: the prompt's tag, else a fact from the state.</summary>
+    private (string? Text, CardGlow Colour) TagOf(CardView card, BoardZone zone)
+    {
+        var (tag, colour) = _overlay.Tag(card, zone);
+        if (tag == null && card.SummoningSick && card.IsCreature && zone == BoardZone.Battlefield && _prompt is AttackersPrompt
+            && _view!.You.NonLands.Contains(card))
+        {
+            tag = "Came in this turn";
+            colour = CardGlow.None;
+        }
+        if (tag == null && card.IsFaceDown && zone == BoardZone.Battlefield)
+        {
+            tag = card.FaceDownCard != null ? "Face-down · yours to see" : "Face-down";
+            colour = CardGlow.None;
+        }
+        // Your card the opponent can see now (CR 701.20, from the state only).
+        if (tag == null && card.IsRevealed && zone == BoardZone.Hand)
+        {
+            tag = "Revealed";
+            colour = CardGlow.None;
+        }
+        return (tag, colour);
+    }
+
     private void Layout(Pass pass)
     {
         var view = _view!;
         var wants = new List<Want>();
+        var yourTagged = view.You.Creatures.Concat(view.You.Attackables).Any(c => TagOf(c, BoardZone.Battlefield).Text != null);
         _pileOf.Clear();
         _regionOf.Clear();
 
@@ -280,8 +305,13 @@ public partial class BoardView : Control
             if (region == OppLands && view.Opponent.Others.Count == 0) box = box with { Height = Math.Max(0, box.Height - Tokens.LandRowGap / 2) };
             // A land pile's count hangs over its top edge: keep it off the half row's tiles and the
             // creature row's tags (badge-apart, #38).
-            if (region == YourLands && piles.Any(p => p.Count > 1)) box = box with { Y = box.Y + Tokens.PileCountClear, Height = Math.Max(0, box.Height - Tokens.PileCountClear) };
-            if (region == YourOthers) box = box with { Y = box.Y + Tokens.CompactTagGap, Height = Math.Max(0, box.Height - Tokens.CompactTagGap) };
+            // A pile count under a tagged creature ("Blocking") needs a little more (badge-apart, #41).
+            var pileClear = Tokens.PileCountClear + (yourTagged ? Tokens.PileTagClear : 0);
+            if (region == YourLands && piles.Any(p => p.Count > 1)) box = box with { Y = box.Y + pileClear, Height = Math.Max(0, box.Height - pileClear) };
+            // While a creature of yours shows a tag, the half row steps down by the tag's height so the
+            // tag never covers a tile's name (#41); otherwise only the plaque hangs into it.
+            var tagGap = yourTagged ? Tokens.CompactTagClear : Tokens.CompactTagGap;
+            if (region == YourOthers) box = box with { Y = box.Y + tagGap, Height = Math.Max(0, box.Height - tagGap) };
             var row = RowLayout.Arrange(slots, box, size.X, size.Y, gap, 0.55f, align);
             if (region == OppLands && OppHand != null)
             {
@@ -379,6 +409,9 @@ public partial class BoardView : Control
         // Hand: playable cards sit higher; the hovered one rises fully into view.
         var hand = view.You.Hand.Where(c => !c.IsHidden).ToList();
         var lifted = hand.Select(c => c.Highlight is CardHighlight.Playable or CardHighlight.Selectable).ToList();
+        // Picking cards in the hand (the cleanup discard): only the picked ones rise, so they read as pulled out.
+        var picked = hand.Select(c => _overlay.Look(c, BoardZone.Hand, CardVisuals.Default(c, BoardZone.Hand, _prompt)).Glow == CardGlow.Chosen).ToList();
+        if (picked.Any(p => p)) lifted = picked;
         var hover = _hoverKey is Guid hk ? hand.FindIndex(c => c.InstanceId == hk) : -1;
         // The window's bottom edge, in board coordinates: the fan keeps the top of each card above it.
         var fan = HandFanLayout.Arrange(hand.Count, BoxOf(HandBand), Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover,
@@ -583,24 +616,7 @@ public partial class BoardView : Control
         node.SetFace(w.Zone is BoardZone.Hand or BoardZone.OppHand ? face with { Counters = null } : face);
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
         node.SetLook(l.Glow, l.Dim, l.Slight);
-        var (tag, colour) = _overlay.Tag(card, w.Zone);
-        if (tag == null && card.SummoningSick && card.IsCreature && w.Zone == BoardZone.Battlefield && _prompt is AttackersPrompt
-            && _view!.You.NonLands.Contains(card))
-        {
-            tag = "Came in this turn";
-            colour = CardGlow.None;
-        }
-        if (tag == null && card.IsFaceDown && w.Zone == BoardZone.Battlefield)
-        {
-            tag = card.FaceDownCard != null ? "Face-down · yours to see" : "Face-down";
-            colour = CardGlow.None;
-        }
-        // Your card the opponent can see now (CR 701.20, from the state only).
-        if (tag == null && card.IsRevealed && w.Zone == BoardZone.Hand)
-        {
-            tag = "Revealed";
-            colour = CardGlow.None;
-        }
+        var (tag, colour) = TagOf(card, w.Zone);
         node.SetBadges(tag, colour, w.Pile);
     }
 

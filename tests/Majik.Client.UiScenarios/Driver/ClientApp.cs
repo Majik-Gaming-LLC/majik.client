@@ -31,6 +31,16 @@ public static class Boards
     public const string OppHandOneRevealed = "36b-opp-hand-one-revealed";
     public const string OppHandAllRevealed = "36c-opp-hand-all-revealed";
     public const string SacrificeCost = "46b-modal-row-sacrifice-cost";
+    public const string AttackPlaneswalker = "56-attack-planeswalker";
+    public const string AttackRequirements = "56b-attack-requirements";
+    public const string BlockMenace = "57-block-options-menace";
+    public const string BlockMustBeBlocked = "57b-block-must-be-blocked";
+    public const string HandAbility = "58-hand-ability-cast-or-cycle";
+    public const string GraveyardAbility = "58b-graveyard-ability-pile";
+    public const string CastOptionsSplit = "42j-cast-options-split";
+    public const string TargetAbilityOnStack = "42k-target-ability-on-stack";
+    public const string PayManaAbility = "43c-pay-mana-ability";
+    public const string CleanupDiscard = "59-cleanup-discard";
 }
 
 /// <summary>What to launch: a seeded real game (<see cref="Deck"/>, <see cref="BotDeck"/>,

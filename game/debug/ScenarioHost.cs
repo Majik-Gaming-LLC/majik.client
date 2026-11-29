@@ -243,6 +243,7 @@ public partial class ScenarioHost : Node
             _commands.Clear();
             _actions.Clear();
             _demo.RejectWith = null;
+            Match?.DebugReset();
             _demo.Show(scene.Item2, scene.Item3);
             Remember(_actions, $"board {name}");
             op.Stage = 1;

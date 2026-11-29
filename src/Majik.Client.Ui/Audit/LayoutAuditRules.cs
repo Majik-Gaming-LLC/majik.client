@@ -577,6 +577,8 @@ public static class LayoutAuditRules
             }
             // The card a payment is for glows ember while its spell is not on the stack yet.
             if (prompt is PayManaPrompt { PaysFor: { } pays } && pays.SourceCardId == card.InstanceId) set.Add(CardGlow.Attacking);
+            // A planeswalker an attacker may attack (engine #3702 DefenderIds) is a target while that attacker waits for its defender.
+            if (prompt is AttackersPrompt { Options: { } options } && options.Any(o => o.DefenderIds.Contains(card.InstanceId))) set.Add(CardGlow.Selectable);
             map[card.InstanceId] = set;
         }
         return map;

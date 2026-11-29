@@ -208,6 +208,9 @@ public sealed class RealGameScenarios(ClientProcess client, ITestOutputHelper ou
             s = app.WaitUntilIdle(60);
             if (s.PromptKind == "Priority" && s.Stack.Count > 0) break;
             if (s.Ended != null) break;
+            // Over seven cards at cleanup (CR 514.1, engine #3714): pick the discards in the hand.
+            for (var k = 0; s.PromptKind == "Choice" && !s.PrimaryEnabled && k < 10; k++, s = app.State)
+                app.Hand.At(k).Click();
             app.Primary.Click();
             app.WaitForPrompt(timeoutS: 60);
         }

@@ -37,7 +37,8 @@ public partial class Gallery : Node
         // before any viewer prompt has been shown (a later bot prompt would not clear it): first.
         _scenes = DemoBoards.Scenes(_session.ViewerId, _session.BotId)
             .OrderBy(s => s.Item3.PlayerId == _session.BotId ? 0 : 1).ToList();
-        if (host.Args.Get("only") is { } only) _scenes = _scenes.Where(s => s.Name.Contains(only, StringComparison.OrdinalIgnoreCase)).ToList();
+        // --only=a,b: the scenes whose name contains any of the parts.
+        if (host.Args.Get("only") is { } only) _scenes = _scenes.Where(s => Matches(s.Name, only)).ToList();
         GD.Print($"[gallery] {_scenes.Count} scenes -> {dir}");
     }
 
@@ -62,6 +63,7 @@ public partial class Gallery : Node
             case 1 when _wait > 0.5 && GetTree().CurrentScene is MatchScreen match && match.Vm == host.ViewModel:
                 match.DebugStage();
                 if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
+                if (DemoBoards.Clicks.TryGetValue(_scenes[_index].Name, out var click)) match.DebugClick(click);
                 if (DemoBoards.Cues.TryGetValue(_scenes[_index].Name, out var cue))
                 {
                     // An event arrives with the next state; the cue is captured mid-animation
@@ -182,8 +184,11 @@ public partial class Gallery : Node
         // Keyboard: Tab from the search box past the five chips to the third deck tile (the focus ring).
         _ends.Add(("84-deck-select-keyboard", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
             n => GD.Print("[gallery] deck-select tab ring: " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
-        if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !e.Name.Contains(only, StringComparison.OrdinalIgnoreCase));
+        if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
+
+    private static bool Matches(string name, string only) =>
+        only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase));
 
     private MatchView? _lastView;
 
@@ -377,6 +382,9 @@ public static class DemoBoards
     private static EventDto Event(string type, object payload) =>
         new(Guid.NewGuid(), type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(payload,
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), 1000);
+
+    /// <summary>Scenes captured after a click on a card (its key), e.g. to open the cast sheet.</summary>
+    public static Dictionary<string, Guid> Clicks { get; } = new();
 
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
@@ -818,6 +826,11 @@ public static class DemoBoards
         // when no half row or planeswalker sits between or in it (Eldrazi v Affinity, turn 2).
         yield return ("55g-no-creatures-half-row-and-walker", State(myField: [.. myLands, karn with { InstanceId = Guid.NewGuid() }],
             oppField: [.. oppLands, C("Mishra's Bauble", "{0}", ["Artifact"]), C("Tormod's Crypt", "{0}", ["Artifact"], tapped: true)]), P(me, "PassPriorityCommand"));
+        // #41: a tagged creature ("Came in this turn") above your half row; the row steps down so the
+        // tag never covers a tile's name.
+        var fresh = C("Dragon's Rage Channeler", "{R}", ["Creature"], 1, 1, sick: true);
+        yield return ("55h-tagged-creature-over-half-row", State(myField: [swiftspear, fresh, .. myLands, C("Mishra's Bauble", "{0}", ["Artifact"]), Clue()])
+            with { Phase = "DeclareAttackers" }, P(me, "DeclareAttackersCommand") with { EligibleAttackerIds = [swiftspear.InstanceId] });
         var loneAttacker = guide with { Tapped = true };
         var noBlocks = State(myField: [.. myLands], oppField: [loneAttacker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         Hovers["54-no-blockers-bot-attacks"] = myLands[0].InstanceId;
@@ -835,6 +848,126 @@ public static class DemoBoards
         {
             AttackerIds = [attackingGuide.InstanceId, attackingEidolon.InstanceId],
             EligibleBlockerIds = [swiftspear.InstanceId, drc.InstanceId, slickshot.InstanceId],
+        });
+
+        // ── Engine 7e1d2709 (#42) ──────────────────────────────────────────
+        // Attack a planeswalker (CR 508.1b, engine #3702 DefenderIds): Swiftspear is sent in and waits
+        // for its defender; the bot's Chandra glows as a target, the plate too.
+        var bigChandra = chandra with { InstanceId = Guid.NewGuid() };
+        var walkerAttack = State(oppField: [guide, bigChandra, .. oppLands]) with { Phase = "DeclareAttackers" };
+        yield return ("56-attack-planeswalker", walkerAttack, P(me, "DeclareAttackersCommand") with
+        {
+            EligibleAttackerIds = [swiftspear.InstanceId, slickshot.InstanceId],
+            AttackOptions =
+            [
+                new AttackOptionDto(swiftspear.InstanceId, [bot, bigChandra.InstanceId], false, false),
+                new AttackOptionDto(slickshot.InstanceId, [bot, bigChandra.InstanceId], false, false),
+            ],
+            RequirementsToObey = 0,
+        });
+        // Requirements and restrictions (CR 508.1d, 506.5): Juggernaut must attack, Mogg Flunkies can't
+        // attack alone; Flunkies alone is staged, so the button is disabled with the reason.
+        var flunkies = C("Mogg Flunkies", "{1}{R}", ["Creature"], 3, 3);
+        var juggernaut = C("Juggernaut", "{4}", ["Artifact", "Creature"], 5, 3);
+        var mustAttack = State(myField: [flunkies, juggernaut, .. myLands]) with { Phase = "DeclareAttackers" };
+        yield return ("56b-attack-requirements", mustAttack, P(me, "DeclareAttackersCommand") with
+        {
+            EligibleAttackerIds = [flunkies.InstanceId, juggernaut.InstanceId],
+            AttackOptions =
+            [
+                new AttackOptionDto(flunkies.InstanceId, [bot], false, true),
+                new AttackOptionDto(juggernaut.InstanceId, [bot], true, false),
+            ],
+            RequirementsToObey = 1,
+        });
+        // Blocks only from BlockOptions (CR 509.1b): Serra Angel flies (nothing can block it) and
+        // Insolent Neonate has menace; one blocker on the Neonate is staged: disabled, with the reason.
+        var neonate = C("Insolent Neonate", "{R}", ["Creature"], 1, 1, tapped: true);
+        var angel = C("Serra Angel", "{3}{W}{W}", ["Creature"], 4, 4, tapped: true);
+        var bears = C("Grizzly Bears", "{1}{G}", ["Creature"], 2, 2);
+        var menace = State(myField: [bears, swiftspear, .. myLands], oppField: [neonate, angel, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        yield return ("57-block-options-menace", menace, P(me, "DeclareBlockersCommand") with
+        {
+            AttackerIds = [neonate.InstanceId, angel.InstanceId],
+            EligibleBlockerIds = [bears.InstanceId, swiftspear.InstanceId],
+            BlockOptions = [new BlockOptionDto(bears.InstanceId, [neonate.InstanceId], false), new BlockOptionDto(swiftspear.InstanceId, [neonate.InstanceId], false)],
+            AttackerBlockRules = [new AttackerBlockRuleDto(neonate.InstanceId, 2, false), new AttackerBlockRuleDto(angel.InstanceId, 1, false)],
+            RequirementsToObey = 0,
+        });
+        // "All creatures able to block it do so" (CR 509.1c): Breaker of Armies; both must block it.
+        var breaker = C("Breaker of Armies", "{8}", ["Creature"], 10, 8, tapped: true);
+        var lure = State(myField: [bears, swiftspear, .. myLands], oppField: [breaker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        yield return ("57b-block-must-be-blocked", lure, P(me, "DeclareBlockersCommand") with
+        {
+            AttackerIds = [breaker.InstanceId],
+            EligibleBlockerIds = [bears.InstanceId, swiftspear.InstanceId],
+            BlockOptions = [new BlockOptionDto(bears.InstanceId, [breaker.InstanceId], false), new BlockOptionDto(swiftspear.InstanceId, [breaker.InstanceId], false)],
+            AttackerBlockRules = [new AttackerBlockRuleDto(breaker.InstanceId, 1, true)],
+            RequirementsToObey = 2,
+        });
+
+        // Abilities from the hand and the graveyard (engine #3716). Censor: cast it or cycle it (the
+        // sheet is open); Street Wraith: only cycling (one click cycles); Seasoned Pyromancer in the
+        // graveyard (the pile counts it).
+        var censorCycle = Guid.NewGuid();
+        var wraithCycle = Guid.NewGuid();
+        var pyroExile = Guid.NewGuid();
+        AbilityDto Act(Guid id) => new("Activated", "ActivatedAbility", id);
+        var censor = C("Censor", "{1}{U}", ["Instant"]) with { Abilities = [Act(censorCycle)] };
+        var wraith = C("Street Wraith", "{3}{B}{B}", ["Creature"], 3, 4) with { Abilities = [Act(wraithCycle)] };
+        var pyromancer = C("Seasoned Pyromancer", "{1}{R}{R}", ["Creature"], 2, 2) with { Abilities = [Act(pyroExile)] };
+        var abilityHand = new[] { censor, wraith, bolt, C("Lava Dart", "{R}", ["Instant"]), Land("Mountain", "R") };
+        var handAbilities = new LegalActionsDto([], [censor.InstanceId, bolt.InstanceId],
+            [new AbilityRefDto(censor.InstanceId, censorCycle, "Activated"), new AbilityRefDto(wraith.InstanceId, wraithCycle, "Activated"),
+             new AbilityRefDto(pyromancer.InstanceId, pyroExile, "Activated")],
+            [new CastOptionDto("normal", censor.InstanceId, "Hand", "Normal", "{1}{U}", "Cast Censor"),
+             new CastOptionDto("normal", bolt.InstanceId, "Hand", "Normal", "{R}", "Cast Lightning Bolt")]);
+        var abilityBoard = State(myHand: abilityHand, myGrave: [C("Consider", "{U}", ["Instant"]), pyromancer]);
+        Clicks["58-hand-ability-cast-or-cycle"] = censor.InstanceId;
+        yield return ("58-hand-ability-cast-or-cycle", abilityBoard, P(me, "PassPriorityCommand") with { LegalActions = handAbilities });
+        yield return ("58b-graveyard-ability-pile", abilityBoard, P(me, "PassPriorityCommand") with { LegalActions = handAbilities });
+        // A split card (engine #3732): no Normal option, the halves and fuse with the engine's labels.
+        var wearTear = C("Wear // Tear", "{1}{R} // {W}", ["Instant"]);
+        Clicks["42j-cast-options-split"] = wearTear.InstanceId;
+        yield return ("42j-cast-options-split", State(myHand: [wearTear, .. hand.Skip(1)]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [wearTear.InstanceId], [],
+            [
+                new CastOptionDto("split-left", wearTear.InstanceId, "Hand", "SplitHalf", "{1}{R}", "Cast Wear"),
+                new CastOptionDto("split-right", wearTear.InstanceId, "Hand", "SplitHalf", "{W}", "Cast Tear"),
+                new CastOptionDto("fuse", wearTear.InstanceId, "Hand", "Fuse", "{1}{R}{W}", "Cast both halves (fuse)"),
+            ]),
+        });
+        // An activated ability's mana (engine #3701): no stack entry yet; its source is lit.
+        var lavamancer = C("Grim Lavamancer", "{R}", ["Creature"], 1, 1);
+        yield return ("43c-pay-mana-ability", State(myField: [lavamancer, swiftspear, .. myLands]) with { PriorityPlayerId = null },
+            P(me, "ChooseManaCommand") with
+            {
+                ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
+                ManaPayment = new ManaPaymentViewDto(null, lavamancer.InstanceId, "Grim Lavamancer", "{R}", "{R}", AutoPayAvailable: true),
+            });
+        // A target that is an ability on the stack (engine #3680, StackCandidateDto.Kind).
+        var guideTrigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger") { SourceCardId = guide.InstanceId };
+        var consign = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Consign to Memory") { Targets = [], IsBeingCast = true };
+        yield return ("42k-target-ability-on-stack", State(stack: [guideTrigger, consign]) with { PriorityPlayerId = null }, P(me, "ChooseTargetsCommand") with
+        {
+            ExpectedKinds = ["ChooseTargetsCommand", "CancelCastCommand"],
+            Label = "target triggered ability or colorless spell",
+            StackCandidates = [new StackCandidateDto(guideTrigger.Id, "Goblin Guide trigger", bot, "TriggeredAbility")],
+        });
+        // The cleanup discard (CR 514.1, engine #3714): nine cards, discard two, picked in the hand.
+        var nine = new[]
+        {
+            bolt, C("Expressive Iteration", "{U}{R}", ["Sorcery"]), C("Mishra's Bauble", "{0}", ["Artifact"]), C("Lava Dart", "{R}", ["Instant"]),
+            Land("Mountain", "R"), C("Consider", "{U}", ["Instant"]), C("Preordain", "{U}", ["Sorcery"]), Land("Steam Vents", "UR"),
+            C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2),
+        };
+        yield return ("59-cleanup-discard", State(myHand: nine) with { Phase = "Cleanup", PriorityPlayerId = null }, P(me, "ChoiceCommand") with
+        {
+            Label = "Discard 2 cards (maximum hand size 7)",
+            ChoiceView = new ChoiceViewDto("PickN", 2, 2),
+            ChoiceOptions = nine.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            Candidates = nine,
         });
 
         // Unanswerable: a prompt kind this client does not know.

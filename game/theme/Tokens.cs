@@ -266,6 +266,8 @@ public static class Tokens
     public const float CompactRowMax = 95;
     /// <summary>Your half row's top margin: a creature's plaque and tag hang into it.</summary>
     public const float CompactTagGap = 14;
+    /// <summary>Your half row's top margin while a creature of yours shows a tag (#41): the whole tag clears the tiles.</summary>
+    public const float CompactTagClear = 30;
     /// <summary>A creature planeswalker's loyalty shield (#35), left of its P/T plaque: fill, ring,
     /// shoulder and point radii, and the gap to the plaque (logical px).</summary>
     public static readonly Color LoyaltyFill = new(0.07f, 0.09f, 0.13f, 0.95f);
@@ -276,6 +278,8 @@ public static class Tokens
 
     /// <summary>Room above your land row for a pile's count (it hangs over the pile's top edge).</summary>
     public const float PileCountClear = 12;
+    /// <summary>More room above a land pile's count while a creature of yours shows a tag (#41).</summary>
+    public const float PileTagClear = 8;
     /// <summary>The tap mark on a tapped compact tile (owner decision on #34): a disc this many
     /// screen pixels across, with a light ring and the tap arrow; the tile is also slightly dimmed.</summary>
     public const int TapMarkSize = 24;
