@@ -39,8 +39,9 @@ public static class Handshake
     public static Refused? Check(Hello hello, string code, bool full, string buildId, string cardPool, IEnumerable<string> decks)
     {
         Refused R(RefusalReason r) => new(r, RefusalText(r, buildId));
-        if (hello.Protocol != WireConstants.ProtocolVersion || hello.BuildId != buildId || hello.CardPool != cardPool) return R(RefusalReason.VersionMismatch);
+        // The code first: a peer without it learns nothing, not even the host's version.
         if (!JoinCode.Matches(code, hello.JoinCode)) return R(RefusalReason.WrongCode);
+        if (hello.Protocol != WireConstants.ProtocolVersion || hello.BuildId != buildId || hello.CardPool != cardPool) return R(RefusalReason.VersionMismatch);
         if (full) return R(RefusalReason.GameFull);
         if (CleanName(hello.Name) == null) return R(RefusalReason.BadName);
         if (!decks.Contains(hello.Deck, StringComparer.Ordinal)) return R(RefusalReason.UnknownDeck);
@@ -87,6 +88,12 @@ public static class Handshake
         {
             await c.CloseAsync(CloseReason.LocalClose, flush: false).ConfigureAwait(false);
             throw new OnlineConnectException("The host did not answer.", ex);
+        }
+        catch (OperationCanceledException)
+        {
+            // Never leave a live link behind: the host could attach it and wait forever.
+            await c.CloseAsync(CloseReason.LocalClose, flush: false).ConfigureAwait(false);
+            throw;
         }
         switch (answer)
         {

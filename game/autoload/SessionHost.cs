@@ -481,6 +481,12 @@ public partial class SessionHost : Node
         _abandonStart = true;
         CancelOnline();
         EndMatch();
+        if (_ready != null)
+        {
+            // An online game on the loading screen: dispose it so the friend hears we left.
+            Track(_ready.DisposeAsync().AsTask());
+            _ready = null;
+        }
         if (_starting != null)
         {
             var pending = _starting;

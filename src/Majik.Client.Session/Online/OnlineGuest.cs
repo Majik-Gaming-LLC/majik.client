@@ -61,6 +61,11 @@ public static class OnlineGuest
                 socket.Dispose();
                 last = ex;
             }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
         }
         throw new OnlineConnectException(CannotReach(invite), last);
     }

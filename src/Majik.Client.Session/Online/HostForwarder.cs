@@ -1,3 +1,4 @@
+using Majik.Core.Api.Dtos;
 using System.Threading.Channels;
 
 namespace Majik.Client.Session.Online;
@@ -18,8 +19,9 @@ namespace Majik.Client.Session.Online;
 /// </summary>
 internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
 {
-    /// <summary>Batches kept for a resume; past this the oldest go (state is authoritative, so
-    /// a guest asking for a trimmed batch gets a fresh one with the current state).</summary>
+    /// <summary>Batches kept for a resume (messages only: the outbox keeps no states, only the
+    /// newest one); past this the oldest go, and a guest missing trimmed batches still gets the
+    /// current state.</summary>
     internal const int OutboxLimit = 20_000;
 
     private readonly SeatSession _seat;
@@ -38,6 +40,8 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     private DateTimeOffset? _graceEndsAt;
     private string? _endText;
     private bool _gameOver;
+    private ByeReason _bye = ByeReason.GameEnded;
+    private GameStateDto? _latestState;
 
     public HostForwarder(GameHost host, Seat guestSeat, string guestName, string resumeToken, TimeProvider time, TimeSpan? grace = null)
     {
@@ -69,6 +73,9 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     /// <summary>Test seam: runs after a submit is applied and before its result is sent.</summary>
     internal Func<Task>? AfterApply { get; set; }
 
+    /// <summary>Test seam: how many kept batches still hold a state.</summary>
+    internal int OutboxStatesForTest() { lock (_lock) return _outbox.Count(b => b.State != null); }
+
     /// <summary>The batch number a resume would continue from.</summary>
     public long NextSeq { get { lock (_lock) return _nextSeq; } }
 
@@ -85,14 +92,20 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
             _graceTimer = null;
             _graceEndsAt = null;
             if (!_gameOver) Volatile.Write(ref _state, (int)ConnectionState.Connected);
-            var first = _outbox.Count == 0 ? _nextSeq : _outbox[0].Seq;
-            if (lastSeq + 1 < first && _outbox.Count > 0)
-                connection.TrySend(new Batch(lastSeq + 1, [], _seat.GetState()));  // trimmed: state only
-            foreach (var b in _outbox)
-                if (b.Seq > lastSeq) connection.TrySend(b);
-            if (_gameOver) connection.TrySend(new Bye(ByeReason.GameEnded));
+            // Everything missed goes as one batch carrying the current state, so no prompt
+            // reaches the guest without the state it belongs to.
+            var missed = _outbox.Where(b => b.Seq > lastSeq).ToList();
+            if (missed.Count > 0)
+                connection.TrySend(new Batch(missed[^1].Seq, missed.SelectMany(b => b.Messages).ToList(), _latestState ?? _seat.GetState()));
+            if (_gameOver) connection.TrySend(new Bye(_bye));
         }
         if (old != null && !ReferenceEquals(old, connection)) _ = old.CloseAsync(CloseReason.LocalClose, flush: false).AsTask();
+        if (_gameOver)
+        {
+            // A guest resuming after the end gets the result, then the link closes.
+            _ = connection.CloseAsync(CloseReason.LocalClose).AsTask();
+            return;
+        }
         _ = Task.Run(() => ReadAsync(connection, inbox));
     }
 
@@ -103,7 +116,11 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
         {
             c = _connection;
             _graceTimer?.Dispose();
-            if (!_gameOver && c != null) c.TrySend(new Bye(ByeReason.HostQuit));
+            if (!_gameOver)
+            {
+                c?.TrySend(new Bye(ByeReason.HostQuit));
+                _bye = ByeReason.HostQuit;
+            }
             _gameOver = true;
         }
         _stop.Cancel();
@@ -133,8 +150,10 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
             Connection? c;
             lock (_lock)
             {
-                var batch = new Batch(_nextSeq++, messages.ToList(), _seat.GetState());
-                _outbox.Add(batch);
+                var state = _seat.GetState();
+                var batch = new Batch(_nextSeq++, messages.ToList(), state);
+                _latestState = state;
+                _outbox.Add(batch with { State = null });
                 if (_outbox.Count > OutboxLimit) _outbox.RemoveAt(0);
                 c = _connection;
                 c?.TrySend(batch);

@@ -149,6 +149,9 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
                         End("The host left the game.");
                         break;
                     case Bye:
+                        // The game ended: its last batch came first. Without one the game is
+                        // over all the same (the host stopped hosting), so end rather than wait.
+                        End("The host ended the game.");
                         break;
                     default:
                         await connection.CloseAsync(CloseReason.ProtocolError, flush: false).ConfigureAwait(false);

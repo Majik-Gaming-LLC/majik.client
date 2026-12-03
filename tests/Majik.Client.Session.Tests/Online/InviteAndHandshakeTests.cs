@@ -113,6 +113,10 @@ public sealed class HandshakeTests
         refused.Text.Should().Be(text);
     }
 
+    [Fact]
+    public void WrongCode_IsCheckedBeforeTheVersion_SoAProbeLearnsNothing() =>
+        Check(Good(code: "AAAAAA", build: "0.0.1+old"))!.Reason.Should().Be(RefusalReason.WrongCode);
+
     public static TheoryData<Hello, bool, RefusalReason, string> Refusals() => new()
     {
         { Good(code: "AAAAAA"), false, RefusalReason.WrongCode, "That invite code is not right. Ask your friend for the invite again." },
