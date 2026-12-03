@@ -42,18 +42,19 @@ public partial class GameOver : Control
 
         var view = r.FinalView;
         var recap = r.Recap;
-        var title = outcome switch
+        var them = r.Online ? view.Opponent.ShortName : null;
+        var title = r.ConnectionText != null && outcome == GameOutcome.Faulted ? "Game over" : outcome switch
         {
             GameOutcome.Won => "Victory",
             GameOutcome.Lost => "Defeat",
             GameOutcome.Draw => "Draw",
             _ => "The engine stopped",
         };
-        var reason = outcome switch
+        var reason = r.ConnectionText ?? outcome switch
         {
             GameOutcome.Lost when recap?.Ending == EndingKind.Conceded => "You conceded the game.",
-            GameOutcome.Won when view.Opponent.Life <= 0 => "The bot's life reached 0.",
-            GameOutcome.Won => "The bot lost the game.",
+            GameOutcome.Won when view.Opponent.Life <= 0 => them != null ? $"{them}'s life reached 0." : "The bot's life reached 0.",
+            GameOutcome.Won => them != null ? $"{them} lost the game." : "The bot lost the game.",
             GameOutcome.Lost when view.You.Life <= 0 => "Your life reached 0.",
             GameOutcome.Lost => "You lost the game.",
             GameOutcome.Draw when safetyNet => "The game was stopped as a draw because it stopped making progress. This is an engine fault.",
@@ -89,7 +90,7 @@ public partial class GameOver : Control
             var biggest = recap.BiggestHit is { } hit ? hit.SourceName is { } name ? $"biggest hit ({name})" : "biggest hit" : "biggest hit";
             var stats = HBox(12,
                 Stat(recap.Turns.ToString(), "turns"),
-                Stat(recap.DamageDealt.ToString(), "damage to the bot"),
+                Stat(recap.DamageDealt.ToString(), them != null ? $"damage to {them}" : "damage to the bot"),
                 Stat(recap.DamageTaken.ToString(), "damage to you"),
                 Stat(recap.SpellsCast.ToString(), "spells you cast"),
                 Stat(recap.CardsDrawn.ToString(), "cards you drew"),
@@ -99,13 +100,16 @@ public partial class GameOver : Control
         }
 
         var status = Label("", V.Muted, HorizontalAlignment.Center, wrap: true).MinSize(420, 0);
-        var play = Button("Play again", V.Primary, PlayAgain, 64).MinSize(260, 64);
-        var buttons = HBox(12, play,
-            Button("Change decks", V.Secondary, () => Host.GoTo(Screens.DeckSelect), 52),
-            Button("Review the game log", V.Secondary, () => AddChild(new LogModal(r.Log)), 52));
+        // Online: no rematch here (host again from the menu).
+        var play = r.Online
+            ? Button("Main menu", V.Primary, () => Host.GoTo(Screens.MainMenu), 64).MinSize(260, 64)
+            : Button("Play again", V.Primary, PlayAgain, 64).MinSize(260, 64);
+        var buttons = HBox(12, play);
+        if (!r.Online) buttons.AddChild(Button("Change decks", V.Secondary, () => Host.GoTo(Screens.DeckSelect), 52));
+        buttons.AddChild(Button("Review the game log", V.Secondary, () => AddChild(new LogModal(r.Log)), 52));
         if (outcome == GameOutcome.Faulted || safetyNet)
             buttons.AddChild(Button("Save the log to a file", V.Secondary, () => status.Text = SaveLog(r), 52));
-        buttons.AddChild(Button("Main menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52));
+        if (!r.Online) buttons.AddChild(Button("Main menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52));
         foreach (var b in buttons.GetChildren().OfType<Button>().Skip(1)) { b.SizeFlagsVertical = SizeFlags.ShrinkCenter; b.CustomMinimumSize = new Vector2(Tokens.EndButtonMinWidth, 52); }
         buttons.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
         column.AddChild(Spacer());

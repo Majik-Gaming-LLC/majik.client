@@ -8,7 +8,8 @@ using Majik.Core.Api.Dtos;
 namespace Majik.Client.Session.Online;
 
 /// <summary>What the host chose: their name, their deck and the port.</summary>
-public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null);
+/// <param name="Code">A fixed join code (debug smoke runs only); null makes a random one.</param>
+public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null, string? Code = null);
 
 /// <summary>A hosted game once a friend has joined: the host plays <see cref="HostSession"/>.</summary>
 public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck);
@@ -39,7 +40,7 @@ public sealed class OnlineHost : IAsyncDisposable
         _time = time;
         _listener = listener;
         Port = ((IPEndPoint)listener.LocalEndPoint!).Port;
-        Code = JoinCode.New();
+        Code = settings.Code is { } fixedCode ? JoinCode.Normalize(fixedCode) : JoinCode.New();
         Addresses = LocalAddresses.Find();
         _ = Task.Run(AcceptLoopAsync);
     }
