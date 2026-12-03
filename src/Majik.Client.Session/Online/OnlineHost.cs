@@ -1,0 +1,183 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Threading.Channels;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Session.Online;
+
+/// <summary>What the host chose: their name, their deck and the port.</summary>
+public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null);
+
+/// <summary>A hosted game once a friend has joined: the host plays <see cref="HostSession"/>.</summary>
+public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck);
+
+/// <summary>
+/// Hosts one online game: listens (IPv6 and IPv4), admits the one friend whose hello passes
+/// <see cref="Handshake.Check"/>, then runs the engine with both seats human (the host is Alice,
+/// the friend Bob, relayed by a <see cref="HostForwarder"/>). After that it only answers resumes
+/// (refusing anyone else). Disposing it before a friend joins stops listening; after, it tells
+/// the friend the host left and ends the game.
+/// </summary>
+public sealed class OnlineHost : IAsyncDisposable
+{
+    private readonly HostSettings _settings;
+    private readonly TimeProvider _time;
+    private readonly Socket _listener;
+    private readonly CancellationTokenSource _stop = new();
+    private readonly TaskCompletionSource<HostedGame> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly object _lock = new();
+    private readonly string _token = Base64Url(RandomNumberGenerator.GetBytes(32));
+    private GameHost? _game;
+    private HostForwarder? _forwarder;
+    private int _disposed;
+
+    private OnlineHost(HostSettings settings, TimeProvider time, Socket listener)
+    {
+        _settings = settings;
+        _time = time;
+        _listener = listener;
+        Port = ((IPEndPoint)listener.LocalEndPoint!).Port;
+        Code = JoinCode.New();
+        Addresses = LocalAddresses.Find();
+        _ = Task.Run(AcceptLoopAsync);
+    }
+
+    /// <summary>Starts listening on <see cref="HostSettings.Port"/> (0 picks a free port).
+    /// Throws <see cref="SocketException"/> when the port is taken.</summary>
+    public static OnlineHost Listen(HostSettings settings, TimeProvider? time = null)
+    {
+        Socket socket;
+        try
+        {
+            socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = true };
+            socket.Bind(new IPEndPoint(IPAddress.IPv6Any, settings.Port));
+        }
+        catch (SocketException ex) when (ex.SocketErrorCode is SocketError.AddressFamilyNotSupported or SocketError.ProtocolNotSupported)
+        {
+            socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+            socket.Bind(new IPEndPoint(IPAddress.Any, settings.Port));
+        }
+        socket.Listen(8);
+        return new OnlineHost(settings, time ?? TimeProvider.System, socket);
+    }
+
+    public int Port { get; }
+
+    public string Code { get; }
+
+    public IReadOnlyList<HostAddress> Addresses { get; }
+
+    public Invite InviteFor(HostAddress address) => new(address.Address, Port, Code);
+
+    /// <summary>Completes when a friend is admitted and the engine is running.</summary>
+    public Task<HostedGame> GameStarted => _started.Task;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _stop.Cancel();
+        try { _listener.Dispose(); } catch { }
+        HostForwarder? forwarder;
+        GameHost? game;
+        lock (_lock) (forwarder, game) = (_forwarder, _game);
+        if (forwarder != null) await forwarder.DisposeAsync().ConfigureAwait(false);
+        if (game != null) await game.DisposeAsync().ConfigureAwait(false);
+        _started.TrySetCanceled();
+    }
+
+    private async Task AcceptLoopAsync()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            Socket peer;
+            try { peer = await _listener.AcceptAsync(_stop.Token).ConfigureAwait(false); }
+            catch (Exception) when (_stop.IsCancellationRequested) { return; }
+            catch (SocketException) { continue; }
+            catch (ObjectDisposedException) { return; }
+            peer.NoDelay = true;
+            _ = Task.Run(() => AdmitAsync(peer));
+        }
+    }
+
+    private async Task AdmitAsync(Socket peer)
+    {
+        var connection = new Connection(new NetworkStream(peer, ownsSocket: true), _time, guardFloods: true, WireConstants.MaxHelloBytes);
+        var inbox = connection.StartInbox();
+        var first = await Handshake.FirstMessageAsync(connection, inbox, _time, _stop.Token).ConfigureAwait(false);
+        switch (first)
+        {
+            case Hello hello:
+                await HelloAsync(connection, inbox, hello).ConfigureAwait(false);
+                break;
+            case Resume resume:
+                await ResumeAsync(connection, inbox, resume).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private async Task HelloAsync(Connection connection, ChannelReader<WireMessage> inbox, Hello hello)
+    {
+        Refused? refused;
+        lock (_lock)
+        {
+            refused = Handshake.Check(hello, Code, _game != null || _disposed != 0, BuildIdentity.BuildId, BuildIdentity.CardPool, BuiltInDecks.Names);
+            if (refused == null) StartGame(hello);
+        }
+        if (refused != null)
+        {
+            await Handshake.RefuseAsync(connection, refused).ConfigureAwait(false);
+            return;
+        }
+        var (game, forwarder) = (_game!, _forwarder!);
+        connection.MaxFrameBytes = WireConstants.MaxFrameBytes;
+        connection.TrySend(new Welcome(forwarder.GuestPlayerId, _settings.Name, _settings.Deck, _token));
+        forwarder.Attach(connection, inbox);
+        _started.TrySetResult(new HostedGame(new HostSession(game.SessionFor(Seat.Alice), this), forwarder,
+            forwarder.OpponentName, hello.Deck));
+    }
+
+    private void StartGame(Hello hello)
+    {
+        var name = Handshake.CleanName(hello.Name)!;
+        var seed = _settings.Seed ?? RandomNumberGenerator.GetInt32(int.MaxValue);
+        // Both seats human; nobody chose who goes first, so the seeded coin flip decides (CR 103.1).
+        _game = GameHost.Start(new GameHostOptions(new SeatOptions(_settings.Name, _settings.Deck), new SeatOptions(name, hello.Deck), seed));
+        _forwarder = new HostForwarder(_game, Seat.Bob, name, _token, _time);
+    }
+
+    private async Task ResumeAsync(Connection connection, ChannelReader<WireMessage> inbox, Resume resume)
+    {
+        HostForwarder? forwarder;
+        lock (_lock) forwarder = _forwarder;
+        var tokenOk = forwarder != null && resume.ResumeToken.Length == _token.Length
+                      && CryptographicOperations.FixedTimeEquals(System.Text.Encoding.ASCII.GetBytes(_token), System.Text.Encoding.ASCII.GetBytes(resume.ResumeToken));
+        if (!tokenOk)
+        {
+            await Handshake.RefuseAsync(connection, new Refused(RefusalReason.BadToken, Handshake.RefusalText(RefusalReason.BadToken))).ConfigureAwait(false);
+            return;
+        }
+        if (forwarder!.State == ConnectionState.Ended)
+        {
+            await Handshake.RefuseAsync(connection, new Refused(RefusalReason.GameOver, Handshake.RefusalText(RefusalReason.GameOver))).ConfigureAwait(false);
+            return;
+        }
+        connection.MaxFrameBytes = WireConstants.MaxFrameBytes;
+        connection.TrySend(new Resumed(forwarder.NextSeq));
+        forwarder.Attach(connection, inbox, resume.LastSeq);
+    }
+
+    private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    /// <summary>The host's own seat; disposing it ends the hosting.</summary>
+    private sealed class HostSession(IGameSession seat, OnlineHost owner) : IGameSession
+    {
+        public Guid ViewerId => seat.ViewerId;
+        public GameStateDto? GetState() => seat.GetState();
+        public bool TryDequeue(out SessionMessage message) => seat.TryDequeue(out message);
+        public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default) => seat.SubmitAsync(command, ct);
+        public Task ConcedeAsync() => seat.ConcedeAsync();
+        public ValueTask DisposeAsync() => owner.DisposeAsync();
+    }
+}
