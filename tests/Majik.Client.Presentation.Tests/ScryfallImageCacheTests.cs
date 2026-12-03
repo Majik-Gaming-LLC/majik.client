@@ -11,7 +11,8 @@ public sealed class ScryfallImageCacheTests : IDisposable
     private readonly FakeScryfall _fake = new();
     private readonly List<TimeSpan> _waits = new();
 
-    private ScryfallImageCache Cache() => new(_dir, _fake, (t, _) => { _waits.Add(t); return Task.CompletedTask; });
+    private ScryfallImageCache Cache(TimeSpan? batchWindow = null) =>
+        new(_dir, _fake, (t, _) => { lock (_waits) _waits.Add(t); return Task.CompletedTask; }) { BatchWindow = batchWindow ?? TimeSpan.Zero };
 
     public void Dispose()
     {
@@ -58,7 +59,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task Requests_AreSpacedAtLeastTheMinimumInterval()
+    public async Task ApiRequests_AreSpacedAtLeastTheMinimumInterval_ImagesAreNot()
     {
         foreach (var n in new[] { "A", "B", "C" }) _fake.Card(n);
         using var cache = Cache();
@@ -66,8 +67,34 @@ public sealed class ScryfallImageCacheTests : IDisposable
         foreach (var n in new[] { "A", "B", "C" }) await cache.GetAsync(n);
 
         _fake.Requests.Should().HaveCount(6);
-        _waits.Should().HaveCount(5, "every request after the first waits for the gap");
+        _waits.Should().HaveCount(2, "every lookup after the first waits for the gap; the image host has no rate limit");
         _waits.Should().OnlyContain(w => w > TimeSpan.Zero && w <= TimeSpan.FromMilliseconds(100));
+    }
+
+    [Fact]
+    public async Task NamesAskedTogether_ShareOneLookup()
+    {
+        var names = Enumerable.Range(1, 30).Select(i => $"Card {i}").ToList();
+        foreach (var n in names) _fake.Card(n);
+        using var cache = Cache(TimeSpan.FromMilliseconds(30));
+
+        var paths = await Task.WhenAll(names.Select(n => cache.GetAsync(n)));
+
+        paths.Should().OnlyContain(p => p != null);
+        _fake.Requests.Count(r => r.Uri.Host == "api.scryfall.com").Should().Be(1, "the 30 names went in one collection request");
+        _fake.Requests.Count(r => r.Uri.Host == "cards.scryfall.io").Should().Be(30);
+    }
+
+    [Fact]
+    public async Task MoreThan75NamesAskedTogether_AreSplitIntoBatchesOf75()
+    {
+        var names = Enumerable.Range(1, 80).Select(i => $"Card {i}").ToList();
+        foreach (var n in names) _fake.Card(n);
+        using var cache = Cache(TimeSpan.FromMilliseconds(30));
+
+        await Task.WhenAll(names.Select(n => cache.GetAsync(n)));
+
+        _fake.Requests.Count(r => r.Uri.Host == "api.scryfall.com").Should().Be(2);
     }
 
     [Fact]
@@ -212,7 +239,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(ct);
-            Requests.Add(new Seen(request.RequestUri!, request.Headers.UserAgent.ToString(), request.Headers.Accept.ToString(), body));
+            lock (Requests) Requests.Add(new Seen(request.RequestUri!, request.Headers.UserAgent.ToString(), request.Headers.Accept.ToString(), body));
             if (TooManyFirst > 0)
             {
                 TooManyFirst--;

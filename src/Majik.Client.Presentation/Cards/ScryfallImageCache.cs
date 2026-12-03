@@ -27,13 +27,17 @@ public interface ICardImageCache
 
 /// <summary>
 /// <see cref="ICardImageCache"/> over the public Scryfall API. Names are resolved with
-/// <c>POST https://api.scryfall.com/cards/collection</c> (up to 75 names a request); the
+/// <c>POST https://api.scryfall.com/cards/collection</c> (up to 75 names a request): every
+/// lookup goes through one batcher, so names asked for close together (a deck select screen,
+/// a match's cards, <see cref="PrefetchAsync"/>) share a request instead of one each. The
 /// "normal" image (front face of a double-faced card) is then fetched from the address
 /// Scryfall returns (cards.scryfall.io) and written to <c>{dir}/{key}.jpg</c>.
 /// Scryfall's rules: a descriptive User-Agent and an Accept header on every request, and no
-/// more than 10 requests a second (this class spaces every request by at least
-/// <see cref="MinInterval"/>, 100 ms by default). A 429 is honoured (Retry-After or doubling
-/// back-off) and nothing is ever downloaded twice. Only the card name leaves the machine.
+/// more than 10 requests a second to api.scryfall.com (this class spaces those by at least
+/// <see cref="MinInterval"/>, 100 ms by default). The image host has no rate limit, so images
+/// download <see cref="ImageConcurrency"/> at a time without the spacing. A 429 is honoured
+/// (Retry-After or doubling back-off) and nothing is ever downloaded twice. Only the card name
+/// leaves the machine.
 /// </summary>
 public sealed class ScryfallImageCache : ICardImageCache, IDisposable
 {
@@ -73,6 +77,55 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
 
     /// <summary>After a network failure, stop trying for this long.</summary>
     public TimeSpan NetworkCoolDown { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long a lookup waits for other names to join its batch (zero: none).</summary>
+    public TimeSpan BatchWindow { get; init; } = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>Images downloading at once from the image host.</summary>
+    public int ImageConcurrency { get; init; } = 4;
+
+    private SemaphoreSlim? _imageGate;
+    private SemaphoreSlim ImageGate => LazyInitializer.EnsureInitialized(ref _imageGate, () => new SemaphoreSlim(ImageConcurrency, ImageConcurrency));
+
+    // Names waiting for a collection lookup, and the loop that sends them (both under _lock).
+    private readonly List<string> _queued = new();
+    private readonly HashSet<string> _queuedSet = new(StringComparer.OrdinalIgnoreCase);
+    private Task? _lookups;
+
+    /// <summary>Queue <paramref name="name"/> for the next collection lookup; completes once a
+    /// lookup that included it has answered (or the network is unusable).</summary>
+    private Task ResolveBatchedAsync(string name)
+    {
+        lock (_lock)
+        {
+            if (_queuedSet.Add(name)) _queued.Add(name);
+            return _lookups ??= RunLookupsAsync();
+        }
+    }
+
+    private async Task RunLookupsAsync()
+    {
+        await Task.Yield();
+        if (BatchWindow > TimeSpan.Zero) await Task.Delay(BatchWindow).ConfigureAwait(false);
+        while (true)
+        {
+            List<string> batch;
+            lock (_lock)
+            {
+                if (_queued.Count == 0 || !CanUseNetwork)
+                {
+                    _queued.Clear();
+                    _queuedSet.Clear();
+                    _lookups = null;
+                    return;
+                }
+                batch = _queued.Take(BatchSize).ToList();
+                _queued.RemoveRange(0, batch.Count);
+                foreach (var n in batch) _queuedSet.Remove(n);
+            }
+            await ResolveAsync(batch, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
 
     public bool Offline { get; set; }
 
@@ -153,13 +206,13 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
             lock (_lock) _urls.TryGetValue(cardName, out url);
             if (url == null)
             {
-                await ResolveAsync([cardName], ct).ConfigureAwait(false);
+                await ResolveBatchedAsync(cardName).WaitAsync(ct).ConfigureAwait(false);
                 lock (_lock) _urls.TryGetValue(cardName, out url);
             }
             if (url == null) return null;
             if (TryGetCached(cardName) is { } hit) return hit;
 
-            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct).ConfigureAwait(false);
+            using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Get, url), ct, api: false).ConfigureAwait(false);
             if (response == null) return null;
             if (response.StatusCode == HttpStatusCode.NotFound)
             {
@@ -241,28 +294,33 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         return null;
     }
 
-    /// <summary>Send one request through the rate gate, retrying a 429 with back-off.
-    /// Null when Scryfall kept refusing.</summary>
-    private async Task<HttpResponseMessage?> SendAsync(Func<HttpRequestMessage> make, CancellationToken ct)
+    /// <summary>Send one request, retrying a 429 with back-off. API requests go one at a time,
+    /// spaced by <see cref="MinInterval"/>; image requests (<paramref name="api"/> false) go up to
+    /// <see cref="ImageConcurrency"/> at once. Null when Scryfall kept refusing.</summary>
+    private async Task<HttpResponseMessage?> SendAsync(Func<HttpRequestMessage> make, CancellationToken ct, bool api = true)
     {
         var backoff = TimeSpan.FromSeconds(1);
+        var gate = api ? _gate : ImageGate;
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
             HttpResponseMessage response;
-            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            await gate.WaitAsync(ct).ConfigureAwait(false);
             try
             {
-                var since = DateTime.UtcNow - _lastRequest;
-                if (since < MinInterval) await _delay(MinInterval - since, ct).ConfigureAwait(false);
-                _lastRequest = DateTime.UtcNow;
+                if (api)
+                {
+                    var since = DateTime.UtcNow - _lastRequest;
+                    if (since < MinInterval) await _delay(MinInterval - since, ct).ConfigureAwait(false);
+                    _lastRequest = DateTime.UtcNow;
+                }
                 using var request = make();
                 Interlocked.Increment(ref _requests);
                 response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                _lastRequest = DateTime.UtcNow;
+                if (api) _lastRequest = DateTime.UtcNow;
             }
             finally
             {
-                _gate.Release();
+                gate.Release();
             }
             if ((int)response.StatusCode != 429) return response;
             var wait = response.Headers.RetryAfter?.Delta ?? backoff;
@@ -278,5 +336,6 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     {
         _http.Dispose();
         _gate.Dispose();
+        _imageGate?.Dispose();
     }
 }
