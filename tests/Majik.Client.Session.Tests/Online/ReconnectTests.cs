@@ -177,7 +177,7 @@ public sealed class ReconnectTests
         var a = TwoSeatGame.PlaySeatAsync(game.HostSession, new SimplePromptAnswerer(AnswerPolicy.Active));
         var b = await TwoSeatGame.PlaySeatAsync(guest, new SimplePromptAnswerer(AnswerPolicy.Active), afterAnswer: async n =>
         {
-            if (n == 15) await guest.DropLinkForTest();
+            if (n == 15) await guest.DropLink();
         });
         var alice = await a;
         alice.Problems.Concat(b.Problems).Should().BeEmpty();

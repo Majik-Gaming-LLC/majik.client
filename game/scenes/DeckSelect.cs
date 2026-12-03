@@ -81,7 +81,7 @@ public partial class DeckSelect : Control
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
         var left = VBox(18,
-            VBox(6, Label("Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)),
+            VBox(6, Label(Host.DeckMode switch { DeckSelectMode.Host => "Host a game for a friend", DeckSelectMode.Join => "Join a friend's game", _ => "Play against the bot" }, V.Eyebrow), Label("Choose your deck", V.Title)),
             filters, scroll, _showing).Expand(true, true);
 
         // ── Right: your match ───────────────────────────────────────────
@@ -109,15 +109,19 @@ public partial class DeckSelect : Control
         _seed = new LineEdit { PlaceholderText = "Random", MaxLength = 9 }.MinSize(0, 44).Expand()
             .Tip("The same seed and decks replay the same shuffle");
         _start = Button("Start game", V.Primary, StartGame, Tokens.PrimaryHeight);
-        _back = Button("Back to menu", null, () => Host.GoTo(Screens.MainMenu), 44);
+        _back = Button("Back to menu", null, () => { Host.DeckMode = DeckSelectMode.Bot; Host.GoTo(Screens.MainMenu); }, 44);
+        var botBox = VBox(4, Label("The bot plays", V.Muted), _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0));
+        var botDivider = Divider();
+        var firstBox = VBox(8, Label("Who goes first", V.Muted), first);
+        var seedBox = HBox(10, Label("Seed", V.Muted), _seed);
         var right = VBox(14,
             Label("Your match", V.Eyebrow),
             VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(_viewList, 0, 4, 0, 0)),
             Divider(),
-            VBox(4, Label("The bot plays", V.Muted), _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0)),
-            Divider(),
-            VBox(8, Label("Who goes first", V.Muted), first),
-            HBox(10, Label("Seed", V.Muted), _seed),
+            botBox,
+            botDivider,
+            firstBox,
+            seedBox,
             Spacer(),
             VBox(10, _start, _back));
         var panel = Panel(V.Log, Margin(right, 12, 12, 12, 12)).MinSize(Tokens.DeckPanelWidth, 0);
@@ -125,6 +129,12 @@ public partial class DeckSelect : Control
         var columns = HBox(Tokens.DeckColumnGap, left, panel);
         AddChild(Margin(columns, Tokens.DeckMarginX, Tokens.DeckMarginY, Tokens.DeckMarginX, Tokens.DeckMarginY).Full());
 
+        if (Host.DeckMode != DeckSelectMode.Bot)
+        {
+            // Online: the friend picks their own deck; a coin flip decides who goes first.
+            foreach (var c in new Control[] { botBox, botDivider, firstBox, seedBox }) c.Visible = false;
+            _start.Text = Host.DeckMode == DeckSelectMode.Host ? "Host with this deck" : "Join with this deck";
+        }
         SetFirst(Host.FirstSeat);
         Refresh();
         Filter();
@@ -182,6 +192,7 @@ public partial class DeckSelect : Control
         ring.AddRange([_viewList, _change, _random]);
         ring.AddRange(_firstChips);
         ring.AddRange([_seed, _start, _back]);
+        ring.RemoveAll(c => !c.IsVisibleInTree());
         for (var i = 0; i < ring.Count; i++)
         {
             ring[i].FocusNext = ring[i].GetPathTo(ring[(i + 1) % ring.Count]);
@@ -287,6 +298,8 @@ public partial class DeckSelect : Control
     /// <summary>Start with the chosen decks, first player and seed (random when the box is empty).</summary>
     public void StartGame()
     {
+        if (Host.DeckMode == DeckSelectMode.Host) { Host.StartHosting(Host.ChosenDeck!); return; }
+        if (Host.DeckMode == DeckSelectMode.Join) { Host.PrepareJoining(Host.ChosenDeck!); return; }
         var seed = int.TryParse(_seed.Text.Trim(), out var n) ? n : System.Random.Shared.Next(1, 1_000_000);
         var bot = Host.RandomBot ? Names[new System.Random(seed).Next(Names.Count)] : Host.ChosenBotDeck!;
         Host.StartLocalGame(new LocalGameOptions("You", Host.ChosenDeck!, bot, seed, FirstSeat: Host.FirstSeat));

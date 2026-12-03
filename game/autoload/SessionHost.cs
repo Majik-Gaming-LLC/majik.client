@@ -4,11 +4,15 @@ using Majik.Client.Game.Theme;
 using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Session;
+using Majik.Client.Session.Online;
 using Majik.Client.Ui.Layout;
 
 namespace Majik.Client.Game.Autoload;
 
 /// <summary>Screen scene paths.</summary>
+/// <summary>What deck select starts.</summary>
+public enum DeckSelectMode { Bot, Host, Join }
+
 public static class Screens
 {
     public const string MainMenu = "res://scenes/MainMenu.tscn";
@@ -16,13 +20,14 @@ public static class Screens
     public const string Loading = "res://scenes/Loading.tscn";
     public const string Match = "res://scenes/Match.tscn";
     public const string GameOver = "res://scenes/GameOver.tscn";
+    public const string Lobby = "res://scenes/Lobby.tscn";
 }
 
 /// <summary>How a game ended, kept for the game-over screen after the session is gone.</summary>
 /// <param name="SafetyNet">The engine's loop safety net ended the game (its message): a draw, but an engine fault.</param>
 /// <param name="Recap">The final blow and the game's counts, from the events (#20).</param>
 public sealed record MatchResult(EndedMessage Ended, MatchView FinalView, IReadOnlyList<LogEntry> Log, LocalGameOptions Options,
-    string? SafetyNet = null, GameRecap? Recap = null);
+    string? SafetyNet = null, GameRecap? Recap = null, bool Online = false, string? ConnectionText = null);
 
 /// <summary>
 /// Autoload. Owns the one live game: starts it off the main thread behind the loading screen,
@@ -257,6 +262,112 @@ public partial class SessionHost : Node
         GoTo(Screens.Loading);
     }
 
+    /// <summary>Which game deck select starts: against the bot, hosting or joining a friend.</summary>
+    public DeckSelectMode DeckMode { get; set; } = DeckSelectMode.Bot;
+
+    /// <summary>The live online game's link (null for a game against the bot).</summary>
+    public IOnlineStatus? Online { get; private set; }
+
+    /// <summary>True when this computer hosts the online game.</summary>
+    public bool IsOnlineHost { get; private set; }
+
+    /// <summary>Waiting for a friend (the lobby shows its invite).</summary>
+    public OnlineHost? Hosting { get; private set; }
+
+    /// <summary>A join in progress.</summary>
+    public Task<RemoteGameSession>? Joining { get; private set; }
+
+    /// <summary>Why hosting or joining failed, for the lobby.</summary>
+    public string? OnlineError { get; private set; }
+
+    private string? _onlineDeck;
+
+    /// <summary>Host a game for a friend with <paramref name="deck"/>; shows the lobby.</summary>
+    public void StartHosting(string deck)
+    {
+        EndMatch();
+        CancelOnline();
+        _onlineDeck = deck;
+        try
+        {
+            // Debug smoke runs (--autoplay --host) may fix the port and the code.
+            var debug = Args.Has("autoplay");
+            var port = debug && Args.Get("port") is { } p && int.TryParse(p, out var n) ? n : Settings.OnlinePort;
+            Hosting = OnlineHost.Listen(new HostSettings(Settings.OnlineName, deck, port, Code: debug ? Args.Get("code") : null));
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            OnlineError = Majik.Client.Ui.Online.OnlineCopy.PortInUse(Settings.OnlinePort);
+        }
+        IsOnlineHost = true;
+        GoTo(Screens.Lobby);
+    }
+
+    /// <summary>Show the join form with <paramref name="deck"/> chosen.</summary>
+    public void PrepareJoining(string deck)
+    {
+        EndMatch();
+        CancelOnline();
+        _onlineDeck = deck;
+        IsOnlineHost = false;
+        GoTo(Screens.Lobby);
+    }
+
+    /// <summary>Join the game an invite names.</summary>
+    public void StartJoining(Invite invite)
+    {
+        OnlineError = null;
+        Joining = OnlineGuest.JoinAsync(invite, Settings.OnlineName, _onlineDeck!);
+    }
+
+    /// <summary>Stop hosting or joining (before a game started).</summary>
+    public void CancelOnline()
+    {
+        OnlineError = null;
+        if (Hosting is { } h) Track(h.DisposeAsync().AsTask());
+        Hosting = null;
+        if (Joining is { } j) Track(j.ContinueWith(t => t.IsCompletedSuccessfully ? t.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
+        Joining = null;
+    }
+
+    private void PumpOnline()
+    {
+        if (Hosting?.GameStarted is { IsCompleted: true } started && Session == null && _ready == null)
+        {
+            Hosting = null;
+            if (started.IsCompletedSuccessfully)
+            {
+                var g = started.Result;
+                BeginOnline(g.HostSession, g.Status, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, g.GuestDeck, 0));
+            }
+        }
+        if (Joining is { IsCompleted: true } joining)
+        {
+            Joining = null;
+            if (joining.IsCompletedSuccessfully)
+            {
+                var s = joining.Result;
+                BeginOnline(s, s, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, s.HostDeck, 0));
+            }
+            else OnlineError = joining.Exception?.GetBaseException() is { } ex && ex is OnlineRefusedException or OnlineConnectException
+                ? ex.Message : "Could not join the game.";
+        }
+    }
+
+    private void BeginOnline(IGameSession session, IOnlineStatus status, LocalGameOptions options)
+    {
+        Options = options;
+        Online = status;
+        StartError = null;
+        _abandonStart = false;
+        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.BotDeck))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
+        _imageDeadline = Time.GetTicksMsec() + (ulong)ImageWait.TotalMilliseconds;
+        _ready = session;
+        GoTo(Screens.Loading);
+    }
+
     /// <summary>Use an already-built session (the debug gallery's scripted sessions).</summary>
     public void Attach(IGameSession session, LocalGameOptions options)
     {
@@ -276,7 +387,7 @@ public partial class SessionHost : Node
 
     private Task _images = Task.CompletedTask;
     private ulong _imageDeadline;
-    private LocalGameSession? _ready;
+    private IGameSession? _ready;
 
     /// <summary>The engine is ready and the match waits for card images.</summary>
     public bool WaitingForImages => _ready != null;
@@ -325,13 +436,14 @@ public partial class SessionHost : Node
             }
         }
 
+        PumpOnline();
         ViewModel?.Pump();
     }
 
     /// <summary>The match screen saw the game end: keep the result, drop the session.</summary>
     public void FinishMatch(MatchResult result)
     {
-        LastResult = result;
+        LastResult = Online is { } link ? result with { Online = true, ConnectionText = link.EndText } : result;
         EndMatch();
         GoTo(Screens.GameOver);
     }
@@ -342,6 +454,7 @@ public partial class SessionHost : Node
         if (Session is not { } s) return;
         Session = null;
         ViewModel = null;
+        Online = null;
         Track(Task.Run(async () => await s.DisposeAsync().ConfigureAwait(false)));
     }
 
@@ -366,6 +479,7 @@ public partial class SessionHost : Node
         _quitting = true;
         RememberWindow();
         _abandonStart = true;
+        CancelOnline();
         EndMatch();
         if (_starting != null)
         {

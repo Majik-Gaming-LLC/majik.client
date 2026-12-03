@@ -43,7 +43,7 @@ public static class PriorityCopy
                 : $"{view.Opponent.ShortName}'s {top.Description} will resolve if you pass";
         }
         if (prompt.PlayableLandIds.Count + prompt.CastableCardIds.Count + prompt.Abilities.Count(a => a.Kind != "Mana") == 0)
-            return view.IsYourTurn ? $"{PhaseTrack.StepName(view.Phase)}: nothing to play" : $"Bot's turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}";
+            return view.IsYourTurn ? $"{PhaseTrack.StepName(view.Phase)}: nothing to play" : $"{view.Opponent.ShortName}'s turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}";
         return view.IsYourTurn ? $"Your turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}" : "Your move";
     }
 

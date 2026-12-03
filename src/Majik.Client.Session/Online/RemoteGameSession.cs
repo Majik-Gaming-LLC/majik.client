@@ -63,8 +63,9 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
     /// <summary>The last batch applied.</summary>
     public long LastSeq => Interlocked.Read(ref _lastSeq);
 
-    /// <summary>Test seam: drops the current link as if the network went away.</summary>
-    internal ValueTask DropLinkForTest()
+    /// <summary>Debug and tests: drops the current link as if the network went away (the
+    /// session then reconnects as it would after a real drop).</summary>
+    public ValueTask DropLink()
     {
         Connection c;
         lock (_lock) c = _connection;

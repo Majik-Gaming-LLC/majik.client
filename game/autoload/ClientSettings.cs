@@ -30,6 +30,12 @@ public sealed class ClientSettings
     /// <summary>The last windowed size, or null for the default (<c>Ui.Layout.WindowPlacement</c>).</summary>
     public (int W, int H)? WindowSize { get; set; }
 
+    /// <summary>The name a friend sees in an online game (asked the first time).</summary>
+    public string OnlineName { get; set; } = "";
+
+    /// <summary>The port this computer hosts on.</summary>
+    public int OnlinePort { get; set; } = Majik.Client.Session.Online.WireConstants.DefaultPort;
+
     public static ClientSettings Load()
     {
         var s = new ClientSettings();
@@ -44,6 +50,8 @@ public sealed class ClientSettings
         var ww = (int)cfg.GetValue("window", "width", 0);
         var wh = (int)cfg.GetValue("window", "height", 0);
         s.WindowSize = ww > 0 && wh > 0 ? (ww, wh) : null;
+        s.OnlineName = (string)cfg.GetValue("online", "name", "");
+        s.OnlinePort = (int)cfg.GetValue("online", "port", Majik.Client.Session.Online.WireConstants.DefaultPort);
         s.PhaseStops.Clear();
         foreach (var stop in stops.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             s.PhaseStops.Add(stop);
@@ -59,6 +67,8 @@ public sealed class ClientSettings
         cfg.SetValue("play", "full_control", FullControl);
         cfg.SetValue("play", "phase_stops", string.Join(",", PhaseStops));
         cfg.SetValue("window", "mode", WindowMode);
+        cfg.SetValue("online", "name", OnlineName);
+        cfg.SetValue("online", "port", OnlinePort);
         if (WindowSize is { } ws) { cfg.SetValue("window", "width", ws.W); cfg.SetValue("window", "height", ws.H); }
         var err = cfg.Save(Path);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");

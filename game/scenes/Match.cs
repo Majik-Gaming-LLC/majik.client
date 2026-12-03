@@ -251,6 +251,7 @@ public partial class Match : Control
         _cueLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(_cueLayer);
         ModalLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
+        AddChild(new ConnectionBanner());
         AddChild(ModalLayer);
 
         OppPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
