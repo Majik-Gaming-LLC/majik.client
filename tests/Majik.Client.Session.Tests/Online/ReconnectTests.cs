@@ -1,0 +1,187 @@
+using Majik.Client.Session.Online;
+using Majik.Client.Session.Scripting;
+using Microsoft.Extensions.Time.Testing;
+
+namespace Majik.Client.Session.Tests.Online;
+
+[Collection(EngineSessionCollection.Name)]
+public sealed class ReconnectTests
+{
+    /// <summary>A forwarder for Bob and a guest whose reconnects open fresh in-memory links that
+    /// resume the way <see cref="OnlineHost"/> does.</summary>
+    private sealed class Rig : IAsyncDisposable
+    {
+        public readonly List<TestDuplex> Links = new();
+        public readonly HostForwarder Forwarder;
+        public readonly RemoteGameSession Guest;
+        public volatile bool Reachable = true;
+        public int Resumes;
+
+        public Rig(GameHost host, TimeProvider time, TimeSpan grace)
+        {
+            Forwarder = new HostForwarder(host, Seat.Bob, "Bob", "token", time, grace);
+            var (hostEnd, hostInbox, guestEnd, guestInbox) = Link(time);
+            Forwarder.Attach(hostEnd, hostInbox);
+            Guest = new RemoteGameSession(guestEnd, guestInbox, new Welcome(host.PlayerId(Seat.Bob), "Alice", "Burn", "token"), time,
+                async (lastSeq, ct) =>
+                {
+                    if (!Reachable) throw new IOException("unreachable");
+                    var (h, hi, g, gi) = Link(time);
+                    _ = Task.Run(async () =>
+                    {
+                        if (await Handshake.FirstMessageAsync(h, hi, time, default) is Resume r)
+                        {
+                            h.TrySend(new Resumed(Forwarder.NextSeq));
+                            Forwarder.Attach(h, hi, r.LastSeq);
+                        }
+                    });
+                    await Handshake.OpenAsync(g, gi, new Resume("token", lastSeq), time, ct);
+                    Interlocked.Increment(ref Resumes);
+                    return (g, gi);
+                }, grace);
+        }
+
+        public TestDuplex Current => Links[^1];
+
+        private (Connection, System.Threading.Channels.ChannelReader<WireMessage>, Connection, System.Threading.Channels.ChannelReader<WireMessage>) Link(TimeProvider time)
+        {
+            var link = TestDuplex.Create();
+            lock (Links) Links.Add(link);
+            var h = new Connection(link.A, time, guardFloods: true);
+            var g = new Connection(link.B, time, guardFloods: false);
+            return (h, h.StartInbox(), g, g.StartInbox());
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Guest.DisposeAsync();
+            await Forwarder.DisposeAsync();
+        }
+    }
+
+    private static async Task<SeatLog> LocalBob(int seed)
+    {
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", seed);
+        var a = TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Alice), new SimplePromptAnswerer(AnswerPolicy.Active));
+        var bob = await TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Bob), new SimplePromptAnswerer(AnswerPolicy.Active));
+        await a;
+        return bob;
+    }
+
+    [Fact]
+    public async Task CutsMidGame_AndALostResult_ResumeIntoTheSameGame()
+    {
+        var local = await LocalBob(1);
+
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 1);
+        await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
+        var applied = 0;
+        rig.Forwarder.AfterApply = () =>
+        {
+            // The 30th command is applied, then the link drops before its result is sent.
+            if (Interlocked.Increment(ref applied) == 30) rig.Current.CutNow();
+            return Task.CompletedTask;
+        };
+        var a = TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Alice), new SimplePromptAnswerer(AnswerPolicy.Active));
+        var bob = await TwoSeatGame.PlaySeatAsync(rig.Guest, new SimplePromptAnswerer(AnswerPolicy.Active), afterAnswer: n =>
+        {
+            if (n is 10 or 60) rig.Current.CutNow();
+            return Task.CompletedTask;
+        });
+        var alice = await a;
+
+        alice.Problems.Concat(bob.Problems).Should().BeEmpty();
+        rig.Resumes.Should().BeGreaterThanOrEqualTo(3);
+        bob.Commands.Should().Equal(local.Commands, "a resent command is applied once and nothing is lost");
+        bob.Events.Should().Equal(local.Events);
+    }
+
+    [Fact]
+    public async Task GuestGoneLongerThanGrace_GuestSeatLoses()
+    {
+        var time = new FakeTimeProvider();
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 2);
+        await using var rig = new Rig(host, time, TimeSpan.FromSeconds(90));
+        await Eventually.True(() => rig.Guest.GetState() != null);
+        rig.Reachable = false;
+        rig.Current.CutNow();
+        await Eventually.True(() => rig.Forwarder.State == ConnectionState.Reconnecting && rig.Guest.State == ConnectionState.Reconnecting);
+        rig.Forwarder.GraceEndsAt.Should().Be(time.GetUtcNow() + TimeSpan.FromSeconds(90));
+
+        for (var i = 0; i < 92; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(5);
+        }
+
+        (await HostForwarderTests.EndOf(host.SessionFor(Seat.Alice))).Outcome.Should().Be(GameOutcome.Won);
+        rig.Forwarder.EndText.Should().Be("Bob did not come back in time.");
+        // The guest's retry wait may start after the last step above: keep its clock moving.
+        for (var i = 0; i < 50 && rig.Guest.State != ConnectionState.Ended; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(10);
+        }
+        (await HostForwarderTests.EndOf(rig.Guest)).FaultText.Should().Be("Could not reconnect to the host.");
+    }
+
+    [Fact]
+    public async Task GuestConcedesWhileReconnecting_IsSentOnResume()
+    {
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 3);
+        await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
+        await Eventually.True(() => rig.Guest.GetState() != null);
+        rig.Reachable = false;
+        rig.Current.CutNow();
+        await Eventually.True(() => rig.Guest.State == ConnectionState.Reconnecting);
+        await rig.Guest.ConcedeAsync();
+        rig.Reachable = true;
+        (await HostForwarderTests.EndOf(host.SessionFor(Seat.Alice))).Outcome.Should().Be(GameOutcome.Won);
+    }
+
+    [Fact]
+    public async Task Flood_ConcedesAtOnce_NoGrace()
+    {
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 4);
+        var link = TestDuplex.Create();
+        var hostEnd = new Connection(link.A, TimeProvider.System, guardFloods: true);
+        await using var forwarder = new HostForwarder(host, Seat.Bob, "Bob", "token", TimeProvider.System, TimeSpan.FromSeconds(90));
+        forwarder.Attach(hostEnd, hostEnd.StartInbox());
+        await using var raw = new Connection(link.B, TimeProvider.System, guardFloods: false);
+        raw.StartInbox();
+        for (var i = 0; i <= WireConstants.GuestFrameBudget; i++) raw.TrySend(new Ping());
+        (await hostEnd.Closed.WaitAsync(TimeSpan.FromSeconds(10))).Should().Be(CloseReason.FloodGuard);
+        (await HostForwarderTests.EndOf(host.SessionFor(Seat.Alice))).Outcome.Should().Be(GameOutcome.Won);
+        forwarder.EndText.Should().Be("Bob left the game.");
+    }
+
+    [Fact]
+    public async Task BadToken_IsRefused()
+    {
+        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
+        var guest = await OnlineGuest.JoinAsync(new Invite("127.0.0.1", host.Port, host.Code), "Sam", "Prowess");
+        var socket = new System.Net.Sockets.TcpClient();
+        await socket.ConnectAsync(System.Net.IPAddress.Loopback, host.Port);
+        var c = new Connection(socket.GetStream(), TimeProvider.System, guardFloods: false);
+        var act = async () => await Handshake.OpenAsync(c, c.StartInbox(), new Resume("not-the-token", 0), TimeProvider.System, default);
+        (await act.Should().ThrowAsync<OnlineRefusedException>()).Which.Reason.Should().Be(RefusalReason.BadToken);
+        await guest.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task Resume_OverRealLoopbackTcp_GameCompletes()
+    {
+        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 5));
+        var guest = await OnlineGuest.JoinAsync(new Invite("127.0.0.1", host.Port, host.Code), "Sam", "Prowess");
+        var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
+        var a = TwoSeatGame.PlaySeatAsync(game.HostSession, new SimplePromptAnswerer(AnswerPolicy.Active));
+        var b = await TwoSeatGame.PlaySeatAsync(guest, new SimplePromptAnswerer(AnswerPolicy.Active), afterAnswer: async n =>
+        {
+            if (n == 15) await guest.DropLinkForTest();
+        });
+        var alice = await a;
+        alice.Problems.Concat(b.Problems).Should().BeEmpty();
+        b.Ended!.FaultText.Should().BeNull();
+        await guest.DisposeAsync();
+    }
+}
