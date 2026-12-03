@@ -66,6 +66,20 @@ public sealed class Connection : IAsyncDisposable
         _heartbeat = _time.CreateTimer(_ => Beat(), null, tick, tick);
     }
 
+    /// <summary>Starts the loops with every message going into a channel, completed when the
+    /// connection closes: for code that reads messages one at a time (handshake, forwarders).</summary>
+    public ChannelReader<WireMessage> StartInbox()
+    {
+        var inbox = Channel.CreateUnbounded<WireMessage>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
+        Start(m =>
+        {
+            inbox.Writer.TryWrite(m);
+            return ValueTask.CompletedTask;
+        });
+        _ = Closed.ContinueWith(_ => inbox.Writer.TryComplete(), TaskScheduler.Default);
+        return inbox.Reader;
+    }
+
     /// <summary>Queues a message. False once closed; never blocks or throws.</summary>
     public bool TrySend(WireMessage message)
     {
