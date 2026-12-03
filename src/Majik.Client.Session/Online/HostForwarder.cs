@@ -1,0 +1,238 @@
+using System.Threading.Channels;
+
+namespace Majik.Client.Session.Online;
+
+/// <summary>
+/// The host's half of an online game: plays the guest's seat by relaying its
+/// <see cref="SeatSession"/> over a <see cref="Connection"/>.
+/// <list type="bullet">
+/// <item>Out: each drain of the seat's queue becomes one numbered <see cref="Batch"/> with the
+/// seat's state after it (so the guest never has a prompt without its state). Every batch is
+/// kept, so a guest coming back gets what it missed.</item>
+/// <item>In: <see cref="Submit"/> goes to the seat (which refuses any command for the other
+/// player), its <see cref="Result"/> goes back and is remembered by id, so a resent submit is
+/// answered without being applied again; <see cref="Concede"/> and <see cref="Bye"/> concede.</item>
+/// <item>A lost link starts the grace window (<see cref="WireConstants.ResumeGrace"/>): the
+/// engine keeps waiting, and the guest seat concedes if nobody resumes in time.</item>
+/// </list>
+/// </summary>
+internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
+{
+    /// <summary>Batches kept for a resume; past this the oldest go (state is authoritative, so
+    /// a guest asking for a trimmed batch gets a fresh one with the current state).</summary>
+    internal const int OutboxLimit = 20_000;
+
+    private readonly SeatSession _seat;
+    private readonly TimeSpan _grace;
+    private readonly object _lock = new();
+    private readonly List<Batch> _outbox = new();
+    private readonly Dictionary<Guid, Task<SubmitResult>> _submits = new();
+    private readonly Queue<Guid> _submitOrder = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly Task _pump;
+    private Connection? _connection;
+    private ITimer? _graceTimer;
+    private long _nextSeq = 1;
+    private int _state = (int)ConnectionState.Connecting;
+    private DateTimeOffset? _graceEndsAt;
+    private string? _endText;
+    private bool _gameOver;
+
+    public HostForwarder(GameHost host, Seat guestSeat, string guestName, string resumeToken, TimeProvider time, TimeSpan? grace = null)
+    {
+        _seat = host.Seated(guestSeat);
+        OpponentName = guestName;
+        ResumeToken = resumeToken;
+        Time = time;
+        _grace = grace ?? WireConstants.ResumeGrace;
+        _pump = Task.Run(PumpAsync);
+    }
+
+    public string ResumeToken { get; }
+
+    public Guid GuestPlayerId => _seat.ViewerId;
+
+    public ConnectionState State => (ConnectionState)Volatile.Read(ref _state);
+
+    public DateTimeOffset? GraceEndsAt { get { lock (_lock) return _graceEndsAt; } }
+
+    public string OpponentName { get; }
+
+    public string? EndText { get { lock (_lock) return _endText; } }
+
+    public TimeProvider Time { get; }
+
+    /// <summary>Completes once the game is over for the guest seat and the link is closed.</summary>
+    public Task Completion => _completion.Task;
+
+    /// <summary>Test seam: runs after a submit is applied and before its result is sent.</summary>
+    internal Func<Task>? AfterApply { get; set; }
+
+    /// <summary>The batch number a resume would continue from.</summary>
+    public long NextSeq { get { lock (_lock) return _nextSeq; } }
+
+    /// <summary>Takes a (new) link to the guest and resends every batch after
+    /// <paramref name="lastSeq"/>. A link replaced by a resume is closed.</summary>
+    public void Attach(Connection connection, ChannelReader<WireMessage> inbox, long lastSeq = 0)
+    {
+        Connection? old;
+        lock (_lock)
+        {
+            old = _connection;
+            _connection = connection;
+            _graceTimer?.Dispose();
+            _graceTimer = null;
+            _graceEndsAt = null;
+            if (!_gameOver) Volatile.Write(ref _state, (int)ConnectionState.Connected);
+            var first = _outbox.Count == 0 ? _nextSeq : _outbox[0].Seq;
+            if (lastSeq + 1 < first && _outbox.Count > 0)
+                connection.TrySend(new Batch(lastSeq + 1, [], _seat.GetState()));  // trimmed: state only
+            foreach (var b in _outbox)
+                if (b.Seq > lastSeq) connection.TrySend(b);
+            if (_gameOver) connection.TrySend(new Bye(ByeReason.GameEnded));
+        }
+        if (old != null && !ReferenceEquals(old, connection)) _ = old.CloseAsync(CloseReason.LocalClose, flush: false).AsTask();
+        _ = Task.Run(() => ReadAsync(connection, inbox));
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Connection? c;
+        lock (_lock)
+        {
+            c = _connection;
+            _graceTimer?.Dispose();
+            if (!_gameOver && c != null) c.TrySend(new Bye(ByeReason.HostQuit));
+            _gameOver = true;
+        }
+        _stop.Cancel();
+        if (c != null) await c.CloseAsync(CloseReason.LocalClose).ConfigureAwait(false);
+        try { await _pump.ConfigureAwait(false); } catch (OperationCanceledException) { }
+        Volatile.Write(ref _state, (int)ConnectionState.Ended);
+        _completion.TrySetResult();
+    }
+
+    private async Task PumpAsync()
+    {
+        var messages = new List<WireSessionMessage>();
+        while (!_stop.IsCancellationRequested)
+        {
+            try
+            {
+                await _seat.WaitForMessageAsync(TimeSpan.FromSeconds(1)).WaitAsync(_stop.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            messages.Clear();
+            while (_seat.TryDequeue(out var m)) messages.Add(WireSessionMessage.From(m));
+            if (messages.Count == 0) continue;
+            var ended = messages.Any(m => m is WireEnded);
+            Connection? c;
+            lock (_lock)
+            {
+                var batch = new Batch(_nextSeq++, messages.ToList(), _seat.GetState());
+                _outbox.Add(batch);
+                if (_outbox.Count > OutboxLimit) _outbox.RemoveAt(0);
+                c = _connection;
+                c?.TrySend(batch);
+                if (ended)
+                {
+                    _gameOver = true;
+                    _graceTimer?.Dispose();
+                    _graceEndsAt = null;
+                    c?.TrySend(new Bye(ByeReason.GameEnded));
+                }
+            }
+            if (ended)
+            {
+                Volatile.Write(ref _state, (int)ConnectionState.Ended);
+                if (c != null) await c.CloseAsync(CloseReason.LocalClose).ConfigureAwait(false);
+                _completion.TrySetResult();
+                return;
+            }
+        }
+    }
+
+    private async Task ReadAsync(Connection connection, ChannelReader<WireMessage> inbox)
+    {
+        try
+        {
+            await foreach (var message in inbox.ReadAllAsync().ConfigureAwait(false))
+            {
+                switch (message)
+                {
+                    case Submit s:
+                        var result = await ApplyOnceAsync(s).ConfigureAwait(false);
+                        if (AfterApply is { } hook) await hook().ConfigureAwait(false);
+                        connection.TrySend(new Result(s.Id, result.Accepted, result.RejectionReason));
+                        break;
+                    case Concede:
+                        await _seat.ConcedeAsync().ConfigureAwait(false);
+                        break;
+                    case Bye:
+                        lock (_lock) _endText ??= $"{OpponentName} left the game.";
+                        await _seat.ConcedeAsync().ConfigureAwait(false);
+                        break;
+                    default:
+                        await connection.CloseAsync(CloseReason.ProtocolError, flush: false).ConfigureAwait(false);
+                        break;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            await connection.CloseAsync(CloseReason.ProtocolError, flush: false).ConfigureAwait(false);
+        }
+        var reason = await connection.Closed.ConfigureAwait(false);
+        await LostAsync(connection, reason).ConfigureAwait(false);
+    }
+
+    private Task<SubmitResult> ApplyOnceAsync(Submit s)
+    {
+        lock (_lock)
+        {
+            if (_submits.TryGetValue(s.Id, out var known)) return known;
+            var task = _seat.SubmitAsync(s.Command);
+            _submits[s.Id] = task;
+            _submitOrder.Enqueue(s.Id);
+            while (_submitOrder.Count > WireConstants.ResultCacheSize) _submits.Remove(_submitOrder.Dequeue());
+            return task;
+        }
+    }
+
+    private async Task LostAsync(Connection connection, CloseReason reason)
+    {
+        bool concedeNow;
+        lock (_lock)
+        {
+            if (!ReferenceEquals(_connection, connection) || _gameOver || reason == CloseReason.LocalClose) return;
+            _connection = null;
+            concedeNow = reason == CloseReason.FloodGuard || _grace <= TimeSpan.Zero;
+            if (concedeNow)
+            {
+                _endText ??= $"{OpponentName} left the game.";
+            }
+            else
+            {
+                _graceEndsAt = Time.GetUtcNow() + _grace;
+                Volatile.Write(ref _state, (int)ConnectionState.Reconnecting);
+                _graceTimer = Time.CreateTimer(_ => _ = ExpireAsync(), null, _grace, Timeout.InfiniteTimeSpan);
+            }
+        }
+        if (concedeNow) await _seat.ConcedeAsync().ConfigureAwait(false);
+    }
+
+    private async Task ExpireAsync()
+    {
+        lock (_lock)
+        {
+            if (_connection != null || _gameOver) return;
+            _endText ??= $"{OpponentName} did not come back in time.";
+            _graceEndsAt = null;
+        }
+        await _seat.ConcedeAsync().ConfigureAwait(false);
+    }
+}
