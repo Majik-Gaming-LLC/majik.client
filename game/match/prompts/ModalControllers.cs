@@ -122,19 +122,26 @@ public abstract class ModalController : PromptController
         return control;
     }
 
-    /// <summary>A wrapping row of cards that scrolls when long.</summary>
-    protected static Control CardRow(IEnumerable<Control> tiles, int maxWidth = 1200)
+    /// <summary>The glass panel's content margin on each side (theme/NightglassTheme, V.Glass).</summary>
+    protected const float SheetPanelPadding = 28;
+
+    /// <summary>A wrapping row of cards that scrolls when long. Its height holds every line the
+    /// tiles wrap to (<see cref="CardRowFit"/>), up to a cap past which it scrolls.</summary>
+    protected static Control CardRow(IEnumerable<Control> tiles, float maxWidth = 1200)
     {
         var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
-        flow.AddThemeConstantOverride("h_separation", 12);
+        flow.AddThemeConstantOverride("h_separation", (int)CardRowFit.Gap);
         flow.AddThemeConstantOverride("v_separation", 10);
         foreach (var t in tiles) flow.AddChild(t);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled };
-        var rowHeight = flow.GetChildCount() > 0 && flow.GetChild(0) is Control first ? first.CustomMinimumSize.Y + 41 : 250;
-        scroll.CustomMinimumSize = new Vector2(Mathf.Min(maxWidth, 1320), Mathf.Min(560, 44 + rowHeight * Mathf.CeilToInt(flow.GetChildCount() / 7f)));
+        var first = flow.GetChildCount() > 0 ? flow.GetChild(0) as Control : null;
+        var rowHeight = first != null ? first.CustomMinimumSize.Y + 41 : 250;
+        var width = maxWidth > 1320 ? maxWidth : Mathf.Min(maxWidth, 1320);
+        var lines = CardRowFit.Lines(flow.GetChildCount(), width, first?.CustomMinimumSize.X ?? 0);
+        scroll.CustomMinimumSize = new Vector2(width, Mathf.Min(Mathf.Max(560, rowHeight + 44), 44 + rowHeight * lines));
         flow.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         // Room for the glows, which a scroll container would otherwise clip.
-        var pad = Margin(flow, 32, 22, 32, 22);
+        var pad = Margin(flow, (int)(CardRowFit.Pad / 2), 22, (int)(CardRowFit.Pad / 2), 22);
         pad.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
         scroll.AddChild(pad);
         return scroll;
@@ -156,9 +163,19 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
             case MulliganPrompt:
                 // Board E's opening hand: a full sheet with the hand large.
                 shell.Sheet = true;
-                TileSize = Tokens.CardMulligan;
-                shell.Set("Opening hand", "Keep this hand?", $"{View.You.Hand.Count} cards. A mulligan shuffles it away and draws a new hand; you then put cards on the bottom.");
-                shell.Body.AddChild(CardRow(View.You.Hand.Select(c => (Control)Tile(c, null)), 1320));
+                {
+                    // The whole hand on one line: the sheet widens to the window for it, and the
+                    // cards shrink (keeping their shape) only when the window is still too narrow.
+                    var count = View.You.Hand.Count;
+                    var rowRoom = shell.GetViewportRect().Size.X - 48 - 2 * SheetPanelPadding;
+                    var rowWidth = Mathf.Min(rowRoom, CardRowFit.OneLineWidth(count, Tokens.CardMulligan.X));
+                    rowWidth = Mathf.Max(rowWidth, shell.PanelWidth - 2 * SheetPanelPadding);
+                    var w = CardRowFit.OneLineTileWidth(rowWidth, count, Tokens.CardMulligan.X, Tokens.CardModalSmall.X);
+                    TileSize = new Vector2(w, Mathf.Round(w * Tokens.CardMulligan.Y / Tokens.CardMulligan.X));
+                    shell.PanelWidth = rowWidth + 2 * SheetPanelPadding;
+                    shell.Set("Opening hand", "Keep this hand?", $"{count} cards. A mulligan shuffles it away and draws a new hand; you then put cards on the bottom.");
+                    shell.Body.AddChild(CardRow(View.You.Hand.Select(c => (Control)Tile(c, null)), rowWidth));
+                }
                 shell.AddButton("Keep hand", V.Primary, () => Submit(Intents.Keep()));
                 shell.AddButton("Mulligan", V.Secondary, () => Submit(Intents.Mulligan()));
                 break;
