@@ -5,10 +5,12 @@
   Passes when both exit 0 and one won while the other lost. -DropAtTurn N makes the guest drop
   its link at that turn, so the game must resume. Run `dotnet build Majik.Client.sln` first.
 #>
-param([int]$Seed = 1, [int]$DropAtTurn = 0, [int]$Port = 0, [string]$HostDeck = 'Burn', [string]$GuestDeck = 'Prowess', [int]$TimeoutSeconds = 600)
+param([int]$Seed = 1, [int]$DropAtTurn = 0, [int]$Port = 0, [string]$HostDeck = 'Burn', [string]$GuestDeck = 'Prowess', [int]$TimeoutSeconds = 600,
+      [string]$Exe = '')  # -Exe dist/windows/Majik.exe tests an exported build instead of the project
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $godot = Join-Path $root 'tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe'
+if ($Exe) { $godot = (Resolve-Path $Exe).Path }
 if (-not (Test-Path $godot)) { throw "Godot not found: run tools/get-godot.ps1" }
 if ($Port -eq 0) { $Port = Get-Random -Minimum 43000 -Maximum 48000 }
 $code = 'SM0KE1'
@@ -17,7 +19,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $hostLog = Join-Path $out 'host.log'; $guestLog = Join-Path $out 'guest.log'
 Remove-Item $hostLog, $guestLog, "$hostLog.err", "$guestLog.err" -ErrorAction SilentlyContinue
 
-$common = @('--headless', '--audio-driver', 'Dummy', '--path', (Join-Path $root 'game'), '--', '--autoplay', "--seed=$Seed", '--timeout-s=120')
+$project = if ($Exe) { @() } else { @('--path', (Join-Path $root 'game')) }
+$common = @('--headless', '--audio-driver', 'Dummy') + $project + @('--', '--autoplay', "--seed=$Seed", '--timeout-s=120')
 $hostArgs = $common + @('--host', "--port=$Port", "--code=$code", "--deck=$HostDeck")
 $guestArgs = $common + @("--join=127.0.0.1:$Port#$code", "--deck=$GuestDeck")
 if ($DropAtTurn -gt 0) { $guestArgs += "--drop-at-turn=$DropAtTurn" }
