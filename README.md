@@ -120,6 +120,23 @@ License 1.1 (licence texts beside them: `OFL-Inter.txt`, `OFL-Marcellus.txt`,
 `tools/godot/Godot_v4.7.2-stable_mono_win64/editor_data/export_templates/4.7.2.stable.mono/`
 (from `Godot_v4.7.2-stable_mono_export_templates.tpz`); the script does not download them.
 
+## Play a friend
+
+One player hosts, the other joins; the host's client runs the game (player-hosted, no server).
+Design: `../docs/superpowers/specs/2026-12-03-m2-player-hosted-online-play-design.md`.
+
+- **Both** need the same build (the handshake compares the client version and a fingerprint of the
+  engine and card pool, and refuses a mismatch with a readable reason).
+- **Host:** Play a friend > Host a game > a deck. The lobby shows an invite per address
+  (`100.101.1.2:42420#K7FQ2M`: address, port, a random six-character code), Tailscale first.
+- **Join:** Play a friend > Join a game > a deck > paste the invite.
+- **Reaching each other:** easiest is Tailscale (or ZeroTier) on both computers, using the host's
+  Tailscale address. Otherwise forward TCP port 42420 (Settings: `online.port`) on the host's router.
+  Windows Firewall asks the host once; allow private networks.
+- **Drops:** a lost link waits 90 s for the player to reconnect (the banner counts down); past that
+  the missing player loses. A player who quits ends the game at once.
+- **Trust:** the host's computer holds the whole game. Play with people you trust.
+
 ## Visual check
 
 `tools/visual-check.ps1` renders the client and checks it by machine, so a person does not have
