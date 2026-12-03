@@ -20,7 +20,21 @@ if (-not (Test-Path (Join-Path $templates 'windows_release_x86_64.exe'))) {
 }
 dotnet build (Join-Path $root 'Majik.Client.sln') -c Release
 if ($LASTEXITCODE -ne 0) { throw 'build failed' }
+# Godot's .NET export looks for game/<assembly_name>.sln and, without it, exports no assemblies
+# (the build then crashes at start). Generate it here; it is gitignored.
+$gameSln = Join-Path $root 'game/Majik.Client.Game.sln'
+if (-not (Test-Path $gameSln)) {
+    dotnet new sln --name Majik.Client.Game --output (Join-Path $root 'game') --format sln | Out-Null
+    dotnet sln $gameSln add (Join-Path $root 'game/Majik.Client.Game.csproj') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'could not create game/Majik.Client.Game.sln' }
+}
 New-Item -ItemType Directory -Force (Join-Path $root 'dist/windows') | Out-Null
 $mode = if ($Debug) { '--export-debug' } else { '--export-release' }
 & $godot --headless --path (Join-Path $root 'game') $mode 'Windows Desktop' (Join-Path $root 'dist/windows/Majik.exe')
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+# Godot reports success even when the .NET build step failed; without the assemblies the
+# build crashes at start. A first export on a machine can fail that way while the runtime
+# packs restore; running it again works.
+if (-not (Test-Path (Join-Path $root 'dist/windows/data_Majik.Client.Game_windows_x86_64'))) {
+    throw 'Export has no .NET assemblies (data_Majik.Client.Game_windows_x86_64 missing): run the export again.'
+}
