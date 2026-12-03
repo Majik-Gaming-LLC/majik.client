@@ -28,7 +28,7 @@ public static class WireConstants
     public static readonly TimeSpan ResumeGrace = TimeSpan.FromSeconds(90);
 
     /// <summary>Frames a guest may send in any <see cref="GuestFrameWindow"/> (heartbeats included).</summary>
-    public const int GuestFrameBudget = 200;
+    public const int GuestFrameBudget = 1000;  // auto-pass answers in bursts; scripted games reach ~25 a second
     public static readonly TimeSpan GuestFrameWindow = TimeSpan.FromSeconds(10);
 
     /// <summary>Submit results the host remembers by id, to answer a resent submit without applying it again.</summary>
