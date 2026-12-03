@@ -63,6 +63,14 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
     /// <summary>The last batch applied.</summary>
     public long LastSeq => Interlocked.Read(ref _lastSeq);
 
+    /// <summary>Test seam: drops the current link as if the network went away.</summary>
+    internal ValueTask DropLinkForTest()
+    {
+        Connection c;
+        lock (_lock) c = _connection;
+        return c.CloseAsync(CloseReason.PeerClosed, flush: false);
+    }
+
     public GameStateDto? GetState() => Volatile.Read(ref _state);
 
     public bool TryDequeue(out SessionMessage message) => _queue.TryDequeue(out message!);
