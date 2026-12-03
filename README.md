@@ -80,6 +80,7 @@ Command-line switches (after `--`):
 | `--offline` | Never contact Scryfall; cached images only. |
 | `--resolution=WxH` | Window size, e.g. `1280x720`. |
 | `--autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active\|passive] [--games=N] [--delay-ms=40] [--timeout-s=90] [--shots=dir]` | Smoke run: walks menu, deck select, match and game over, answering every prompt with `SimplePromptAnswerer` through the real view model and scenes. Exit 0 on success; 1 exception, 2 unanswerable prompt, 3 engine fault, 4 no progress, 5 refused answers. |
+| `--autoplay --host [--port=N] [--code=X] [--deck=D]` / `--autoplay --join=host:port#CODE [--deck=D] [--drop-at-turn=N]` | Online smoke: one process hosts (a fixed code only with `--autoplay`), another joins; each plays its seat with the scripted player. `--drop-at-turn` drops the guest's link once to exercise the resume. Exit 7: the connection never came up or the game ended on a lost link. `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N]` runs both over loopback and passes when one won and the other lost. |
 | `--gallery --shots=dir [--only=name]` | Scripted boards for every modal and a stress board, captured as PNGs. |
 | `--autoplay --live[=dir] --turns=N` | Renders a scripted game for N turns and saves the first screen of each prompt kind (not staged) into `docs/screenshots/live/` (never commit them: they show card art). |
 | `--freeze-cues` | Holds every event cue (countered flash, trigger pulse, casting glow) at its peak, for screenshots. |
