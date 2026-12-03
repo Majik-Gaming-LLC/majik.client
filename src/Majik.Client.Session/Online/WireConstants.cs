@@ -17,6 +17,10 @@ public static class WireConstants
     public const int MaxFrameBytes = 8 * 1024 * 1024;
 
     /// <summary>The largest frame accepted before a guest is admitted.</summary>
+    /// <summary>The largest frame a host accepts from an admitted guest (it sends only small
+    /// commands).</summary>
+    public const int MaxGuestFrameBytes = 64 * 1024;
+
     public const int MaxHelloBytes = 16 * 1024;
 
     /// <summary>Deepest JSON nesting accepted.</summary>

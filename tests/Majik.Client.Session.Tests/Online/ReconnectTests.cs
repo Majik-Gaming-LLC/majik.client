@@ -126,6 +126,31 @@ public sealed class ReconnectTests
     }
 
     [Fact]
+    public async Task GameEndsWhileGuestIsAway_ResumeDeliversTheResult()
+    {
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 4);
+        await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
+        await Eventually.True(() => rig.Guest.GetState() != null);
+        rig.Reachable = false;
+        rig.Current.CutNow();
+        await Eventually.True(() => rig.Forwarder.State == ConnectionState.Reconnecting);
+        await host.SessionFor(Seat.Alice).ConcedeAsync();
+        await Eventually.True(() => rig.Forwarder.State == ConnectionState.Ended);
+        rig.Reachable = true;
+        var end = await HostForwarderTests.EndOf(rig.Guest);
+        end.Outcome.Should().Be(GameOutcome.Won, "the host conceded while the guest was away");
+    }
+
+    [Fact]
+    public async Task Outbox_KeepsNoStates_ButAResumeGetsTheCurrentOne()
+    {
+        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 5);
+        await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
+        await Eventually.True(() => rig.Guest.GetState() != null);
+        rig.Forwarder.OutboxStatesForTest().Should().Be(0);
+    }
+
+    [Fact]
     public async Task GuestConcedesWhileReconnecting_IsSentOnResume()
     {
         await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 3);

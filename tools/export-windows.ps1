@@ -38,3 +38,6 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (-not (Test-Path (Join-Path $root 'dist/windows/data_Majik.Client.Game_windows_x86_64'))) {
     throw 'Export has no .NET assemblies (data_Majik.Client.Game_windows_x86_64 missing): run the export again.'
 }
+
+# What a player needs beside the program: how to run it and play a friend, and the licence.
+foreach ($f in 'tools/release/README.txt', 'LICENSE', 'NOTICE') { Copy-Item (Join-Path $root $f) (Join-Path $root 'dist/windows') -Force }

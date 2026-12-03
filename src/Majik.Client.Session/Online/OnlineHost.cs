@@ -98,9 +98,29 @@ public sealed class OnlineHost : IAsyncDisposable
             catch (SocketException) { continue; }
             catch (ObjectDisposedException) { return; }
             peer.NoDelay = true;
-            _ = Task.Run(() => AdmitAsync(peer));
+            // At most MaxPending peers in the handshake at once; more are dropped unanswered.
+            if (Interlocked.Increment(ref _pending) > MaxPending)
+            {
+                Interlocked.Decrement(ref _pending);
+                peer.Dispose();
+                continue;
+            }
+            _ = Task.Run(async () =>
+            {
+                try { await AdmitAsync(peer).ConfigureAwait(false); }
+                finally { Interlocked.Decrement(ref _pending); }
+            });
         }
     }
+
+    /// <summary>Peers in the handshake at once.</summary>
+    internal const int MaxPending = 8;
+
+    /// <summary>A wrong code is answered after this long, so guessing the code is slow
+    /// (with <see cref="MaxPending"/> at once, about 8 guesses a second against 2^30 codes).</summary>
+    internal static readonly TimeSpan WrongCodeDelay = TimeSpan.FromSeconds(1);
+
+    private int _pending;
 
     private async Task AdmitAsync(Socket peer)
     {
@@ -128,11 +148,13 @@ public sealed class OnlineHost : IAsyncDisposable
         }
         if (refused != null)
         {
+            if (refused.Reason == RefusalReason.WrongCode)
+                try { await Task.Delay(WrongCodeDelay, _time, _stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
             await Handshake.RefuseAsync(connection, refused).ConfigureAwait(false);
             return;
         }
         var (game, forwarder) = (_game!, _forwarder!);
-        connection.MaxFrameBytes = WireConstants.MaxFrameBytes;
+        connection.MaxFrameBytes = WireConstants.MaxGuestFrameBytes;
         connection.TrySend(new Welcome(forwarder.GuestPlayerId, _settings.Name, _settings.Deck, _token));
         forwarder.Attach(connection, inbox);
         _started.TrySetResult(new HostedGame(new HostSession(game.SessionFor(Seat.Alice), this), forwarder,
@@ -159,13 +181,9 @@ public sealed class OnlineHost : IAsyncDisposable
             await Handshake.RefuseAsync(connection, new Refused(RefusalReason.BadToken, Handshake.RefusalText(RefusalReason.BadToken))).ConfigureAwait(false);
             return;
         }
-        if (forwarder!.State == ConnectionState.Ended)
-        {
-            await Handshake.RefuseAsync(connection, new Refused(RefusalReason.GameOver, Handshake.RefusalText(RefusalReason.GameOver))).ConfigureAwait(false);
-            return;
-        }
-        connection.MaxFrameBytes = WireConstants.MaxFrameBytes;
-        connection.TrySend(new Resumed(forwarder.NextSeq));
+        // A game that ended meanwhile still resumes: Attach replays the end and closes.
+        connection.MaxFrameBytes = WireConstants.MaxGuestFrameBytes;
+        connection.TrySend(new Resumed(forwarder!.NextSeq));
         forwarder.Attach(connection, inbox, resume.LastSeq);
     }
 
