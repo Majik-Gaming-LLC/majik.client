@@ -24,6 +24,8 @@ public partial class Autoplay : Node
     private SimplePromptAnswerer _answerer = null!;
     private int _gamesWanted;
     private int _gamesDone;
+    private bool _dropped;
+    private bool _announced;
     private double _delay;
     private double _sinceAnswer;
     private double _sinceProgress;
@@ -155,8 +157,32 @@ public partial class Autoplay : Node
                 case MainMenu when _sceneTime > 0.6:
                     if (Shot("01-main-menu")) return;
                     Progress();
+                    // Online smoke: --host [--port=N --code=X] or --join=host:port#CODE.
+                    host.DeckMode = host.Args.Has("host") ? DeckSelectMode.Host : host.Args.Get("join") != null ? DeckSelectMode.Join : DeckSelectMode.Bot;
+                    if (host.DeckMode != DeckSelectMode.Bot) host.Settings.OnlineName = host.DeckMode == DeckSelectMode.Host ? "Host" : "Guest";
                     host.GoTo(Screens.DeckSelect);
                     _scene = null;
+                    break;
+                case DeckSelect when _sceneTime > 0.8 && host.DeckMode != DeckSelectMode.Bot:
+                    Progress();
+                    if (host.DeckMode == DeckSelectMode.Host) host.StartHosting(host.Args.Get("deck") ?? "Burn");
+                    else host.PrepareJoining(host.Args.Get("deck") ?? "Prowess");
+                    _scene = null;
+                    break;
+                case Lobby when _sceneTime > 0.8:
+                    if (host.OnlineError is { } why) { Fail(7, $"online: {why}"); return; }
+                    if (!host.IsOnlineHost && host.Joining == null)
+                    {
+                        if (Shot("03-lobby-join")) return;
+                        if (!Majik.Client.Session.Online.Invite.TryParse(host.Args.Get("join"), out var invite, out var bad)) { Fail(7, $"bad --join: {bad}"); return; }
+                        host.StartJoining(invite!);
+                    }
+                    else if (host.IsOnlineHost)
+                    {
+                        if (Shot("03-lobby-host")) return;
+                        if (!_announced && host.Hosting is { } hosting) { _announced = true; Log($"hosting on port {hosting.Port} code {hosting.Code}"); }
+                        Progress(); // waiting for the guest is not a stall
+                    }
                     break;
                 case DeckSelect deck when _sceneTime > 0.8:
                     var a = host.Args;
@@ -168,11 +194,19 @@ public partial class Autoplay : Node
                     _scene = null;
                     break;
                 case Match:
+                    if (host.Args.GetInt("drop-at-turn", 0) is var dropAt and > 0 && !_dropped && host.Session is Majik.Client.Session.Online.RemoteGameSession remote
+                        && host.ViewModel?.View is { } v && v.TurnNumber >= dropAt)
+                    {
+                        _dropped = true;
+                        Log($"dropping the link at turn {v.TurnNumber}");
+                        _ = remote.DropLink().AsTask();
+                    }
                     DriveMatch(host, delta);
                     break;
                 case GameOver over when _sceneTime > 0.8:
                     var r = host.LastResult!;
                     Log($"game {_gamesDone + 1} over: {r.Ended.Outcome} turn {r.FinalView.TurnNumber} seed {r.Options.Seed}");
+                    if (r.ConnectionText != null && r.Ended.Outcome == GameOutcome.Faulted) { Fail(7, $"online: {r.ConnectionText}"); return; }
                     if (r.Ended.Outcome == GameOutcome.Faulted) { Fail(3, $"engine fault: {r.Ended.FaultText}"); return; }
                     if (Shot($"90-game-over-{_gamesDone + 1}")) return;
                     _gamesDone++;
