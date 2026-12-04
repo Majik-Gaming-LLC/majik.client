@@ -14,6 +14,18 @@ public sealed class ScryfallImageCacheTests : IDisposable
     private ScryfallImageCache Cache(TimeSpan? batchWindow = null) =>
         new(_dir, _fake, (t, _) => { lock (_waits) _waits.Add(t); return Task.CompletedTask; }) { BatchWindow = batchWindow ?? TimeSpan.Zero };
 
+    /// <summary>A cache whose first lookup waits until <paramref name="names"/> names are queued,
+    /// so batching is tested without depending on how fast the machine queues them.</summary>
+    private ScryfallImageCache GatedCache(int names)
+    {
+        ScryfallImageCache cache = null!;
+        cache = new(_dir, _fake, (t, _) => { lock (_waits) _waits.Add(t); return Task.CompletedTask; })
+        {
+            BatchGate = async () => { while (cache.QueuedCount < names) await Task.Delay(1); },
+        };
+        return cache;
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_dir)) Directory.Delete(_dir, true);
@@ -90,7 +102,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
     {
         var names = Enumerable.Range(1, 30).Select(i => $"Card {i}").ToList();
         foreach (var n in names) _fake.Card(n);
-        using var cache = Cache(TimeSpan.FromMilliseconds(30));
+        using var cache = GatedCache(30);
 
         var paths = await Task.WhenAll(names.Select(n => cache.GetAsync(n)));
 
@@ -104,7 +116,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
     {
         var names = Enumerable.Range(1, 80).Select(i => $"Card {i}").ToList();
         foreach (var n in names) _fake.Card(n);
-        using var cache = Cache(TimeSpan.FromMilliseconds(30));
+        using var cache = GatedCache(80);
 
         await Task.WhenAll(names.Select(n => cache.GetAsync(n)));
 
