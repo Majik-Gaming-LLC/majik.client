@@ -27,6 +27,8 @@ param(
     [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'
+# `pwsh -File ... -Decks Yawg,Burn` passes one string, not an array.
+$Decks = @($Decks | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $repo = Split-Path $PSScriptRoot -Parent
 $godot = Join-Path $PSScriptRoot 'godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe'
 if (-not (Test-Path $godot)) { throw "Godot not found; run tools/get-godot.ps1 first." }
