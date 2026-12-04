@@ -51,6 +51,15 @@ public static class LayoutAudit
         {
             if (match.HiddenHandRect is { } hh)
                 nodes.Add(new AuditNode("OppHandRow", AuditRole.Other, new Box(hh.Position.X, hh.Position.Y, hh.Size.X, hh.Size.Y)) { Area = "hidden-hand" });
+            // #77: the floating preview, the card it previews and the action cluster (preview-clear).
+            static Box B(Rect2 r) => new(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+            nodes.Add(new AuditNode("ActionCluster", AuditRole.Other, B(match.ClusterRect)) { Area = LayoutAuditRules.ActionClusterArea });
+            if (match.PreviewShown is { } shown)
+            {
+                nodes.Add(new AuditNode(PathOf(match.PreviewLayer), AuditRole.Other, B(shown.Overlay)) { Area = LayoutAuditRules.PreviewOverlayArea });
+                if (shown.Anchor is { } anchor)
+                    nodes.Add(new AuditNode("Preview#anchor", AuditRole.Other, B(anchor)) { Area = LayoutAuditRules.PreviewAnchorArea });
+            }
             var i = 0;
             foreach (var (from, to) in match.Arrows.GlobalSegments())
                 nodes.Add(new AuditNode($"Arrow{i++}", AuditRole.Other, new Box(0, 0, 0, 0)) { Segment = (from.X, from.Y, to.X, to.Y) });
@@ -113,7 +122,8 @@ public static class LayoutAudit
             if (ctx.Match?.AreaName(c) is { } area && !(c is CardNode { Visible: false }))
             {
                 ctx = ctx with { Area = area };
-                if (area == "preview") o.Add(new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c)) { Area = area });
+                // #77: the preview floats over the board (and its arrows), under modals.
+                if (area == "preview") o.Add(new AuditNode(PathOf(c), AuditRole.Other, BoxOf(c)) { Area = area, Overlay = true });
             }
             // A hand card's name tab is printed on the card but is the client's own label: audit it.
             if (ctx.OnCard && c is Label tabLabel && c.HasMeta("audit_area") && tabLabel.Text.Length > 0

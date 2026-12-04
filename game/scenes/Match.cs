@@ -30,6 +30,7 @@ public partial class Match : Control
     private Label _stackInfo = null!;
     private LogPanel _log = null!;
     private PreviewPanel _preview = null!;
+    private Label _previewHint = null!;
     private ArenaSurface _arena = null!;
     private Control _oppLands = null!, _yourLands = null!;
     private Control _oppFront = null!;
@@ -151,12 +152,15 @@ public partial class Match : Control
         _oppHand = new OppHandRow();
         AddChild(_oppHand);
 
-        // ── Left: opponent plate, enlarged card, your plate ─────────────
+        // ── Left: opponent plate, the hover hint, your plate ────────────
+        // (#77: the enlarged card floats beside the hovered card, over the board.)
         OppPlate = new PlayerPlate(false);
         YourPlate = new PlayerPlate(true);
-        _preview = new PreviewPanel().Expand(true, true);
-        _preview.Changed += () => { if (Vm?.View != null) UpdateGlass(); };
-        var left = VBox(14, OppPlate, _preview, YourPlate, new Control().MinSize(0, 18)).MinSize(200, 0);
+        _previewHint = Label("Hover any card to enlarge it", V.Muted, HorizontalAlignment.Center, wrap: true);
+        _previewHint.CustomMinimumSize = new Vector2(180, 0);
+        var hintRoom = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
+        hintRoom.AddChild(_previewHint);
+        var left = VBox(14, OppPlate, hintRoom, YourPlate, new Control().MinSize(0, 18)).MinSize(Tokens.LeftColumn, 0);
 
         // ── Centre: the battlefield rows and the hand band ──────────────
         Control Region(float h) => new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0, h) };
@@ -235,7 +239,7 @@ public partial class Match : Control
         Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
         Board.CardClicked += (node, button) =>
         {
-            if (button == MouseButton.Right) { _preview.Show(node.Face); return; }
+            if (button == MouseButton.Right) { _preview.Show(node.Face, node); return; }
             if (!Vm.IsSubmitting) _controller.CardClicked(node);
         };
         Board.HoverChanged += OnBoardHover;
@@ -250,6 +254,9 @@ public partial class Match : Control
         // Damage numbers and the game-over dim sit over the board, under modals (#22).
         _cueLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(_cueLayer);
+        // The floating preview (#77): over the board, its arrows and cues, under modals.
+        _preview = new PreviewPanel { KeepClear = PreviewKeepClear, AnchorRect = AnchorRect }.Full();
+        AddChild(_preview);
         ModalLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(new ConnectionBanner());
         AddChild(ModalLayer);
@@ -277,7 +284,8 @@ public partial class Match : Control
 
     private void OnBoardHover(CardNode? node)
     {
-        if (node != null) _preview.Show(node.Face);
+        // The preview floats beside the hovered card and goes when the pointer leaves it.
+        _preview.Show(node?.Face, node);
         var stackHover = node is { Zone: BoardZone.Stack } ? node.Key : (Guid?)null;
         if (stackHover != _hoverStack)
         {
@@ -581,7 +589,7 @@ public partial class Match : Control
     {
         yield return OppPlate.GetGlobalRect();
         yield return YourPlate.GetGlobalRect();
-        foreach (var r in _preview.TextRects) yield return r;
+        yield return _previewHint.GetGlobalRect();
         if (_stackCaption.Visible) yield return _stackCaption.GetGlobalRect().Merge(_stackInfo.GetGlobalRect());
         yield return _log.GetGlobalRect();
         yield return Cluster.GetGlobalRect();
@@ -610,8 +618,53 @@ public partial class Match : Control
     /// <summary>The opponent's card backs and count, global (layout audit).</summary>
     public Rect2? HiddenHandRect => _oppHand.OccupiedGlobal;
 
-    /// <summary>The audit area a control is: "preview" or "log".</summary>
+    /// <summary>The name the preview shows, or null (scenario state).</summary>
     public string? PreviewName => _preview.ShownName;
+
+    /// <summary>The floating preview's layer (layout audit, #77: its own text is under it).</summary>
+    public Control PreviewLayer => _preview;
+
+    /// <summary>Layout audit (#77): the floating preview as drawn and the card it previews (global), or null.</summary>
+    public (Rect2 Overlay, Rect2? Anchor)? PreviewShown => _preview.Shown;
+
+    // What the floating preview never covers (#77): the action cluster (the prompt's words, the
+    // phase stops, the buttons), the log column and the stack's caption and info line.
+    private IEnumerable<Rect2> PreviewKeepClear()
+    {
+        yield return Cluster.GetGlobalRect();
+        if (_log.Visible) yield return _log.GetGlobalRect();
+        if (Vm?.View is { Stack.Count: > 0 } && _stackInfo.Visible)
+            yield return _stackCaption.GetGlobalRect().Merge(_stackInfo.GetGlobalRect());
+    }
+
+    // The hovered card where it settles (a hand card rises and grows on hover), as drawn: its
+    // layout target turned by its rotation, in global coordinates, with its glow ring.
+    private static Rect2 AnchorRect(Control c)
+    {
+        if (c is not CardNode { Target: { } target } card || card.GetParent() is not CanvasItem parent) return Drawn(c);
+        var r = target.Rect;
+        var centre = new Vector2(r.CentreX, r.CentreY);
+        var turn = Mathf.DegToRad(target.RotationDegrees);
+        var xf = parent.GetGlobalTransformWithCanvas();
+        var corners = new[] { new Vector2(r.X, r.Y), new Vector2(r.Right, r.Y), new Vector2(r.X, r.Bottom), new Vector2(r.Right, r.Bottom) }
+            .Select(p => xf * (centre + (p - centre).Rotated(turn))).ToList();
+        var min = new Vector2(corners.Min(p => p.X), corners.Min(p => p.Y));
+        var max = new Vector2(corners.Max(p => p.X), corners.Max(p => p.Y));
+        return new Rect2(min, max - min).Grow(Tokens.RingWidth + 1);
+    }
+
+    private static Rect2 Drawn(Control c)
+    {
+        var t = c.GetGlobalTransformWithCanvas();
+        var s = c.Size;
+        var corners = new[] { t * Vector2.Zero, t * new Vector2(s.X, 0), t * new Vector2(0, s.Y), t * s };
+        var min = new Vector2(corners.Min(p => p.X), corners.Min(p => p.Y));
+        var max = new Vector2(corners.Max(p => p.X), corners.Max(p => p.Y));
+        return new Rect2(min, max - min);
+    }
+
+    /// <summary>The action cluster, global (layout audit, #77).</summary>
+    public Rect2 ClusterRect => Cluster.GetGlobalRect();
 
     public string? AreaName(Control c) => c == _preview.Card ? "preview" : c == _log ? "log" : null;
 

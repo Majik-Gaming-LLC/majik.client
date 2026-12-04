@@ -15,6 +15,9 @@ public partial class ManaPips : Control
         MouseFilter = MouseFilterEnum.Ignore;
     }
 
+    /// <summary>The pip letters' font instead of <see cref="NightglassTheme.PipFont"/> (the preview's MSDF copy, #77).</summary>
+    public Font? PipFont { get; set; }
+
     /// <summary>Pip diameter in pixels.</summary>
     public float PipSize
     {
@@ -40,7 +43,7 @@ public partial class ManaPips : Control
         var font = GetThemeDefaultFont();
         var y = (Size.Y - _size) / 2;
         for (var i = 0; i < _symbols.Count; i++)
-            DrawPip(this, font, _symbols[i], new Vector2(i * (_size + 2) + _size / 2, y + _size / 2), _size);
+            DrawPip(this, font, _symbols[i], new Vector2(i * (_size + 2) + _size / 2, y + _size / 2), _size, PipFont);
     }
 
     public static Color ColourOf(char c) => c switch
@@ -54,9 +57,9 @@ public partial class ManaPips : Control
     };
 
     /// <summary>One pip centred at <paramref name="c"/>.</summary>
-    public static void DrawPip(CanvasItem on, Font font, ManaSymbol s, Vector2 c, float size)
+    public static void DrawPip(CanvasItem on, Font font, ManaSymbol s, Vector2 c, float size, Font? pipFont = null)
     {
-        font = NightglassTheme.PipFont ?? font;
+        font = pipFont ?? NightglassTheme.PipFont ?? font;
         var r = size / 2;
         on.DrawCircle(c, r + 0.8f, Tokens.ManaRim, true, -1, true);
         if (s.Colours.Length >= 2)

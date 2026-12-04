@@ -126,29 +126,52 @@ public partial class LogPanel : PanelContainer
         string.IsNullOrEmpty(name) ? text : text.Replace(name, $"[color=#{colour.ToHtml(false)}]{name}[/color]");
 }
 
-/// <summary>The enlarged card on hover, at the left.</summary>
+/// <summary>
+/// The enlarged card on hover (#77, owner decision 2026-12-03): it floats beside the hovered card,
+/// on whichever side has room (<see cref="Majik.Client.Ui.Layout.PreviewPlacement"/>: right first,
+/// vertically centred on it, inside the window), about 1.7 times the old docked preview
+/// (<see cref="Tokens.PreviewFloatScale"/> x <see cref="Tokens.PreviewDocked"/>), over the board
+/// and under modals. It never covers the hovered card or <see cref="KeepClear"/> (the action
+/// cluster, the log column, the stack's words);
+/// with too little room it shrinks. The note (face-down, on the stack, what changed) travels under
+/// the card. Its text is drawn in MSDF fonts (<see cref="NightglassTheme.PreviewTheme"/>), so it
+/// stays sharp at this size.
+/// </summary>
 public partial class PreviewPanel : Control
 {
     private readonly CardNode _card = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false, Preview = true };
-    private readonly Label _hint;
+    private readonly Label _note = Label("", V.Small, HorizontalAlignment.Center, wrap: true);
+    private readonly Panel _notePanel = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+    private Control? _anchor;
+    private Rect2 _placedFor;
+
+    /// <summary>Between the card and the note under it.</summary>
+    private const float NoteGap = 8;
 
     public PreviewPanel()
     {
         MouseFilter = MouseFilterEnum.Ignore;
         AddChild(_card);
-        _card.FrameHeightChanged += () => Callable.From(Layout).CallDeferred();
-        _hint = Label("Hover any card to enlarge it", V.Muted, HorizontalAlignment.Center, wrap: true);
-        AddChild(_hint);
-        _note.Visible = false;
-        AddChild(_note);
-        Resized += Layout;
+        _card.FrameHeightChanged += () => Callable.From(Place).CallDeferred();
+        // The note's panel is the theme's info panel, laid out by hand (an autowrapped label in a
+        // container can report its height from a narrow first pass and stretch the panel).
+        _notePanel.ThemeTypeVariation = V.Info;
+        // Clipped, so its minimum height is not a narrow pass's wrap: NoteHeight sizes it to the text.
+        _note.ClipText = true;
+        _notePanel.AddChild(_note);
+        AddChild(_notePanel);
+        Resized += Place;
     }
 
     /// <summary>The card the preview shows (what an arrow must not cross).</summary>
     public Control Card => _card;
 
-    /// <summary>Where the preview's visible text sits (the hint, the note under the card), global rects.</summary>
-    public IEnumerable<Rect2> TextRects => new[] { _hint, _note }.Where(l => l.Visible).Select(l => l.GetGlobalRect());
+    /// <summary>Global rects the preview never covers (the action cluster, the log column).</summary>
+    public Func<IEnumerable<Rect2>>? KeepClear { get; set; }
+
+    /// <summary>The hovered card's rect as the preview avoids it (global; its final place, so a hand
+    /// card rising on hover is never covered); null when nothing is shown.</summary>
+    public Func<Control, Rect2>? AnchorRect { get; set; }
 
     /// <summary>What the preview shows changed (its text may have moved).</summary>
     public event Action? Changed;
@@ -156,70 +179,142 @@ public partial class PreviewPanel : Control
     /// <summary>The name the preview shows now, null when it shows none (scenario state).</summary>
     public string? ShownName => _card.Visible ? _card.Face.Name : null;
 
-    public void Show(Majik.Client.Ui.Board.CardFace? face)
+    /// <summary>Audit (#77): the floating preview as drawn (card and note, global), the card it
+    /// previews, or null when nothing is shown.</summary>
+    public (Rect2 Overlay, Rect2? Anchor)? Shown => !_card.Visible ? null
+        : (_notePanel.Visible ? CardRect.Merge(_notePanel.GetGlobalRect()) : CardRect,
+           _anchor != null && IsInstanceValid(_anchor) ? _placedFor : null);
+
+    private Rect2 CardRect
     {
+        get
+        {
+            var t = _card.GetGlobalTransformWithCanvas();
+            return new Rect2(t.Origin, new Vector2(CardNode.Canonical.X, _card.FrameHeight) * t.Scale);
+        }
+    }
+
+    /// <summary>Show <paramref name="face"/> beside <paramref name="anchor"/> (the hovered card), or
+    /// hide the preview (null).</summary>
+    public void Show(Majik.Client.Ui.Board.CardFace? face, Control? anchor = null)
+    {
+        _anchor = anchor;
         // A face-down permanent: its controller looks at the real card (CR 708.6); anyone else
         // sees the back and what it is (a 2/2 creature), never more.
-        _note.Visible = face is { IsFaceDown: true };
-        _note.Text = face?.Peek != null ? "Face-down: only you can see this" : "Face-down permanent: a creature with no name";
+        var note = face is { IsFaceDown: true }
+            ? face.Peek != null ? "Face-down: only you can see this" : "Face-down permanent: a creature with no name"
+            : null;
         if (face?.Peek is { } peek) face = peek;
-        // An ability on the stack: its source card in full (the stack entry carries no ability
-        // text of its own), and what is on the stack under it.
         // An ability on the stack: with its text, the ability itself over its card (all of the
         // text); without, its source card in full.
         _card.AbilityTextLines = 12;
         if (face?.Source is { } source)
         {
-            _note.Visible = true;
-            _note.Text = $"On the stack: {face.Name} ({face.TypeLine.ToLowerInvariant()})";
+            note = $"On the stack: {face.Name} ({face.TypeLine.ToLowerInvariant()})";
             if (face.RulesText.Length == 0) face = source;
         }
-        if (face == null || (face.IsHidden && !face.IsFaceDown))
+        if (face == null || (face.IsHidden && !face.IsFaceDown) || anchor == null)
         {
-            _card.Visible = false;
-            _hint.Visible = true;
-            _note.Visible = false;
-            Changed?.Invoke();
+            Clear();
             return;
         }
-        // The frame may grow downward to the panel's room (canonical pixels at the preview's width).
-        var w0 = Mathf.Min(Size.X, Tokens.CardPreview.X);
-        var room0 = Size.Y - 8 - (_note.Visible ? 46 : 0);
-        _card.PreviewMaxHeight = w0 > 0 ? room0 * CardNode.Canonical.X / w0 : CardNode.Canonical.Y;
+        // What differs from the printed card: the current P/T, keywords gained (#3785).
+        note ??= face.StateNote;
+        _note.Text = note ?? "";
+        _notePanel.Visible = note != null;
+        // The frame grows downward to show the whole rules text: as tall as the window holds at
+        // the old preview's width (placement then scales the card to fit).
+        var room = Size.Y - Majik.Client.Ui.Layout.PreviewPlacement.Margin * 2 - NoteHeight(Tokens.PreviewDocked);
+        _card.PreviewMaxHeight = Mathf.Max(CardNode.Canonical.Y, room * CardNode.Canonical.X / Tokens.PreviewDocked);
         _card.SetFace(face);
         _card.SetLook(Majik.Client.Ui.Board.CardGlow.None, false);
-        // Current values that differ from the printed card (the plaque shows the current P/T).
-        // What differs from the printed card: the current P/T, keywords gained (#3785).
-        if (!_note.Visible && face.StateNote is { } state)
-        {
-            _note.Visible = true;
-            _note.Text = state;
-        }
         _card.Visible = true;
-        _hint.Visible = false;
-        Layout();
+        _placedFor = default;
+        Place();
         Changed?.Invoke();
     }
 
-    private readonly Label _note = Label("", V.Small, HorizontalAlignment.Center, wrap: true);
-
-    private void Layout()
+    private void Clear()
     {
-        var w = Mathf.Min(Size.X, Tokens.CardPreview.X);
-        var h = w * _card.FrameHeight / CardNode.Canonical.X;
-        var room = Size.Y - 8 - (_note.Visible ? 46 : 0);
-        if (h > room)
+        var was = _card.Visible;
+        _anchor = null;
+        _card.Visible = false;
+        _notePanel.Visible = false;
+        if (was) Changed?.Invoke();
+    }
+
+    // The info panel's box (its margins are the note's padding).
+    private StyleBox NoteBox => GetThemeStylebox("panel", V.Info);
+
+    // The note's height at a width: its wrapped text plus the panel's margins.
+    private float NoteHeight(float width)
+    {
+        if (!_notePanel.Visible || _note.Text.Length == 0) return 0;
+        var box = NoteBox;
+        var inner = width - box.GetMinimumSize().X;
+        var font = _note.GetThemeFont("font");
+        var size = _note.GetThemeFontSize("font_size");
+        // The measure leaves out line spacing, and the label may wrap a little earlier: a line of slack.
+        var lines = Mathf.CeilToInt(font.GetMultilineStringSize(_note.Text, HorizontalAlignment.Center, inner, size).Y / font.GetHeight(size)) + 1;
+        return Mathf.Ceil(lines * (font.GetHeight(size) + _note.GetThemeConstant("line_spacing")) + box.GetMinimumSize().Y);
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!_card.Visible || _anchor == null) return;
+        // The hovered card left the board: nothing to show beside.
+        if (!IsInstanceValid(_anchor) || !_anchor.IsVisibleInTree()) Clear();
+        // The hovered card settles after the hover (a hand card rises): follow its final place.
+        else if (!Same(AnchorOf(_anchor), _placedFor)) Place();
+    }
+
+    private static bool Same(Rect2 a, Rect2 b) => a.Position.DistanceTo(b.Position) < 0.5f && a.Size.DistanceTo(b.Size) < 0.5f;
+
+    private Rect2 AnchorOf(Control anchor) => AnchorRect?.Invoke(anchor) ?? anchor.GetGlobalRect();
+
+    private void Place()
+    {
+        if (!_card.Visible) return;
+        if (_anchor == null || !IsInstanceValid(_anchor))
         {
-            h = room;
-            w = h * CardNode.Canonical.X / _card.FrameHeight;
+            Clear();
+            return;
         }
-        var x = (Size.X - w) / 2;
-        var y = Mathf.Max(0, (Size.Y - h) / 2);
-        _card.MoveTo(new Majik.Client.Ui.Layout.Placement(new Majik.Client.Ui.Layout.Box(x, y, w, h), 0, 0), false);
-        // Under the card (two lines fit in the narrow column), else over its bottom edge.
-        _note.Size = new Vector2(Size.X, 40);
-        _note.Position = new Vector2(0, Mathf.Min(y + h + 6, Size.Y - 40));
-        _hint.Position = new Vector2(0, y + h / 2 - 10);
-        _hint.Size = new Vector2(Size.X, 20);
+        var origin = GetGlobalRect().Position;
+        var window = new Majik.Client.Ui.Layout.Box(origin.X, origin.Y, Size.X, Size.Y);
+        var anchor = AnchorOf(_anchor);
+        _placedFor = anchor;
+        static Majik.Client.Ui.Layout.Box B(Rect2 r) => new(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+        var clear = (KeepClear?.Invoke() ?? []).Where(r => r.Size.X > 0 && r.Size.Y > 0).Select(B).ToList();
+        var width = Tokens.PreviewDocked * Tokens.PreviewFloatScale;
+        var height = width * _card.FrameHeight / CardNode.Canonical.X;
+        // The note is measured at the narrowest width the card may take (it only gets shorter wider).
+        // A P/T plaque hangs off the card's bottom corner (about 20 canonical px): the note goes under it.
+        var gap = NoteGap + (_card.PlaqueBadge != null ? 20 * width / CardNode.Canonical.X : 0);
+        var below = _notePanel.Visible ? gap + NoteHeight(Tokens.PreviewDocked * Majik.Client.Ui.Layout.PreviewPlacement.LastResort) : 0;
+        if (Majik.Client.Ui.Layout.PreviewPlacement.Place(window, B(anchor), clear, width, height, Tokens.PreviewDocked, below) is not { } spot)
+        {
+            _card.Visible = false;
+            _notePanel.Visible = false;
+            return;
+        }
+        var c = spot.Card;
+        _card.MoveTo(new Majik.Client.Ui.Layout.Placement(new Majik.Client.Ui.Layout.Box(c.X - origin.X, c.Y - origin.Y, c.Width, c.Height * CardNode.Canonical.Y / _card.FrameHeight), 0, 0), false);
+        if (_notePanel.Visible)
+        {
+            // The label wraps at the card's width, inside the panel's margins.
+            var box = NoteBox;
+            var innerWidth = c.Width - box.GetMinimumSize().X;
+            _note.CustomMinimumSize = new Vector2(innerWidth, 0);
+            _note.Position = new Vector2(box.GetMargin(Side.Left), box.GetMargin(Side.Top));
+            _note.Size = new Vector2(innerWidth, 1);
+            // The label's own wrap at this width decides its lines.
+            var inner = new Vector2(innerWidth, _note.GetLineCount() * (_note.GetLineHeight() + _note.GetThemeConstant("line_spacing")));
+            _note.Size = inner;
+            var noteHeight = inner.Y + box.GetMinimumSize().Y;
+            _notePanel.Position = new Vector2(c.X - origin.X, c.Bottom + gap * c.Width / width - origin.Y);
+            _notePanel.Size = new Vector2(c.Width, noteHeight);
+        }
+        Changed?.Invoke();
     }
 }

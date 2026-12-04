@@ -304,6 +304,14 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   13 px floor (`FontBodyMin`); smaller breaks the legibility audit at 1280x720. A covered hand card with an image never gets a name tab
   (its strip shows the printed name, or only the cost chip); a painted frame gets one only when
   the whole name fits, never a cut name (`Ui.Board.HandTab`, `TextFit`).
+- Hover preview (#77, owner decision 2026-12-03): `match/PreviewPanel` floats beside the hovered
+  card, over the board and arrows and under modals, about `Tokens.PreviewFloatScale` (1.7) times
+  the old docked preview (`Tokens.PreviewDocked`, 200), shrinking only to fit, and hides when the
+  hover ends. `Ui.Layout.PreviewPlacement` (pure, tested) puts it right of the card when there is
+  room, else left, centred on it vertically, inside the window, never over the hovered card, the
+  action cluster, the log column or the stack's words; the note (face-down, on the stack, what
+  changed) goes under it. The left column keeps the hint "Hover any card to enlarge it". Audit rule
+  `preview-clear` (hard); arrows and board text under the floating preview are not findings.
 - `Majik.Client.Ui.Layout`: `StackLayout` (anchored) centres the top object on the combat line
   at the right of the stack column, older objects fanning upward, all inside the column; the
   "On the stack" caption sits over the highest entry and the info line under the top card, or
@@ -336,7 +344,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   visibility or rect change inside the face re-bakes next frame; dim and casting tint are on the
   quad (no re-bake). Live overlays stay nodes and stay upright or axis-aligned (glow, rings,
   shadow, counter-rotated badges and upright name). The preview draws live (upright, growing
-  frame). Measured: about 0.7 ms per bake; a face costs about 1.3 MB (texture with mipmaps plus the
+  frame) in MSDF copies of the theme fonts (`NightglassTheme.PreviewTheme`, `PreviewPipFont`, #77),
+  so its text is sharp at any scale; board cards keep the mipmapped fonts. Measured: about 0.7 ms per bake; a face costs about 1.3 MB (texture with mipmaps plus the
   kept render target; resizing the viewport to free it redraws and re-bakes every frame); peak 20
   faces (26 MB) in Prowess v Burn, 71 (94 MB) in Eldrazi v Affinity; frame time unchanged
   (0.67-0.84 ms in the gallery). A viewport does not pass its window's theme on: the face sets
@@ -359,8 +368,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   back rank (lands) and front rank (creatures) bands and dashed ghost slots while a rank is empty;
   the active half a little brighter, the line flaring while attackers are declared and the
   defending half's window edges flashing on combat damage to a player. Reduce motion freezes the
-  energy and drops the flash. Soft glass sits behind each text block only (plates, preview hint and
-  note, stack text, log, action cluster: `Match.GlassBlocks`, at most `ArenaSurface.GlassMax`),
+  energy and drops the flash. Soft glass sits behind each text block only (plates, preview hint,
+  stack text, log, action cluster: `Match.GlassBlocks`, at most `ArenaSurface.GlassMax`),
   fading out over `Tokens.ArenaScrimEdge` (colour `ArenaScrim`, strength the look's `Scrim`). The
   layout audit reads contrast over the arena from the rendered frame (the median of a ring just
   outside each text rect) instead of a table gradient; other screens keep `TableBackground`.
