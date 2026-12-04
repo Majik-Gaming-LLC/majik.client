@@ -967,6 +967,16 @@ public static class DemoBoards
                 ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
                 ManaPayment = new ManaPaymentViewDto(null, lavamancer.InstanceId, "Grim Lavamancer", "{R}", "{R}", AutoPayAvailable: false),
             });
+        // Phyrexian mana (CR 107.4f, engine #4042): one toggle per pip, mana or 2 life, with the
+        // life total. Dismember's {B/P}{B/P} from a deck without black: the pips start on life.
+        var dismember = C("Dismember", "{1}{B/P}{B/P}", ["Instant"]);
+        yield return ("43f-pay-phyrexian", State(myField: [lavamancer, swiftspear, .. myLands]) with { PriorityPlayerId = null },
+            P(me, "ChooseManaCommand") with
+            {
+                ExpectedKinds = ["ChooseManaCommand", "CancelCastCommand"],
+                ManaPayment = new ManaPaymentViewDto(null, dismember.InstanceId, "Dismember", "{1}{B/P}{B/P}", "{1}{B/P}{B/P}", AutoPayAvailable: false,
+                    PhyrexianPips: ["{B/P}", "{B/P}"], LifeTotal: 17),
+            });
         // A target that is an ability on the stack (engine #3680, StackCandidateDto.Kind).
         var guideTrigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger") { SourceCardId = guide.InstanceId };
         var consign = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Consign to Memory") { Targets = [], IsBeingCast = true };

@@ -484,12 +484,16 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
 {
     private readonly List<Guid> _sources = new();
 
+    // CR 107.4f: Phyrexian pips, each paid with mana or 2 life (one toggle per pip). The engine
+    // never pays life unasked; when it says it cannot pay automatically, the pips start on life.
+    private readonly PhyrexianChoice _phyrexian = new(prompt.PhyrexianPips, lifeFirst: !prompt.CanAutoPay);
+
     public override void Enter()
     {
         // Scripted runs (autoplay, gallery) always show the payment prompt, and so does a cost the
         // engine cannot pay automatically (only a Treasure or a sacrifice source can pay it, an
         // attack tax, escalate): then you pick the sources, or cancel.
-        if (Screen.Settings.AutoPayMana && prompt.CanAutoPay && !Debug.Autoplay.Active && !Autoload.SessionHost.Instance.Args.Has("gallery"))
+        if (Screen.Settings.AutoPayMana && prompt.CanAutoPay && prompt.PhyrexianPips.Count == 0 && !Debug.Autoplay.Active && !Autoload.SessionHost.Instance.Args.Has("gallery"))
         {
             Cluster.Set("Paying mana", "");
             Cluster.SetPrimary("Paying", null);
@@ -501,7 +505,7 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
 
     public override void Refresh()
     {
-        if (!Screen.Settings.AutoPayMana || !prompt.CanAutoPay || Debug.Autoplay.Active || Autoload.SessionHost.Instance.Args.Has("gallery") || Vm.LastRejection != null) Show();
+        if (!Screen.Settings.AutoPayMana || !prompt.CanAutoPay || prompt.PhyrexianPips.Count > 0 || Debug.Autoplay.Active || Autoload.SessionHost.Instance.Args.Has("gallery") || Vm.LastRejection != null) Show();
     }
 
     private void Show()
@@ -515,6 +519,11 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
             .Select(id => View.You.Battlefield.FirstOrDefault(c => c.InstanceId == id) is { } c ? (NameOf(id), c.ProducedManaColors) : (NameOf(id), ""))
             .ToList();
         var info = ManaPick.ChosenLine(chosen, prompt.Raw.ManaPayment?.RemainingCost) ?? prompt.Remaining;
+        if (_phyrexian.Any)
+        {
+            ShowPhyrexian(heading, info);
+            return;
+        }
         Cluster.Set(heading,
             prompt.CanAutoPay ? "Pay automatically, or click your lands and other mana sources to choose them."
                 // The prompt carries no reason today (ManaPaymentViewDto has none).
@@ -531,6 +540,29 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
         Cluster.SetSecondary(actions.ToArray());
     }
 
+    /// <summary>A cost with Phyrexian pips: a toggle per pip (mana or 2 life), then pay; the mana
+    /// part is paid automatically unless sources are chosen.</summary>
+    private void ShowPhyrexian(string heading, string? info)
+    {
+        var life = prompt.LifeTotal;
+        var line = _phyrexian.Line(life) + (info == null ? "" : "  ·  " + info);
+        Cluster.Set(heading, "Choose mana or 2 life for each Phyrexian symbol, then pay. Click your mana sources to choose them yourself.",
+            ManaBbcode.Pips(line));
+        var pay = _phyrexian.CanPay(life)
+            ? (Action)(() => Submit(_sources.Count > 0 ? Intents.PayMana(_sources, _phyrexian.LifePips) : Intents.AutoPayMana(_phyrexian.LifePips)))
+            : null;
+        Cluster.SetPrimary((_sources.Count > 0 ? $"Pay with {_sources.Count} chosen" : "Pay") + "  ·  Space", pay);
+        var actions = new List<SecondaryAction>();
+        for (var i = 0; i < _phyrexian.Pips.Count; i++)
+        {
+            var pip = i;
+            actions.Add(new SecondaryAction(_phyrexian.Label(pip), () => { _phyrexian.Toggle(pip); Show(); }, Toggled: _phyrexian.IsLife(pip),
+                Tooltip: "Pay this symbol with one mana of its colour or with 2 life"));
+        }
+        if (prompt.CanCancel) actions.Add(new SecondaryAction("Cancel  ·  Esc", () => Submit(Intents.CancelCast())));
+        Cluster.SetSecondary(actions.ToArray());
+    }
+
     public override void Cancel()
     {
         if (prompt.CanCancel) Submit(Intents.CancelCast());
@@ -540,7 +572,7 @@ public sealed class ManaController(MatchScreen screen, PayManaPrompt prompt) : P
     // anywhere else Space pays with what is chosen.
     public override void Primary()
     {
-        if (!prompt.CanAutoPay && Screen.GetViewport().GuiGetFocusOwner() is CardNode { Card: { Highlight: CardHighlight.Selectable } } node
+        if ((!prompt.CanAutoPay || _phyrexian.Any) && Screen.GetViewport().GuiGetFocusOwner() is CardNode { Card: { Highlight: CardHighlight.Selectable } } node
             && node.Zone == BoardZone.Battlefield)
         {
             CardClicked(node);

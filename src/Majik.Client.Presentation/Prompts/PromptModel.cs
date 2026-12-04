@@ -125,6 +125,12 @@ public sealed record PayManaPrompt(PromptDto Raw, bool CanCancel) : PromptModel(
     /// <summary>Whether "Pay automatically" pays the cost (the engine says; true without a view).</summary>
     public bool CanAutoPay => Payment?.AutoPayAvailable ?? true;
 
+    /// <summary>CR 107.4f: the cost's Phyrexian pips ("{B/P}"), each paid with mana or 2 life (engine #4042).</summary>
+    public IReadOnlyList<string> PhyrexianPips => Payment?.PhyrexianPips ?? [];
+
+    /// <summary>The payer's life total, sent with Phyrexian pips (CR 119.4).</summary>
+    public int? LifeTotal => Payment?.LifeTotal;
+
     /// <summary>What is being paid for: the stack entry it will have, and its card.</summary>
     public (Guid? StackEntryId, Guid SourceCardId)? PaysFor => Payment is { } p ? (p.StackEntryId, p.SourceCardId) : null;
 }

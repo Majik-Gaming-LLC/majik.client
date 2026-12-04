@@ -34,6 +34,7 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         ["Yawg"] =
         [
             ("x: Toxic Deluge", ["Toxic Deluge"]),
+            ("x: Assaultron Invader", ["Assaultron Invader"]),
             ("notice: Cannot cast", ["Toxic Deluge"]),
             ("modes: Sheoldred's Edict", ["Sheoldred's Edict"]),
             ("ability: Grist, the Hunger Tide|ability 1 (+1)", ["Grist, the Hunger Tide"]),
@@ -52,11 +53,11 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
 
     /// <summary>Facts an engine defect keeps out of reach, by the human's deck: printed in the
     /// output, not required, and a failure once reached (then move them to <see cref="Required"/>).
-    /// Walking Ballista (the deck's Assaultron Invader) is cast with X = 0, no X prompt and no
-    /// payment, whatever mana is open, and its cast option reads {X} for {X}{X}.</summary>
+    /// None today: Walking Ballista's (the deck's Assaultron Invader) X prompt is reached since the
+    /// engine moved past 60961172c.</summary>
     private static readonly Dictionary<string, string[]> EngineGaps = new()
     {
-        ["Yawg"] = ["x: Assaultron Invader"],
+        ["Yawg"] = [],
         ["Burn"] = [],
     };
 
