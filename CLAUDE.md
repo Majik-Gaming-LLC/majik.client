@@ -507,6 +507,17 @@ dotnet build Majik.Client.sln
 tools/export-windows.ps1                               # needs export templates (not downloaded)
 ```
 
+## Releasing
+
+- Bump `application/file_version` and `product_version` in `game/export_presets.cfg`, export with
+  `tools/export-windows.ps1`, zip `dist/windows/` (README.txt, LICENSE, NOTICE, Majik.exe, Majik.pck
+  and the data folder; no card images), then publish only with `tools/release/publish-release.ps1`.
+- Every release carries the trademark notice (owner rule, 2026-12-04), both in `README.txt` inside the
+  zip and on the GitHub release page: "Magic: The Gathering is a trademark of Wizards of the Coast.
+  Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast." The script refuses
+  a zip whose README.txt lacks it, adds it to the notes if missing, and checks the published zip is
+  byte-for-byte the tested one.
+
 ## Tests
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the
