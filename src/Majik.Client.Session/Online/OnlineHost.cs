@@ -72,6 +72,9 @@ public sealed class OnlineHost : IAsyncDisposable
 
     public Invite InviteFor(HostAddress address) => new(address.Address, Port, Code);
 
+    /// <summary>Test seam: the forwarder for the admitted guest.</summary>
+    internal HostForwarder? ForwarderForTest { get { lock (_lock) return _forwarder; } }
+
     /// <summary>Completes when a friend is admitted and the engine is running.</summary>
     public Task<HostedGame> GameStarted => _started.Task;
 
@@ -79,7 +82,7 @@ public sealed class OnlineHost : IAsyncDisposable
     /// to learn the result (a new hosted game needs the port; the app is quitting).</summary>
     public void StopLingering()
     {
-        try { _linger.Cancel(); } catch (ObjectDisposedException) { }
+        lock (_lingerLock) if (!_lingerDisposed) _linger.Cancel();
         try { _listener.Dispose(); } catch { }
     }
 
@@ -92,6 +95,15 @@ public sealed class OnlineHost : IAsyncDisposable
         HostForwarder? forwarder;
         GameHost? game;
         lock (_lock) (forwarder, game) = (_forwarder, _game);
+        // The host's seat can see the end a moment before the forwarder has queued it for the
+        // guest: let the forwarder catch up, so the end is kept for a guest who is away.
+        if (forwarder != null && Volatile.Read(ref _hostSawEnd))
+        {
+            try { await forwarder.Completion.WaitAsync(TimeSpan.FromSeconds(5), _time).ConfigureAwait(false); }
+            catch (TimeoutException) { }
+        }
+        // A guest that quit while reconnecting said goodbye over a dead link: the host lingers
+        // for it up to ResumeGrace (or until StopLingering).
         if (forwarder is { State: ConnectionState.Ended } && !forwarder.EndSettled.IsCompleted)
         {
             try { await forwarder.EndSettled.WaitAsync(WireConstants.ResumeGrace, _time, _linger.Token).ConfigureAwait(false); }
@@ -102,6 +114,7 @@ public sealed class OnlineHost : IAsyncDisposable
         if (forwarder != null) await forwarder.DisposeAsync().ConfigureAwait(false);
         if (game != null) await game.DisposeAsync().ConfigureAwait(false);
         _started.TrySetCanceled();
+        lock (_lingerLock) { _linger.Dispose(); _lingerDisposed = true; }
     }
 
     private async Task AcceptLoopAsync()
@@ -138,6 +151,9 @@ public sealed class OnlineHost : IAsyncDisposable
 
     private int _pending;
     private readonly CancellationTokenSource _linger = new();
+    private readonly object _lingerLock = new();
+    private bool _lingerDisposed;
+    private bool _hostSawEnd;
 
     private async Task AdmitAsync(Socket peer)
     {
@@ -211,7 +227,12 @@ public sealed class OnlineHost : IAsyncDisposable
     {
         public Guid ViewerId => seat.ViewerId;
         public GameStateDto? GetState() => seat.GetState();
-        public bool TryDequeue(out SessionMessage message) => seat.TryDequeue(out message);
+        public bool TryDequeue(out SessionMessage message)
+        {
+            if (!seat.TryDequeue(out message)) return false;
+            if (message is EndedMessage) Volatile.Write(ref owner._hostSawEnd, true);
+            return true;
+        }
         public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default) => seat.SubmitAsync(command, ct);
         public Task ConcedeAsync() => seat.ConcedeAsync();
         public ValueTask DisposeAsync() => owner.DisposeAsync();
