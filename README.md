@@ -1,53 +1,104 @@
 # majik.client
 
-Desktop client for **Majik**, an open-source Magic: The Gathering rules engine. Runs the
-engine in-process and plays against the built-in bot. Built with Godot 4 (.NET) on top of two
-plain .NET libraries.
+Desktop client for **Majik**, an open-source Magic: The Gathering rules engine. It is a Godot 4
+(.NET) app that runs the engine in the same process. Play against the built-in bot on your own
+computer, or play a friend online (one player's computer hosts the game; there is no server).
 
-Status: M1. Play against the heuristic bot: menu, deck select, match, game over. Every
-prompt the engine raises has a screen.
+This is an early alpha: some cards are not implemented and some rules may be wrong. Status and
+plans live on the [project board](https://github.com/users/bg9m9r/projects/4).
+
+## Download
+
+Windows builds are on the [releases page](https://github.com/bg9m9r/majik.client/releases). Unzip
+anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so Windows may show
+"Windows protected your PC": choose "More info", then "Run anyway".
+
+## Playing
+
+- **Play against the bot**: pick one of the built-in decks, then the bot's deck. The bot uses the
+  heuristic policy. Every prompt the engine raises has a screen.
+- **Play a friend**: see below.
+- **Decks**: the built-in decks only (25 archetypes, for example Burn, Prowess, Yawgmoth, Boros
+  Energy, Affinity, Azorius Control). There is no deck builder yet.
+- **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
+  image cache. Window mode, full control, phase stops, your online name and the online port are
+  kept as well. They live in `settings.cfg` in the Godot user folder.
+- **Keys**: Space is the big button (pass, attack, confirm), Esc cancels or closes, L hides or
+  shows the log. Tab or an arrow key moves focus between cards you can act on, Enter acts on the
+  focused card.
+
+### Play a friend
+
+One player hosts, the other joins. The host's client runs the game and the guest's client shows
+its own seat of it, so the host's computer holds the whole game: play with people you trust.
+
+- **Both** need the same build. The handshake compares the client version and a fingerprint of the
+  engine and card pool, and refuses a mismatch with a readable reason.
+- **Host:** Play a friend > Host a game > pick a deck. The lobby shows an invite per address of
+  that computer, `address:port#code` (for example `100.101.1.2:42420#K7FQ2M`: a six-character
+  random code), Tailscale and ZeroTier addresses first. Send one to your friend.
+- **Join:** Play a friend > Join a game > pick a deck > paste the invite.
+- **Reaching each other:** the easiest way is Tailscale (or ZeroTier) on both computers, using the
+  host's Tailscale address. Otherwise the host forwards TCP port 42420 (setting `online.port`) on
+  their router and shares their public address. Windows may ask the host to allow Majik on the
+  network: allow it for private networks.
+- **Drops:** a lost link waits 90 seconds for the player to reconnect (a banner counts down); after
+  that the missing player loses. A player who quits ends the game at once.
+- `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N]` plays a host and a guest over loopback as a
+  check.
+
+### Card images
+
+Images come from [Scryfall](https://scryfall.com) the first time a card is shown and are cached in
+the Godot user folder (`%APPDATA%/Majik/cache/cards` on Windows), never in this repository. Requests
+carry only the card name, a `MajikClient/0.1` User-Agent and an Accept header, at most 10 a second.
+Without a network, or with the setting off, or with `--offline`, every card is drawn as a plain
+frame (colour gradient, name bar, art window, P/T plaque). No card art is committed anywhere in
+this repo: not in the source, tests, goldens or screenshots.
+
+### Fonts
+
+The theme uses Inter for body text and Marcellus / Marcellus SC for names, numbers and headlines.
+They ship in `game/assets/fonts/` under the SIL Open Font License 1.1 (licence texts beside them)
+and are exported with the game.
 
 ## Layout
 
 ```
 Majik.Client.sln
-src/Majik.Client.Session/         IGameSession, GameHost (engine on a background task), LocalGameSession
-src/Majik.Client.Presentation/    MatchViewModel (Pump), MatchView, prompt models, Intents, card text,
-                                  ScryfallImageCache (no Godot)
-src/Majik.Client.Ui/              Godot-free UI logic: layouts, card faces, selections, auto-pass
-game/                             Godot 4.7.2 .NET project (scenes, theme, match screen, debug tools)
-tests/Majik.Client.Session.Tests/
-tests/Majik.Client.Presentation.Tests/
-tests/Majik.Client.Ui.Tests/
-tools/                            get-godot.ps1, run.ps1, export-windows.ps1
+game/                             Godot 4.7.2 .NET project: scenes, theme, match screen, debug tools
+src/Majik.Client.Ui/              Godot-free UI logic: layouts, card faces, selections, auto-pass, audit rules
+src/Majik.Client.Presentation/    view model, prompt models, intents, card text, Scryfall image cache (no Godot)
+src/Majik.Client.Session/         IGameSession; GameHost (engine on a background task); LocalGameSession;
+                                  Online/ (host, guest, invite, handshake, wire protocol)
+tests/                            xUnit tests per library, UiScenarios, golden images
+tools/                            get-godot, run, export-windows, visual-check, online-smoke, release/
 ```
 
-## Prerequisites
-
-- .NET SDK 10.0.104 or later feature band (see `global.json`).
-- A checkout of [`majik.core`](https://github.com/bg9m9r/majik) **beside** this repo
-  (`../majik.core`). The client references `Majik.Core`, `Majik.Core.Api` and `Majik.Bot`
-  from it by `ProjectReference`. In the umbrella repo both are submodules, so this holds.
+The Godot project renders view state and raises intents on the main thread. The engine
+(`Majik.Core`, `Majik.Core.Api`, `Majik.Bot`) comes from the sibling checkout `../majik.core`; the
+client talks to it only through `IGameSession`, which wraps the engine's `GameFacade`.
 
 ## Build and test
 
-The only package source is nuget.org. `nuget.config` here supplies it for the client
-projects, but the engine projects in `../majik.core` sit outside this repo and do not see it,
-so always pass the source explicitly:
+Prerequisites: the .NET SDK in `global.json` (10.0.104 or a later feature band), and a checkout of
+[`majik.core`](https://github.com/bg9m9r/majik) beside this repo (`../majik.core`), which the
+client references by `ProjectReference`. The engine projects do not see this repo's
+`nuget.config`, so pass the nuget.org source explicitly:
 
 ```powershell
 dotnet restore Majik.Client.sln --source https://api.nuget.org/v3/index.json
 dotnet build   Majik.Client.sln --no-restore
 dotnet test    Majik.Client.sln --no-build
+dotnet test    Majik.Client.sln --no-build --filter "Category!=FullGame"   # skip the full-game suite
 ```
 
-The full-game suite (`FullGameTests`) plays a scripted-human game for every ordered pair of
-built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,750 games, about
-80 s on a 16-thread machine). To skip it:
-
-```powershell
-dotnet test Majik.Client.sln --no-build --filter "Category!=FullGame"
-```
+The `FullGame` category (`FullGameTests`) plays a scripted-human game for every ordered pair of
+built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,750 games, about 80 s
+on a 16-thread machine). `DeckPromptCensusTests` plays the Yawgmoth and Burn decks, main deck and
+sideboard, until every card has been cast or played, and checks that every prompt the engine raises
+has a screen (never `UnknownPrompt`). The UI scenario tests skip unless `MAJIK_UI_SCENARIOS=1`
+(see "Visual check").
 
 ## Run the game
 
@@ -56,22 +107,9 @@ links an existing Godot 4.7.2 .NET folder; without `-From` it downloads the offi
 
 ```powershell
 tools/run.ps1                       # build, then open the game window
-tools/run.ps1 -NoBuild -- --offline # no network: cards show as painted frames
+tools/run.ps1 -NoBuild -- --offline # no network: cards show as plain frames
+tools/run.ps1 -Headless -- --autoplay --seed=1   # smoke run without a window
 ```
-
-Keys: Space = the big button (pass, attack, confirm), Esc = cancel / clear / close, L = hide or
-show the log. Tab or an
-arrow key focuses the first card you can act on (else the first card in hand); Tab / Shift+Tab
-and the arrows then move focus (shown by a pale ring, and the card is enlarged), and Enter acts
-on the focused card like a click. Focus covers cards in hand, glowing cards and modal card tiles.
-Settings (menu): reduce motion (every move, pulse, flash and fade becomes instant), pay mana
-automatically, download card images.
-
-The stack column shows a spell you or the bot are still casting as the top entry, marked
-"Casting...", with its target arrows appearing as targets are chosen. While you wait, the
-action panel says what the engine is doing ("Bot is deciding...", "Resolving Lightning Bolt"),
-and the plate of the player whose priority decision the engine awaits says "Has priority". The
-log is written from event payloads ("Bot taps Mountain for {R}", "Goblin Guide attacks you").
 
 Command-line switches (after `--`):
 
@@ -95,47 +133,20 @@ Command-line switches (after `--`):
 ```powershell
 $g = "tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe"
 & $g --headless --path game -- --autoplay --seed=1        # smoke, no window
-& $g --path game -- --gallery --shots=docs/screenshots    # screenshots
 ```
 
-### Card images
+## Export and release
 
-Images come from [Scryfall](https://scryfall.com) on first sight and are cached forever under
-the Godot user folder (`%APPDATA%/Majik/cache/cards` on Windows). Requests carry only the
-card name, a `MajikClient/0.1` User-Agent and an Accept header, at most 10 a second. With no
-network every card shows as a painted Nightglass frame (colour-identity gradient, name bar
-with pips, art window, P/T plaque).
-
-### Fonts
-
-The theme uses Inter for body text and Marcellus / Marcellus SC for names, numbers, life
-totals, headlines and labels. They ship in `game/assets/fonts/` under the SIL Open Font
-License 1.1 (licence texts beside them: `OFL-Inter.txt`, `OFL-Marcellus.txt`,
-`OFL-MarcellusSC.txt`) and are exported with the game.
-
-### Export
-
-`tools/export-windows.ps1` builds Release and exports `dist/windows/Majik.exe` with the
-`Windows Desktop` preset. It needs the Godot 4.7.2 .NET export templates in
+`tools/export-windows.ps1` builds Release and exports `dist/windows/Majik.exe` with the `Windows
+Desktop` preset (`-Debug` for a debug export). It needs the Godot 4.7.2 .NET export templates in
 `tools/godot/Godot_v4.7.2-stable_mono_win64/editor_data/export_templates/4.7.2.stable.mono/`
 (from `Godot_v4.7.2-stable_mono_export_templates.tpz`); the script does not download them.
 
-## Play a friend
-
-One player hosts, the other joins; the host's client runs the game (player-hosted, no server).
-Design: `../docs/superpowers/specs/2026-12-03-m2-player-hosted-online-play-design.md`.
-
-- **Both** need the same build (the handshake compares the client version and a fingerprint of the
-  engine and card pool, and refuses a mismatch with a readable reason).
-- **Host:** Play a friend > Host a game > a deck. The lobby shows an invite per address
-  (`100.101.1.2:42420#K7FQ2M`: address, port, a random six-character code), Tailscale first.
-- **Join:** Play a friend > Join a game > a deck > paste the invite.
-- **Reaching each other:** easiest is Tailscale (or ZeroTier) on both computers, using the host's
-  Tailscale address. Otherwise forward TCP port 42420 (Settings: `online.port`) on the host's router.
-  Windows Firewall asks the host once; allow private networks.
-- **Drops:** a lost link waits 90 s for the player to reconnect (the banner counts down); past that
-  the missing player loses. A player who quits ends the game at once.
-- **Trust:** the host's computer holds the whole game. Play with people you trust.
+Releases are zips of `dist/windows/` plus `tools/release/README.txt`, `LICENSE` and `NOTICE`, with
+no card images. Publish only with `tools/release/publish-release.ps1 -Tag -Title -Notes -Zip
+-Target`: it refuses a zip whose `README.txt` lacks the trademark notice, adds the notice to the
+release notes if missing, creates a pre-release, and checks the published zip is byte-for-byte
+the one that was tested.
 
 ## Visual check
 
@@ -146,16 +157,16 @@ runs under `dotnet test Majik.Client.sln` (the UI scenario tests skip unless
 
 | When | Command | Time (16 threads) |
 | --- | --- | --- |
-| After a UI change | `tools/visual-check.ps1` (= `-Quick`): layout audit over the gallery + golden compare at 1440x900 and 1280x720 | about 1.5 min |
+| After a UI change | `tools/visual-check.ps1` (= `-Quick`): layout audit over the gallery + golden compare at 1920x1080 and 1280x720 | about 1.5 min |
 | A few scenes only | `tools/visual-check.ps1 -Scenes 33` (gallery scenes whose name contains it) | under 1 min |
-| Before a milestone, after a larger feature | `tools/visual-check.ps1 -Full`: also builds and runs the Ui/Presentation tests, plays 3 deck pairs x seeds 1-2 by mouse and by keyboard through the screen (audited at every prompt), runs the UI scenario tests, and writes the review pack | see the run times below |
+| Before a milestone, after a larger feature | `tools/visual-check.ps1 -Full`: the gallery at all four sizes (1280x720, 1440x900, 1920x1080, 2560x1440); also builds and runs the Ui/Presentation tests, plays 3 deck pairs x seeds 1-2 by mouse and by keyboard through the screen (audited at every prompt), runs the UI scenario tests, and writes the review pack | see the run times below |
 | Some scenario tests | `tools/visual-check.ps1 -Tests "FullyQualifiedName~BoardScenarios"` | |
 | Accept the current look | `tools/visual-check.ps1 -UpdateGolden` (rewrites `tests/golden/`; never touched otherwise) | as Quick |
 | Design review (online, real card images) | `tools/visual-check.ps1 -DesignReview`: every gallery scene plus two via-UI playthroughs (Prowess vs Burn, Dimir Midrange vs Azorius Control; the first screen of each prompt kind and the board every third turn from turn 6) at 1440x900 and 1280x720, all images fetched before any capture; a JSON sidecar per frame and contact sheets, in `artifacts/visual-check/design-review/` | several minutes |
 | Motion (also in `-Full`) | `tools/visual-check.ps1 -Motion`: Godot's movie writer over a short via-UI game (Prowess vs Burn, seed 1, offline): `motion/prowess-vs-burn-s1.avi` (30 fps, 3 turns, to watch) and a 15 fps PNG sequence for 2 turns with contact sheets in `motion/1440x900/` | about 40 s |
 | Compare with the Nightglass mockups | render the mockups to PNG, shoot the gallery's mockup scenes (`--gallery --only=mock`), then `dotnet run --project tools/VisualCheck -- fidelity --mock <mockup pngs> --build <shots> --out artifacts/visual-check/fidelity/offline --pairs "Nightglass=90-mock-respond-to-bolt,Attack=91-mock-attack,..."` | |
 
-Output goes to `artifacts/visual-check/` (gitignored): `report.html` (open it), `report.json`,
+Rendering runs never show a window or take focus: Godot runs on its own hidden Win32 desktop (`tools/VisualCheck hidden`) with the audio off; `-Visible` shows the windows when debugging the tool. Output goes to `artifacts/visual-check/` (gitignored): `report.html` (open it), `report.json`,
 `golden/` (captures, diff images, `golden.json`), `audit/` (frame records), `review/`. A run
 clears the folder except `fidelity/`, `design-review/` and `motion/` (other commands write those). The exit
 code is 0 only when every hard check passed. `-ChangedOnly` packages only frames whose golden
@@ -179,8 +190,8 @@ What each layer catches, and what it does not:
    covered or dead control, or a click that sends nothing (or something else), fails with a
    screenshot. It does not cover prompts the games never reach (the report lists them; the
    gallery and the scenario tests cover those).
-3. **Golden images** (`--gallery --golden`, `tools/VisualCheck`): every gallery scene at both
-   sizes against `tests/golden/<size>/`; a pixel counts as changed when a channel differs by
+3. **Golden images** (`--gallery --golden`, `tools/VisualCheck`): every gallery scene at each
+   size against `tests/golden/<size>/`; a pixel counts as changed when a channel differs by
    more than 24/255, and a scene fails above 0.1% changed. Golden mode is deterministic (painted
    frames, no motion, cues frozen, real mouse ignored, a fixed clock, 1440x900 default) and
    refuses `--online`. It catches any visual change, wanted or not; it says nothing about
@@ -196,8 +207,7 @@ What each layer catches, and what it does not:
 
 **Updating goldens.** Look at the diff images in `artifacts/visual-check/golden/diff/` (or the
 review pack). If every change is intended, run `tools/visual-check.ps1 -UpdateGolden` and commit
-`tests/golden/`. Baselines: 64 PNGs, about 14 MB (if this passes about 15 MB, drop the 1280x720
-set or downscale captures before compare).
+`tests/golden/`. Baselines are about 345 PNGs (about 170 MB) under `tests/golden/<size>/` and `tests/golden/scenarios/`.
 
 **Adding an allowed overlap.** Overlaps the design intends are listed in
 `LayoutAuditRules.AllowedOverlaps` (`src/Majik.Client.Ui/Audit/LayoutAuditRules.cs`), each with
@@ -269,3 +279,5 @@ public sealed class MyScenarios(ClientProcess client, ITestOutputHelper output) 
 ## Licence
 
 Apache-2.0. See `LICENSE` and `NOTICE`.
+
+Magic: The Gathering is a trademark of Wizards of the Coast. Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast. Majik is unofficial Fan Content; see `NOTICE`.
