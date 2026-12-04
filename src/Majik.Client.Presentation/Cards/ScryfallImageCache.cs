@@ -81,6 +81,16 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     /// <summary>How long a lookup waits for other names to join its batch (zero: none).</summary>
     public TimeSpan BatchWindow { get; init; } = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>When set, awaited instead of <see cref="BatchWindow"/> before a lookup runs, so a
+    /// test can hold the batch open until it has queued a known set of names (no timing).</summary>
+    public Func<Task>? BatchGate { get; init; }
+
+    /// <summary>How many names are waiting for the next collection lookup.</summary>
+    public int QueuedCount
+    {
+        get { lock (_lock) return _queued.Count; }
+    }
+
     /// <summary>Images downloading at once from the image host.</summary>
     public int ImageConcurrency { get; init; } = 4;
 
@@ -106,7 +116,8 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     private async Task RunLookupsAsync()
     {
         await Task.Yield();
-        if (BatchWindow > TimeSpan.Zero) await Task.Delay(BatchWindow).ConfigureAwait(false);
+        if (BatchGate != null) await BatchGate().ConfigureAwait(false);
+        else if (BatchWindow > TimeSpan.Zero) await Task.Delay(BatchWindow).ConfigureAwait(false);
         while (true)
         {
             List<string> batch;

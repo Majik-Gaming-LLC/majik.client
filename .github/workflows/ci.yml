@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+
+# One run per pull request (or ref): a new push cancels the older run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-test:
+    name: build-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      # The client builds against the engine in the sibling folder ../majik.core
+      # (Directory.Build.props, MajikCoreDir), so both repos are checked out side by side.
+      - uses: actions/checkout@v7
+        with:
+          path: majik.client
+      - uses: actions/checkout@v7
+        with:
+          repository: bg9m9r/majik
+          ref: main
+          path: majik.core
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          global-json-file: majik.client/global.json
+
+      - name: NuGet cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-client-${{ runner.os }}-${{ hashFiles('majik.client/**/*.csproj', 'majik.client/Directory.Packages.props', 'majik.core/**/*.csproj', 'majik.core/Directory.Packages.props') }}
+          restore-keys: nuget-client-${{ runner.os }}-
+
+      # The engine projects do not see this repo's nuget.config, so pass the source (CLAUDE.md).
+      - name: Restore
+        working-directory: majik.client
+        run: dotnet restore Majik.Client.sln --source https://api.nuget.org/v3/index.json
+
+      - name: Build
+        working-directory: majik.client
+        run: dotnet build Majik.Client.sln --no-restore --configuration Release
+
+      # The full-game suite (Category=FullGame, about 3,800 games) is too slow for a hosted
+      # runner on every PR; run it locally before a release (CLAUDE.md "Tests").
+      - name: Test
+        working-directory: majik.client
+        run: dotnet test Majik.Client.sln --no-build --configuration Release --filter "Category!=FullGame"
