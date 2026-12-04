@@ -201,6 +201,11 @@ public static class Tokens
         {
             Glow = R(GoldGlow with { A = 0.55f }), GlowBlur = 14, HoverRing = R(Gold),
         };
+        /// <summary>A pile holding legal picks of a target or card-choice prompt (#92): cyan = selectable.</summary>
+        public static readonly Majik.Client.Ui.Paint.ButtonLook ZoneTarget = Glass(8, Cyan, 2) with
+        {
+            Glow = R(CyanGlow with { A = 0.55f }), GlowBlur = 14, HoverRing = R(Cyan),
+        };
         public static readonly Majik.Client.Ui.Paint.ButtonLook Row = Glass(14, BrassLine);
         public static readonly Majik.Client.Ui.Paint.ButtonLook Tile = Glass(14, new Color(1f, 0.886f, 0.667f, 0.25f)) with
         {

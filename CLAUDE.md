@@ -245,6 +245,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `RequirementsToObey` (CR 508.1d, 509.1c). The scripted player declares the nearest legal attack and block
   (`CombatChecks.LegalAttack` / `LegalBlock`). An older engine without the fields checks nothing.
   Gallery 56, 56b, 57, 57b.
+- Picks in a pile (#92, class): `Ui.Interaction.PickHomes` is the one place that says where each
+  legal candidate of a prompt is clicked: the board (battlefield, your hand, a revealed opponent hand
+  card, the stack, a player), a pile (either player's graveyard or exile) or the prompt's modal. A
+  targets prompt with a candidate in a pile lights that pile cyan (`V.ZoneTarget`, with the count) on
+  either plate (`PromptController.Pile`); its viewer (`ZoneViewer`, choose mode) lights the candidates
+  cyan, shows picks made as "Target", and a click toggles the pick exactly as a board click does
+  (`PromptController.PilePicked`), then closes; the hint names the lit pile (`PickHomes.TargetHint`)
+  and the arrow ends at the pile. Priority keeps the gold pile through the same code. Guards:
+  `PickHomesTests` (Ui) and `GraveyardTargetHomeTests` (Session, FullGame: Agatha's Soul Cauldron with
+  its target in the bot's graveyard); `PickHomes.Unhomed` must stay empty. The layout audit's
+  `answerable` counts a lit pile; the via-UI driver opens the pile before clicking a target in it.
+  The engine offers no cancel at an ability's targets yet (bg9m9r/majik#4343): only Clear. Gallery 42l, 42m.
 - Picking cards in your own hand (`HandPickController`, `HandPick.Applies`: a PickN/PickOne choice whose
   options are all cards in your hand, e.g. the cleanup discard, CR 514.1, engine #3714) happens on the
   board, not in a modal: picked cards glow brighter and rise, the primary reads "Discard N". Gallery 59.
@@ -468,7 +480,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `debug/UiInput` sends real input events; the via-UI driver and the scenario host must never
   call `Intents` or the session to play (setting up a game or a scripted board is allowed).
 - Keyboard: `Match.LinkTabRing` links one explicit Tab ring (cards in layout order, a selectable
-  plate, a castable pile, the big button, secondary buttons, phase stops); an open `ModalShell`
+  plate, a lit pile of either player, the big button, secondary buttons, phase stops); an open `ModalShell`
   keeps focus (`KeepFocusInModal`). Do not rely on tree order for Tab: the board reorders
   children by z. Focus resting outside the ring (a button disabled under it, #29) is linked into
   the ring every frame, a control leaving the ring loses its links, and `ActionCluster.SetSecondary`

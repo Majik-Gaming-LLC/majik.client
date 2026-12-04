@@ -421,11 +421,12 @@ public static class DemoBoards
 
         GameStateDto State(IEnumerable<CardSnapshotDto>? myHand = null, IEnumerable<CardSnapshotDto>? myField = null,
             IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4,
-            IEnumerable<CardSnapshotDto>? myGrave = null, IEnumerable<CardSnapshotDto>? oppHandCards = null) =>
+            IEnumerable<CardSnapshotDto>? myGrave = null, IEnumerable<CardSnapshotDto>? oppHandCards = null,
+            IEnumerable<CardSnapshotDto>? oppGrave = null) =>
             new(Game, 6, "PreCombatMain", me,
                 [
                     new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, oppHandCards != null ? Z(oppHandCards) : Hiddens(oppHand),
-                        Z(oppField ?? [guide, eidolon, .. oppLands]), Z([C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
+                        Z(oppField ?? [guide, eidolon, .. oppLands]), Z(oppGrave ?? [C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
                         Hiddens(44), Z([])),
                     new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
                         Z(myField ?? [swiftspear, drc, slickshot, .. myLands]), Z(myGrave ?? [C("Consider", "{U}", ["Instant"])]), library,
@@ -986,6 +987,18 @@ public static class DemoBoards
                 ManaPayment = new ManaPaymentViewDto(null, dismember.InstanceId, "Dismember", "{1}{B/P}{B/P}", "{1}{B/P}{B/P}", AutoPayAvailable: false,
                     PhyrexianPips: ["{B/P}", "{B/P}"], LifeTotal: 17),
             });
+        // #92: an ability's only legal target is a card in the bot's graveyard (Agatha's Soul
+        // Cauldron, "exile target card from a graveyard"). The bot's Grave pile is lit cyan with the
+        // count; 42m opens its viewer, the card lit to choose. No cancel: the engine offers none at
+        // an activation's targets (bg9m9r/majik#4343).
+        var cauldron = C("Agatha's Soul Cauldron", "{2}", ["Legendary", "Artifact"], tapped: true);
+        var theirBolt = C("Lightning Bolt", "{R}", ["Instant"]);
+        var cauldronBoard = State(myField: [swiftspear, drc, cauldron, .. myLands], myGrave: [],
+            oppGrave: [C("Rift Bolt", "{2}{R}", ["Sorcery"]), theirBolt]) with { PriorityPlayerId = null };
+        var cauldronTargets = P(me, "ChooseTargetsCommand") with { Label = "target card from a graveyard", Candidates = [theirBolt] };
+        yield return ("42l-target-in-their-graveyard", cauldronBoard, cauldronTargets);
+        Clicks["42m-target-graveyard-viewer"] = theirBolt.InstanceId;
+        yield return ("42m-target-graveyard-viewer", cauldronBoard, cauldronTargets);
         // A target that is an ability on the stack (engine #3680, StackCandidateDto.Kind).
         var guideTrigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger") { SourceCardId = guide.InstanceId };
         var consign = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Consign to Memory") { Targets = [], IsBeingCast = true };

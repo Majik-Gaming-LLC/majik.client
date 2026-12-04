@@ -81,15 +81,16 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     }
 
     /// <summary>The cards in your <paramref name="zone"/> (graveyard / exile) the prompt lets you do
-    /// something with: cast them (flashback, from exile) or use an ability (engine #3716), for the
-    /// pile's count and the zone viewer to light.</summary>
-    public IReadOnlyList<Guid> CastableFrom(string zone)
-    {
-        var cards = zone == "Graveyard" ? View.You.Graveyard : zone == "Exile" ? View.You.Exile : [];
-        return prompt.CastableFrom(zone)
-            .Concat(cards.Where(c => prompt.AbilitiesOf(c.InstanceId).Any(a => a.Kind != "Mana")).Select(c => c.InstanceId))
-            .Distinct().ToList();
-    }
+    /// something with: cast them (flashback, from exile), play them, or use an ability (engine #3716),
+    /// for the pile's count and the zone viewer to light (<see cref="PickHomes.InPile"/>).</summary>
+    public IReadOnlyList<Guid> CastableFrom(string zone) => PickHomes.InPile(prompt, View, View.You.Id, zone);
+
+    public override (IReadOnlyList<Guid> Ids, bool Choose) Pile(Guid ownerId, string zone) =>
+        (ownerId == View.You.Id ? CastableFrom(zone) : [], false);
+
+    public override void PilePicked(Guid cardInstanceId) => Cast(cardInstanceId);
+
+    public override string PileVerb(Guid ownerId, string zone) => OnlyCasts(zone) ? "cast" : "use";
 
     /// <summary>Cast or use a card from your hand, graveyard or exile (CR 601.2b, 602): at once when
     /// the prompt lists one thing to do with it, else a sheet of the engine's labels (cast normally,
@@ -156,8 +157,11 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     private Vector2 GetMouse() => Screen.GetViewport().GetMousePosition() + Screen.GetWindow().Position;
 }
 
-/// <summary>Choose targets (CR 601.2c): click glowing cards, players or spells; confirm.
-/// The engine offers no cancel here (activation cancel is a known engine gap, bg9m9r/majik#3504).</summary>
+/// <summary>Choose targets (CR 601.2c): click glowing cards, players or spells; confirm. A legal
+/// target in a graveyard or exile lights that pile (cyan, either player's); its viewer lists the
+/// card and a click there picks it like a click on the board (#92). While casting, Esc or Cancel
+/// takes the cast back; an ability's activation has no cancel at its targets yet (engine gap,
+/// bg9m9r/majik#4343).</summary>
 public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) : PromptController(screen)
 {
     private readonly TargetPick _pick = new(prompt);
@@ -171,7 +175,7 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
     {
         var hint = _pick.IsFree
             ? "The engine sent no list of legal targets: click any card or player and the engine will check it."
-            : "Everything outlined in blue is a legal target.";
+            : PickHomes.TargetHint(prompt, View);
         var chosen = _pick.Selected.Count == 0 ? null
             : "[b]Chosen:[/b] " + string.Join(", ", _pick.Selected.Select(NameOf));
         var hovered = _hover is Guid h && !_pick.Selected.Contains(h) ? $"[color=#{Tokens.CyanBright.ToHtml(false)}]{NameOf(h)}[/color]" : null;
@@ -202,15 +206,28 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         else Submit(Intents.CancelCast());
     }
 
-    public override void CardClicked(CardNode node)
+    public override void CardClicked(CardNode node) =>
+        Pick(node.Zone == BoardZone.Stack ? node.Key : node.Card?.InstanceId ?? Guid.Empty);
+
+    private void Pick(Guid id)
     {
-        var id = node.Zone == BoardZone.Stack ? node.Key : node.Card?.InstanceId ?? Guid.Empty;
         if (_pick.Toggle(id))
         {
             Show();
             Restyle();
         }
     }
+
+    public override (IReadOnlyList<Guid> Ids, bool Choose) Pile(Guid ownerId, string zone) =>
+        (PickHomes.InPile(prompt, View, ownerId, zone), true);
+
+    // The same toggle as a click on the board (#92).
+    public override void PilePicked(Guid cardInstanceId) => Pick(cardInstanceId);
+
+    public override string PileVerb(Guid ownerId, string zone) => "choose";
+
+    /// <summary>The targets picked so far (the pile viewer shows them as chosen).</summary>
+    public IReadOnlyList<Guid> Chosen => _pick.Selected;
 
     public override void PlayerClicked(Guid playerId)
     {
@@ -262,7 +279,7 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         if (mine == null || CentreOf(mine.Id) is not Vector2 from) yield break;
         foreach (var id in _pick.Selected.Concat(_hover is Guid h ? [h] : []).Distinct())
         {
-            var to = id == View.You.Id ? PlateCentre(true) : id == View.Opponent.Id ? PlateCentre(false) : CentreOf(id);
+            var to = id == View.You.Id ? PlateCentre(true) : id == View.Opponent.Id ? PlateCentre(false) : CentreOf(id) ?? Screen.PileCentre(id);
             if (to is Vector2 t) yield return new Arrow(from, t, Tokens.Cyan);
         }
     }
