@@ -1,6 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
 using Majik.Client.Session.Scripting;
+using Majik.Client.Ui.Interaction;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 
@@ -14,7 +17,8 @@ internal static class FullGameRunner
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = false };
 
-    /// <summary>Plays to the end. Throws <see cref="FullGameFailure"/> on an unanswerable prompt,
+    /// <summary>Plays to the end. Throws <see cref="FullGameFailure"/> on an unanswerable prompt, a
+    /// prompt a person could not answer with the controls on screen (<see cref="PromptReach"/>, #93),
     /// a rejected command, a fault or <see cref="Silence"/> without progress.</summary>
     public static async Task<EndedMessage> PlayAsync(LocalGameOptions options, SimplePromptAnswerer answerer,
         Action<PromptDto, GameCommand>? answered = null,
@@ -62,6 +66,12 @@ internal static class FullGameRunner
                     reversals?.SetHuman(prompt.PlayerId);
                     prompts++;
                     var state = session.GetState() ?? throw Fail("no state at a prompt", prompt);
+                    // #93: a person could answer it with the controls on screen (every legal choice
+                    // has a clickable home; something is always clickable), from the same model the
+                    // match screen draws.
+                    var model = PromptClassifier.Classify(prompt);
+                    if (PromptReach.Check(model, MatchViewBuilder.Build(state, prompt.PlayerId, model), state) is { Count: > 0 } unreachable)
+                        throw Fail("not answerable on screen: " + string.Join("; ", unreachable), prompt);
                     GameCommand command;
                     try
                     {
