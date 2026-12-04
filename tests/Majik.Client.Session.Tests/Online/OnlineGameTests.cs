@@ -12,6 +12,7 @@ public sealed class OnlineGameTests
         { "Burn", "Prowess", 1 }, { "Burn", "Prowess", 2 },
         { "Yawg", "Burn", 1 }, { "Yawg", "Burn", 3 },
         { "Affinity", "EldraziTron", 2 }, { "Prowess", "Burn", 3 },
+        { "LivingEnd", "DimirMidrange", 1 }, // #66: its cast options name card instances
     };
 
     [Theory]
@@ -40,8 +41,8 @@ public sealed class OnlineGameTests
         localAlice.Problems.Concat(localBob.Problems).Should().BeEmpty();
         remoteAlice.Problems.Concat(remoteBob.Problems).Should().BeEmpty();
         localBob.Commands.Should().HaveCountGreaterThan(10, "a whole game was played");
-        remoteBob.Commands.Should().Equal(localBob.Commands);
-        remoteAlice.Commands.Should().Equal(localAlice.Commands);
+        TwoSeatGame.Plays(remoteBob).Should().Equal(TwoSeatGame.Plays(localBob));
+        TwoSeatGame.Plays(remoteAlice).Should().Equal(TwoSeatGame.Plays(localAlice));
         remoteBob.Events.Should().Equal(localBob.Events);
         remoteBob.Ended!.Outcome.Should().Be(localBob.Ended!.Outcome);
     }
