@@ -123,7 +123,7 @@ public class GameRecapTests
     public void EmptyLibrary_IsDecking()
     {
         Board(20, 6, botLibrary: false);
-        End(GameOutcome.Won).Should().Match<GameRecap>(r => r.Ending == EndingKind.Decked && r.Line == "The bot had to draw from an empty library.");
+        End(GameOutcome.Won).Should().Match<GameRecap>(r => r.Ending == EndingKind.Decked && r.Line == "Bot had to draw from an empty library.");
     }
 
     [Fact]

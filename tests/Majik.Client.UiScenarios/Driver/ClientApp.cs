@@ -43,12 +43,12 @@ public static class Boards
     public const string CleanupDiscard = "59-cleanup-discard";
 }
 
-/// <summary>What to launch: a seeded real game (<see cref="Deck"/>, <see cref="BotDeck"/>,
+/// <summary>What to launch: a seeded real game (<see cref="Deck"/>, <see cref="OpponentDeck"/>,
 /// <see cref="Seed"/>; for flow tests) or a scripted <see cref="Board"/> (deterministic).</summary>
 public sealed record ScenarioOptions
 {
     public string Deck { get; init; } = "Prowess";
-    public string BotDeck { get; init; } = "Burn";
+    public string OpponentDeck { get; init; } = "Burn";
     public int Seed { get; init; } = 1;
     public string? Board { get; init; }
     public string Size { get; init; } = "1440x900";
@@ -67,7 +67,7 @@ public enum Glow { None, Playable, Target, Chosen, Attacking, Blocking }
 /// The client under test, driven the way a player drives it. Every action is a real mouse or
 /// key event in the client; reads come from the view model and the screen.
 /// <code>
-/// using var app = ClientApp.Launch(Client, new ScenarioOptions { Deck = "Prowess", BotDeck = "Burn", Seed = 1 });
+/// using var app = ClientApp.Launch(Client, new ScenarioOptions { Deck = "Prowess", OpponentDeck = "Burn", Seed = 1 });
 /// app.Mulligan.Keep();
 /// app.Hand.Card("Mountain").Click();
 /// app.State.You.Battlefield.Should().Contain(c => c.Name == "Mountain");
@@ -97,7 +97,7 @@ public sealed class ClientApp : IDisposable
             app.Call("board", new JsonObject { ["name"] = options.Board }, TimeSpan.FromSeconds(20));
         else
         {
-            app.Call("start", new JsonObject { ["deck"] = options.Deck, ["bot"] = options.BotDeck, ["seed"] = options.Seed, ["deterministic"] = true });
+            app.Call("start", new JsonObject { ["deck"] = options.Deck, ["bot"] = options.OpponentDeck, ["seed"] = options.Seed, ["deterministic"] = true });
             app.WaitFor("screen:Match", 60);
         }
         app.WaitFor("idle", 60);

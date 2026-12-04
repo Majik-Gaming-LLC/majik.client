@@ -32,6 +32,7 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     private readonly Queue<Guid> _submitOrder = new();
     private readonly CancellationTokenSource _stop = new();
     private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource _endSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Task _pump;
     private Connection? _connection;
     private ITimer? _graceTimer;
@@ -70,6 +71,11 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     /// <summary>Completes once the game is over for the guest seat and the link is closed.</summary>
     public Task Completion => _completion.Task;
 
+    /// <summary>Completes once the guest no longer needs this host: it acknowledged the game's
+    /// end (<see cref="Bye"/> with <see cref="ByeReason.GameEnded"/>), or it left on purpose.
+    /// Until then a guest away at the end can still resume and learn the result.</summary>
+    public Task EndSettled => _endSettled.Task;
+
     /// <summary>Test seam: runs after a submit is applied and before its result is sent.</summary>
     internal Func<Task>? AfterApply { get; set; }
 
@@ -100,12 +106,7 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
             if (_gameOver) connection.TrySend(new Bye(_bye));
         }
         if (old != null && !ReferenceEquals(old, connection)) _ = old.CloseAsync(CloseReason.LocalClose, flush: false).AsTask();
-        if (_gameOver)
-        {
-            // A guest resuming after the end gets the result, then the link closes.
-            _ = connection.CloseAsync(CloseReason.LocalClose).AsTask();
-            return;
-        }
+        // After the end too: the guest acknowledges the replayed end, then the link closes.
         _ = Task.Run(() => ReadAsync(connection, inbox));
     }
 
@@ -128,6 +129,7 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
         try { await _pump.ConfigureAwait(false); } catch (OperationCanceledException) { }
         Volatile.Write(ref _state, (int)ConnectionState.Ended);
         _completion.TrySetResult();
+        _endSettled.TrySetResult();
     }
 
     private async Task PumpAsync()
@@ -167,8 +169,9 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
             }
             if (ended)
             {
+                // The link stays open for the guest's acknowledgement (it closes then); a guest
+                // away now gets the end when it resumes.
                 Volatile.Write(ref _state, (int)ConnectionState.Ended);
-                if (c != null) await c.CloseAsync(CloseReason.LocalClose).ConfigureAwait(false);
                 _completion.TrySetResult();
                 return;
             }
@@ -191,9 +194,20 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
                     case Concede:
                         await _seat.ConcedeAsync().ConfigureAwait(false);
                         break;
+                    case Bye { Reason: ByeReason.GameEnded }:
+                        // The guest has the end: nothing more to keep for it.
+                        _endSettled.TrySetResult();
+                        await connection.CloseAsync(CloseReason.LocalClose).ConfigureAwait(false);
+                        break;
                     case Bye:
-                        lock (_lock) _endText ??= $"{OpponentName} left the game.";
-                        await _seat.ConcedeAsync().ConfigureAwait(false);
+                        bool over;
+                        lock (_lock)
+                        {
+                            over = _gameOver;
+                            if (!over) _endText ??= $"{OpponentName} left the game.";
+                        }
+                        _endSettled.TrySetResult(); // left on purpose: it wants nothing more
+                        if (!over) await _seat.ConcedeAsync().ConfigureAwait(false);
                         break;
                     default:
                         await connection.CloseAsync(CloseReason.ProtocolError, flush: false).ConfigureAwait(false);

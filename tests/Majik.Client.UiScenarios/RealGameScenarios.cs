@@ -10,7 +10,7 @@ namespace Majik.Client.UiScenarios;
 /// </summary>
 public sealed class RealGameScenarios(ClientProcess client, ITestOutputHelper output) : ScenarioTest(client, output)
 {
-    private static readonly ScenarioOptions Game = new() { Deck = "Prowess", BotDeck = "Burn", Seed = 1 };
+    private static readonly ScenarioOptions Game = new() { Deck = "Prowess", OpponentDeck = "Burn", Seed = 1 };
 
     [UiScenarioFact]
     public void OpeningHand_KeepOrMulligan()

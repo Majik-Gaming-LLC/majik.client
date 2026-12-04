@@ -125,7 +125,7 @@ public partial class Autoplay : Node
     private void WriteDriverReport()
     {
         var o = SessionHost.Instance.Options;
-        var name = $"via-ui-{_driver!.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.BotDeck}-s{o?.Seed}".ToLowerInvariant();
+        var name = $"via-ui-{_driver!.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.OpponentDeck}-s{o?.Seed}".ToLowerInvariant();
         System.IO.Directory.CreateDirectory(_reportDir);
         var report = new { Input = _driver.Input.ToString(), Game = name, _driver.Exercised, _driver.AutoAnswered, _driver.Notices, _driver.Failures, NoOpCasts = _answerer.Findings };
         System.IO.File.WriteAllText(System.IO.Path.Combine(_reportDir, name + ".json"),
@@ -282,7 +282,7 @@ public partial class Autoplay : Node
         if (ReferenceEquals(prompt, _everyShot)) return _every!.Busy;
         _everyShot = prompt;
         var o = host.Options!;
-        var name = $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-{++_everyCount:000}-{LiveKind(prompt, vm.View)}".ToLowerInvariant();
+        var name = $"{o.PlayerDeck}-vs-{o.OpponentDeck}-s{o.Seed}-{++_everyCount:000}-{LiveKind(prompt, vm.View)}".ToLowerInvariant();
         return _every!.Take(name);
     }
 
@@ -295,11 +295,11 @@ public partial class Autoplay : Node
         if (turn >= 6 && turn % 3 == 0 && _liveSeen.Add($"board-t{turn:00}"))
         {
             var b = host.Options!;
-            return _live!.Take($"{b.PlayerDeck}-vs-{b.BotDeck}-s{b.Seed}-board-t{turn:00}".ToLowerInvariant());
+            return _live!.Take($"{b.PlayerDeck}-vs-{b.OpponentDeck}-s{b.Seed}-board-t{turn:00}".ToLowerInvariant());
         }
         if (!_liveSeen.Add(kind)) return false;
         var o = host.Options!;
-        var name = $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-{kind}".ToLowerInvariant();
+        var name = $"{o.PlayerDeck}-vs-{o.OpponentDeck}-s{o.Seed}-{kind}".ToLowerInvariant();
         Log($"live shot: {name} (turn {vm.View.TurnNumber}: {prompt.Text})");
         return _live!.Take(name);
     }
@@ -334,7 +334,7 @@ public partial class Autoplay : Node
         if (_driver != null && GetTree().CurrentScene is Match screen)
         {
             var o = SessionHost.Instance.Options!;
-            _driver.Drive(screen, vm, prompt, command, $"{o.PlayerDeck}-vs-{o.BotDeck}-s{o.Seed}-t{vm.View.TurnNumber}-{++_driven:000}".ToLowerInvariant());
+            _driver.Drive(screen, vm, prompt, command, $"{o.PlayerDeck}-vs-{o.OpponentDeck}-s{o.Seed}-t{vm.View.TurnNumber}-{++_driven:000}".ToLowerInvariant());
             return;
         }
         _ = vm.Submit(command);

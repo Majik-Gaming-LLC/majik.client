@@ -137,7 +137,12 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
                 switch (message)
                 {
                     case Batch b:
-                        Apply(b);
+                        if (Apply(b))
+                        {
+                            // Acknowledge the end so the host can stop keeping it, then close.
+                            connection.TrySend(new Bye(ByeReason.GameEnded));
+                            await connection.CloseAsync(CloseReason.LocalClose).ConfigureAwait(false);
+                        }
                         break;
                     case Result r:
                         TaskCompletionSource<SubmitResult>? done = null;
@@ -175,12 +180,13 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
         await ReconnectAsync().ConfigureAwait(false);
     }
 
-    private void Apply(Batch batch)
+    /// <summary>Applies a batch; true when it ended the game.</summary>
+    private bool Apply(Batch batch)
     {
         bool ended;
         lock (_lock)
         {
-            if (batch.Seq <= _lastSeq) return;
+            if (batch.Seq <= _lastSeq) return false;
             if (batch.State != null) Volatile.Write(ref _state, batch.State);
             foreach (var m in batch.Messages) _queue.Enqueue(m.ToSession());
             Interlocked.Exchange(ref _lastSeq, batch.Seq);
@@ -192,6 +198,7 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
             Volatile.Write(ref _status, (int)ConnectionState.Ended);
             FailPending("The game has ended.");
         }
+        return ended;
     }
 
     private async Task ReconnectAsync()

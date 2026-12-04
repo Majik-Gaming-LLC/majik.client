@@ -75,14 +75,30 @@ public sealed class OnlineHost : IAsyncDisposable
     /// <summary>Completes when a friend is admitted and the engine is running.</summary>
     public Task<HostedGame> GameStarted => _started.Task;
 
+    /// <summary>Stops hosting at once, even when a finished game is still waiting for its guest
+    /// to learn the result (a new hosted game needs the port; the app is quitting).</summary>
+    public void StopLingering()
+    {
+        try { _linger.Cancel(); } catch (ObjectDisposedException) { }
+        try { _listener.Dispose(); } catch { }
+    }
+
+    /// <summary>Stops hosting. After a game that ended while the guest was away, the listener and
+    /// the game's end stay up until the guest has it (it resumes and acknowledges), the guest left,
+    /// <see cref="WireConstants.ResumeGrace"/> passes or <see cref="StopLingering"/> is called.</summary>
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _stop.Cancel();
-        try { _listener.Dispose(); } catch { }
         HostForwarder? forwarder;
         GameHost? game;
         lock (_lock) (forwarder, game) = (_forwarder, _game);
+        if (forwarder is { State: ConnectionState.Ended } && !forwarder.EndSettled.IsCompleted)
+        {
+            try { await forwarder.EndSettled.WaitAsync(WireConstants.ResumeGrace, _time, _linger.Token).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
+        }
+        _stop.Cancel();
+        try { _listener.Dispose(); } catch { }
         if (forwarder != null) await forwarder.DisposeAsync().ConfigureAwait(false);
         if (game != null) await game.DisposeAsync().ConfigureAwait(false);
         _started.TrySetCanceled();
@@ -121,6 +137,7 @@ public sealed class OnlineHost : IAsyncDisposable
     internal static readonly TimeSpan WrongCodeDelay = TimeSpan.FromSeconds(1);
 
     private int _pending;
+    private readonly CancellationTokenSource _linger = new();
 
     private async Task AdmitAsync(Socket peer)
     {
