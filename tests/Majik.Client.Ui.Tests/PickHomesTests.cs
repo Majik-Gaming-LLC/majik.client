@@ -70,6 +70,22 @@ public class PickHomesTests
     }
 
     [Fact]
+    public void OnBoardCandidates_AreTheBoardHomedOnes_PilesLeftToTheirViewer()
+    {
+        // #102: the click-driven autoplay checks exactly these against the real BoardView's nodes.
+        var b = new Board();
+        var dto = Targets(b.MyField, b.MyHand, b.MyGrave, b.TheirField, b.TheirExile) with
+        {
+            PlayerCandidates = [new PlayerCandidateDto(Bot, "Bot", 20)],
+            StackCandidates = [new StackCandidateDto(b.Spell.Id, "Boros Charm", Bot, "Spell")],
+        };
+        var (prompt, view) = Build(b.State(), dto);
+
+        PickHomes.OnBoardCandidates(prompt, view).Should().BeEquivalentTo(
+            [b.MyField.InstanceId, b.MyHand.InstanceId, b.TheirField.InstanceId, Bot, b.Spell.Id]);
+    }
+
+    [Fact]
     public void EveryZoneATargetCanBeIn_HasAHome_OnTheBoardOrInALitPile()
     {
         var b = new Board();

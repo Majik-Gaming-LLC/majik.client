@@ -127,6 +127,7 @@ Command-line switches (after `--`):
 | `--quit-after-s=N` | Close as if the window were closed. |
 | `--audit=dir [--audit-layer=name]` | Run the layout audit on every saved screenshot and record it in `dir/frames-<layer>.json`. With `--autoplay --audit-every [--turns=N]`: capture and audit the screen at every prompt. |
 | `--autoplay --via-ui[=mouse\|keyboard]` | Answer every prompt through the screen with real input events (visual check layer 2); exit 6 if an on-screen answer did not work. |
+| `--autoplay --clicks[=mouse\|keyboard] [--policy=thorough]` | Click-driven games (#94): as `--via-ui`, but strict: an answer no on-screen control performs, or a board candidate with no node, ends the run with exit 2 naming the prompt and choice (nothing is submitted behind the screen). `--policy=thorough` also uses each non-mana ability once per step. `tools/click-games.ps1 [-Decks Yawg,Burn] [-Seeds 5]` runs every seat pairing hidden and prints pass/fail per game. |
 | `--gallery --golden` | Deterministic captures for the golden compare (refuses `--online`). |
 | `--scenario-host` | Debug builds: serve the UI scenario tests on 127.0.0.1 (random port, printed). |
 

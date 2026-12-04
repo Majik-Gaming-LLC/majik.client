@@ -3,6 +3,7 @@ using Majik.Client.Game.Table;
 using Majik.Client.Game.Table.Prompts;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Interaction;
 using Majik.Core.Api.Commands;
 using MatchScreen = Majik.Client.Game.Scenes.Match;
 
@@ -48,6 +49,14 @@ public partial class UiDriver : Node
 
     public DriveInput Input => _input;
     public bool Busy => _phase != 0;
+
+    /// <summary>Click-driven autoplay (#94, <c>--clicks</c>): a control that does not do the answer ends
+    /// the run through <see cref="Unanswerable"/> instead of submitting the answer directly, so nothing
+    /// reaches the engine except through the screen.</summary>
+    public bool Strict { get; init; }
+
+    /// <summary>Strict mode: called once with what could not be done (the prompt, the choice, why).</summary>
+    public Action<string>? Unanswerable { get; init; }
     public List<DriverFailure> Failures { get; } = new();
 
     /// <summary>Prompt kind → answers driven through the screen.</summary>
@@ -327,7 +336,20 @@ public partial class UiDriver : Node
     {
         if (_match!.Board.NodeOf(id) is { } n && n.Face.Name.Length > 0) return n.Face.Name;
         var v = _vm!.View;
-        return id == v.You.Id ? "You" : id == v.Opponent.Id ? v.Opponent.ShortName : id.ToString()[..8];
+        return id == v.You.Id ? "You" : id == v.Opponent.Id ? v.Opponent.ShortName
+            : v.FindCard(id) is { } card ? $"{card.Name} ({ZoneName(id)})" : id.ToString()[..8];
+    }
+
+    /// <summary>Where a card off the board is, for a failure line ("Bot's graveyard").</summary>
+    private string ZoneName(Guid id)
+    {
+        var v = _vm!.View;
+        foreach (var (p, whose) in new[] { (v.You, "your"), (v.Opponent, $"{v.Opponent.ShortName}'s") })
+        {
+            if (p.Graveyard.Any(c => c.InstanceId == id)) return $"{whose} graveyard";
+            if (p.Exile.Any(c => c.InstanceId == id)) return $"{whose} exile";
+        }
+        return "on the board";
     }
 
     // ── Running the steps ────────────────────────────────────────────────
@@ -341,6 +363,11 @@ public partial class UiDriver : Node
             case 1: // settle: let moves finish before measuring where to click
                 if (_sent != null) { Count(AutoAnswered); _auto = true; _phase = 4; _wait = 0; return; }
                 if (_frames < 4 || _wait < 0.3 || _match.Board.LiveNodes.Any(n => n.IsMoving)) return;
+                if (MissingBoardNode() is { } missing)
+                {
+                    Fail(missing, null, "PickHomes homes it on the board, but BoardView has no node for it (#102)");
+                    if (Strict) return;
+                }
                 _phase = 2;
                 NextStep();
                 break;
@@ -373,6 +400,7 @@ public partial class UiDriver : Node
         _frames = 0;
         _wait = 0;
         _tabs = 0;
+        _scrolls = 0;
         while (_steps.Count > 0)
         {
             var s = _steps.Dequeue();
@@ -417,6 +445,7 @@ public partial class UiDriver : Node
     private bool _auto;
 
     private int _point;
+    private int _scrolls;
 
     private void Click(Step step, Control target)
     {
@@ -424,6 +453,14 @@ public partial class UiDriver : Node
         var at = UiInput.PointInWindow(target, points[_point], out var window);
         if (_clickStage == 0)
         {
+            // A card scrolled out of a list (a pile viewer's second row): turn the wheel over the
+            // list, as a player would, until it is in view.
+            if (UiInput.ScrolledAway(target) is { } list)
+            {
+                if (++_scrolls > 40) { Fail(step.What, target, $"scrolled out of view in {list.GetPath()} and the wheel does not bring it back"); _scrolls = 0; return; }
+                UiInput.Wheel(UiInput.PointInWindow(list, new Vector2(0.5f, 0.5f), out _), down: UiInput.IsBelow(target, list));
+                return;
+            }
             UiInput.Move(at);
             _clickStage = 1;
             return;
@@ -433,7 +470,8 @@ public partial class UiDriver : Node
             // Hit test: the control under the point must be the target (or inside it).
             var hovered = window.GuiGetHoveredControl();
             _clickStage = 0;
-            if (!UiInput.Hits(target, hovered))
+            // The point must also be inside every clipping parent: a clipped part only hits the list.
+            if (!UiInput.Hits(target, hovered) || UiInput.Clipped(target, points[_point]))
             {
                 if (++_point < points.Length) return; // try the next visible part
                 _point = 0;
@@ -478,10 +516,16 @@ public partial class UiDriver : Node
     private void Verify()
     {
         if (_sent == null || _want == null) return;
-        if (Summary(_sent) != Summary(_want))
-            Failures.Add(new DriverFailure(_frame, KindOf(_prompt!), _want.GetType().Name, "",
-                $"the screen sent {Summary(_sent)}, the answer was {Summary(_want)}", null));
+        if (Summary(_sent) == Summary(_want)) return;
+        var reason = $"the screen sent {Summary(_sent)}, the answer was {Summary(_want)}";
+        Failures.Add(new DriverFailure(_frame, KindOf(_prompt!), _want.GetType().Name, "", reason, null));
+        if (Strict) Unanswerable?.Invoke(Describe(_want.GetType().Name, reason));
     }
+
+    /// <summary>What a strict run could not do: the prompt (kind, text, frame), the choice and the
+    /// answer it stood for, and why.</summary>
+    private string Describe(string what, string reason) =>
+        $"no control on screen does it: {KindOf(_prompt!)} prompt \"{_prompt!.Text}\" ({_frame}): {what} (answer {Summary(_want!)}): {reason}";
 
     /// <summary>A command by type and the ids it carries (order-free where the UI may order differently).</summary>
     public static string Summary(GameCommand c) => c switch
@@ -498,12 +542,37 @@ public partial class UiDriver : Node
         _ => (c with { PlayerId = Guid.Empty }).ToString(),
     };
 
+    /// <summary>#102: every candidate <see cref="PickHomes"/> homes on the board must have a node in
+    /// the real board (a card or stack node) or be a player with a life sphere; null when all do.</summary>
+    private string? MissingBoardNode()
+    {
+        var v = _vm!.View;
+        foreach (var id in PickHomes.OnBoardCandidates(_prompt!, v))
+        {
+            var node = Player(id) ?? _match!.Board.NodeOf(id);
+            if (node != null && GodotObject.IsInstanceValid(node)) continue;
+            var name = v.FindCard(id)?.Name ?? v.Stack.FirstOrDefault(s => s.Id == id)?.Description ?? id.ToString();
+            return $"candidate {name}";
+        }
+        return null;
+    }
+
     private void Fail(string what, Control? target, string reason)
     {
         var shot = _capture($"fail-{_input.ToString().ToLowerInvariant()}-{_frame}");
         var failure = new DriverFailure(_frame, KindOf(_prompt!), what, target?.GetPath().ToString() ?? "", reason, shot);
         Failures.Add(failure);
         GD.PrintErr($"[via-ui] FAIL {_frame} {failure.PromptKind}: {what}: {reason} {failure.NodePath}");
+        if (Strict)
+        {
+            // Never answer behind the screen's back: the run ends here.
+            _steps.Clear();
+            _phase = 0;
+            _clickStage = 0;
+            _vm!.Submitted -= OnSubmitted;
+            Unanswerable?.Invoke(Describe(what, reason));
+            return;
+        }
         // Keep the game going: answer directly (the failure is already recorded).
         _steps.Clear();
         if (_sent == null && ReferenceEquals(_vm!.CurrentPrompt, _prompt)) _ = _vm.Submit(_want!);

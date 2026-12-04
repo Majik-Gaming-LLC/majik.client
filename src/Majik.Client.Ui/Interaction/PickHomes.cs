@@ -100,6 +100,16 @@ public static class PickHomes
         }
     }
 
+    /// <summary>The candidates this model homes on the board (a card node, a stack node or a player's
+    /// life sphere). The click-driven autoplay (#94) checks each against the real <c>BoardView</c>, so
+    /// the board's own drawing and this model cannot drift apart (#102).</summary>
+    public static IReadOnlyList<Guid> OnBoardCandidates(PromptModel prompt, MatchView view)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        ArgumentNullException.ThrowIfNull(view);
+        return Candidates(prompt).Where(id => HomeOf(id, prompt, view).Kind == PickHomeKind.Board).Distinct().ToList();
+    }
+
     /// <summary>The candidates with no clickable home: must always be empty (the guard).</summary>
     public static IReadOnlyList<PickHome> Unhomed(PromptModel prompt, MatchView view) =>
         Candidates(prompt).Select(id => HomeOf(id, prompt, view)).Where(h => h.Kind == PickHomeKind.None).ToList();

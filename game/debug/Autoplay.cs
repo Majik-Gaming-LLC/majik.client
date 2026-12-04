@@ -11,6 +11,9 @@ namespace Majik.Client.Game.Debug;
 /// <summary>
 /// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
 /// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
+/// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
+/// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
+/// a prompt or choice no control does is exit 2, naming them.
 /// <c>--live</c>: play the human seat (rendering, not headless) for N turns and save one
 /// screenshot, as it is (not staged), the first time each prompt kind comes up, into
 /// <c>docs/screenshots/live/</c> (or dir), named deck-vs-bot-seed-kind.
@@ -48,7 +51,13 @@ public partial class Autoplay : Node
     {
         Active = true;
         var a = SessionHost.Instance.Args;
-        _answerer = new SimplePromptAnswerer(a.Get("policy") == "passive" ? AnswerPolicy.Passive : AnswerPolicy.Active);
+        _answerer = a.Get("policy") switch
+        {
+            "passive" => new SimplePromptAnswerer(AnswerPolicy.Passive),
+            // As Active, and also uses each non-mana ability once per step (fetches, the Cauldron, loyalty).
+            "thorough" => new SimplePromptAnswerer(AnswerPolicy.Thorough, new AnswerUsage()),
+            _ => new SimplePromptAnswerer(AnswerPolicy.Active),
+        };
         _gamesWanted = a.GetInt("games", 1);
         _delay = a.GetInt("delay-ms", 40) / 1000.0;
         _timeout = a.GetInt("timeout-s", 90);
@@ -62,7 +71,17 @@ public partial class Autoplay : Node
             AddChild(_live);
             _turns = a.GetInt("turns", 6);
         }
-        if (a.Has("via-ui"))
+        if (a.Has("clicks"))
+        {
+            // #94: the answer is picked as always, then done only by pressing the on-screen control.
+            // A control missing or not doing it (or a board candidate with no node, #102) ends the run
+            // with exit 2; nothing is submitted behind the screen's back.
+            var input = a.Get("clicks") == "keyboard" ? DriveInput.Keyboard : DriveInput.Mouse;
+            _reportDir = a.Get("audit") is { Length: > 0 } rd ? rd : ProjectSettings.GlobalizePath("user://clicks");
+            _driver = new UiDriver(input, CaptureNow) { Strict = true, Unanswerable = why => Fail(2, $"unanswerable via the screen: {why}") };
+            AddChild(_driver);
+        }
+        else if (a.Has("via-ui"))
         {
             var input = a.Get("via-ui") == "keyboard" ? DriveInput.Keyboard : DriveInput.Mouse;
             _reportDir = a.Get("audit") is { Length: > 0 } rd ? rd : ProjectSettings.GlobalizePath("user://via-ui");
@@ -125,12 +144,14 @@ public partial class Autoplay : Node
     private void WriteDriverReport()
     {
         var o = SessionHost.Instance.Options;
-        var name = $"via-ui-{_driver!.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.OpponentDeck}-s{o?.Seed}".ToLowerInvariant();
+        var name = $"{(_driver!.Strict ? "clicks" : "via-ui")}-{_driver.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.OpponentDeck}-s{o?.Seed}".ToLowerInvariant();
         System.IO.Directory.CreateDirectory(_reportDir);
         var report = new { Input = _driver.Input.ToString(), Game = name, _driver.Exercised, _driver.AutoAnswered, _driver.Notices, _driver.Failures, NoOpCasts = _answerer.Findings };
         System.IO.File.WriteAllText(System.IO.Path.Combine(_reportDir, name + ".json"),
             System.Text.Json.JsonSerializer.Serialize(report, VisualRecorder.Json));
         Log($"via-ui: exercised {string.Join(", ", _driver.Exercised.Select(kv => $"{kv.Key} {kv.Value}"))}; failures {_driver.Failures.Count}");
+        // What the client answered by itself (auto-pass), so not driven through a control.
+        Log($"via-ui: answered by the client itself {(_driver.AutoAnswered.Count == 0 ? "none" : string.Join(", ", _driver.AutoAnswered.Select(kv => $"{kv.Key} {kv.Value}")))}");
         Log($"via-ui: casts taken back by the engine {_driver.Notices.Count}" + string.Concat(_driver.Notices.Select(n => $"\n  notice: {n}")));
         // A cast the engine accepted that changed nothing (offered again in the same step): a finding, never retried.
         Log($"via-ui: no-op casts {_answerer.Findings.Count}" + string.Concat(_answerer.Findings.Select(f => $"\n  finding: {f}")));
