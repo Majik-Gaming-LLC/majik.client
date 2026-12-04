@@ -543,6 +543,11 @@ and skipped with a reason. With the engine's default combat budget a game is rep
 seed only on an idle machine (the deep combat pass is wall-clock bounded; `SameSeedTests` replays
 two games with a generous budget), so defects that strike only some runs are matched by failure
 signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.
+Every prompt a full game raises for the scripted human is also checked against what is clickable
+(#93, `Ui.Interaction.PromptReach`, from the same `PickHomes` / `PromptSurfaces` model the screen
+draws): every legal choice has a clickable home (board, hand, stack, a lit pile and its viewer, or the
+prompt's panel) and something is always clickable (a choice, pass, done, decline or cancel); a miss
+fails the game naming the prompt kind, the card, the choice and its zone, with deck pair and seed.
 `SimplePromptAnswerer` tries each cast option once per priority window, and never casts the same
 card twice in one step (the stack growing and emptying does not reopen it): a card offered again
 after it was cast and not taken back, back in the zone it was cast from with the state moved on, is a
