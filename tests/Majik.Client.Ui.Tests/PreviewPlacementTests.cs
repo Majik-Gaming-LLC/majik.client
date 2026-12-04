@@ -158,4 +158,21 @@ public class PreviewPlacementTests
         for (var y = 0f; y <= 900; y += 75)
             yield return new Box(x, y, 140, 196);
     }
+
+    [Fact]
+    public void NoSpotClearOfTheControls_ShowsNoPreview()
+    {
+        // Both sides of the hovered card are covered by rects to keep clear.
+        var hovered = new Box(900, 300, 140, 196);
+        Box[] walls = [new(0, 0, 890, 1080), new(1050, 0, 870, 1080)];
+        PreviewPlacement.Place(Window, hovered, walls, W, H, Min).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(float.NaN, 665f)]
+    [InlineData(476f, float.NaN)]
+    [InlineData(float.PositiveInfinity, 665f)]
+    [InlineData(0f, 665f)]
+    public void NonsenseSizes_ShowNoPreview(float width, float height) =>
+        PreviewPlacement.Place(Window, new Box(400, 300, 140, 196), Clear, width, height, Min).Should().BeNull();
 }

@@ -40,7 +40,7 @@ public static class PreviewPlacement
         float minWidth, float below = 0, float gap = Gap, float margin = Margin)
     {
         ArgumentNullException.ThrowIfNull(keepClear);
-        if (width <= 0 || height <= 0) return null;
+        if (!(width > 0) || !(height > 0) || !float.IsFinite(width) || !float.IsFinite(height)) return null;
         var area = new Box(window.X + margin, window.Y + margin, Math.Max(0, window.Width - margin * 2), Math.Max(0, window.Height - margin * 2));
         var aspect = height / width;
         // The tallest card the window holds sets the largest width.
@@ -53,9 +53,9 @@ public static class PreviewPlacement
         if (right is { } r && r.Card.Width >= largest - 0.5f) return r;
         if (left is { } l && l.Card.Width >= largest - 0.5f) return l;
         if (right is { } r2 && (left is not { } l2 || r2.Card.Width >= l2.Card.Width - 0.5f)) return r2;
-        if (left != null) return left;
-        // Nothing clears every rect: still never over the hovered card, on the roomier side.
-        return Fallback();
+        // Nothing clears every keep-clear rect (the action cluster, the log): no preview rather
+        // than one over the controls.
+        return left;
 
         PreviewSpot? Best(bool rightSide)
         {
@@ -65,15 +65,6 @@ public static class PreviewPlacement
             for (; w >= floor - 0.01f; w -= step)
                 if (Try(rightSide, w, true) is { } spot) return spot;
             return null;
-        }
-
-        PreviewSpot? Fallback()
-        {
-            var roomRight = area.Right - (hovered.Right + gap);
-            var roomLeft = hovered.X - gap - area.X;
-            var rightSide = roomRight >= roomLeft;
-            var w = Math.Min(largest, Math.Max(roomRight, roomLeft));
-            return w < floor ? null : Try(rightSide, w, false);
         }
 
         PreviewSpot? Try(bool rightSide, float w, bool clear)

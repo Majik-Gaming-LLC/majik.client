@@ -260,6 +260,9 @@ public partial class Match : Control
         ModalLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(new ConnectionBanner());
         AddChild(ModalLayer);
+        // A modal covers the board: a preview left from the hover under it goes (Godot re-checks
+        // hover only on the next mouse move).
+        ModalLayer.ChildEnteredTree += _ => _preview.Show(null);
 
         OppPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
         YourPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
@@ -284,8 +287,9 @@ public partial class Match : Control
 
     private void OnBoardHover(CardNode? node)
     {
-        // The preview floats beside the hovered card and goes when the pointer leaves it.
-        _preview.Show(node?.Face, node);
+        // The preview floats beside the hovered card and goes when the pointer leaves it; never
+        // under an open modal.
+        _preview.Show(ModalLayer.GetChildCount() > 0 ? null : node?.Face, node);
         var stackHover = node is { Zone: BoardZone.Stack } ? node.Key : (Guid?)null;
         if (stackHover != _hoverStack)
         {

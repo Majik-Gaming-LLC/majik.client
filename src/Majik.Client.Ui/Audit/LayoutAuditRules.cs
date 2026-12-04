@@ -497,7 +497,8 @@ public static class LayoutAuditRules
         {
             if (n.Foreground is { A: < 0.05f }) continue;
             if (modal && !n.InModal) continue;
-            if (overlays.Any(v => !IsAncestor(v.Path, n.Path) && Inside(Centre(n.Rect), v.Rect, 0))) continue;
+            // Modal text is always judged: a modal sits over the preview layer.
+            if (!n.InModal && overlays.Any(v => !IsAncestor(v.Path, n.Path) && Inside(Centre(n.Rect), v.Rect, 0))) continue;
             if (n.FontPx > 0 && n.FontPx < FontFloorPx)
                 o.Add(Hard(f, FontFloor, n, $"{n.FontPx:0.#} px text (floor {FontFloorPx}): \"{Short(n.Text)}\""));
             if (n.Disabled || n.Foreground is not { } fg || n.Background is not { } bg) continue;

@@ -140,6 +140,9 @@ public class LayoutAuditRulesTests
         Check(overlay, covered).Should().NotContain(f => f.Rule == LayoutAuditRules.TextContrast);
         Check(overlay, outside).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
         Check(overlay, own).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
+        // A modal sits over the preview layer: its text is always judged.
+        var modalText = covered with { Path = "Match/Modal/label", InModal = true };
+        Check(overlay, modalText).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
     }
 
     [Fact]
