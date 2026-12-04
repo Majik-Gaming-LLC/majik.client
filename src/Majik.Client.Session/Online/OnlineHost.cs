@@ -1,13 +1,12 @@
-using System.Net;
-using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Threading.Channels;
+using Majik.Client.Session.Online.Transport;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 
 namespace Majik.Client.Session.Online;
 
-/// <summary>What the host chose: their name, their deck and the port.</summary>
+/// <summary>What the host chose: their name, their deck and the port (TCP hosting only).</summary>
 /// <param name="Code">A fixed join code (debug smoke runs only); null makes a random one.</param>
 public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null, string? Code = null);
 
@@ -15,17 +14,17 @@ public sealed record HostSettings(string Name, string Deck, int Port = WireConst
 public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck);
 
 /// <summary>
-/// Hosts one online game: listens (IPv6 and IPv4), admits the one friend whose hello passes
-/// <see cref="Handshake.Check"/>, then runs the engine with both seats human (the host is Alice,
-/// the friend Bob, relayed by a <see cref="HostForwarder"/>). After that it only answers resumes
-/// (refusing anyone else). Disposing it before a friend joins stops listening; after, it tells
-/// the friend the host left and ends the game.
+/// Hosts one online game over an <see cref="IHostTransport"/> (TCP, IPv6 and IPv4, for
+/// <see cref="Listen"/>): admits the one friend whose hello passes <see cref="Handshake.Check"/>,
+/// then runs the engine with both seats human (the host is Alice, the friend Bob, relayed by a
+/// <see cref="HostForwarder"/>). After that it only answers resumes (refusing anyone else).
+/// Disposing it before a friend joins stops the transport; after, it tells the friend the host
+/// left and ends the game. It owns the transport and disposes it.
 /// </summary>
 public sealed class OnlineHost : IAsyncDisposable
 {
     private readonly HostSettings _settings;
     private readonly TimeProvider _time;
-    private readonly Socket _listener;
     private readonly CancellationTokenSource _stop = new();
     private readonly TaskCompletionSource<HostedGame> _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly object _lock = new();
@@ -34,43 +33,29 @@ public sealed class OnlineHost : IAsyncDisposable
     private HostForwarder? _forwarder;
     private int _disposed;
 
-    private OnlineHost(HostSettings settings, TimeProvider time, Socket listener)
+    private OnlineHost(HostSettings settings, IHostTransport transport, TimeProvider time)
     {
         _settings = settings;
         _time = time;
-        _listener = listener;
-        Port = ((IPEndPoint)listener.LocalEndPoint!).Port;
+        Transport = transport;
         Code = settings.Code is { } fixedCode ? JoinCode.Normalize(fixedCode) : JoinCode.New();
-        Addresses = LocalAddresses.Find();
         _ = Task.Run(AcceptLoopAsync);
     }
 
-    /// <summary>Starts listening on <see cref="HostSettings.Port"/> (0 picks a free port).
-    /// Throws <see cref="SocketException"/> when the port is taken.</summary>
-    public static OnlineHost Listen(HostSettings settings, TimeProvider? time = null)
-    {
-        Socket socket;
-        try
-        {
-            socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = true };
-            socket.Bind(new IPEndPoint(IPAddress.IPv6Any, settings.Port));
-        }
-        catch (SocketException ex) when (ex.SocketErrorCode is SocketError.AddressFamilyNotSupported or SocketError.ProtocolNotSupported)
-        {
-            socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            socket.Bind(new IPEndPoint(IPAddress.Any, settings.Port));
-        }
-        socket.Listen(8);
-        return new OnlineHost(settings, time ?? TimeProvider.System, socket);
-    }
+    /// <summary>Hosts over <paramref name="transport"/>, which the host now owns.</summary>
+    public static OnlineHost Start(HostSettings settings, IHostTransport transport, TimeProvider? time = null) =>
+        new(settings, transport, time ?? TimeProvider.System);
 
-    public int Port { get; }
+    /// <summary>Hosts over TCP on <see cref="HostSettings.Port"/> (0 picks a free port).
+    /// Throws <see cref="System.Net.Sockets.SocketException"/> when the port is taken.</summary>
+    public static OnlineHost Listen(HostSettings settings, TimeProvider? time = null) =>
+        Start(settings, TcpHostTransport.Listen(settings.Port), time);
+
+    /// <summary>What peers connect through (for TCP, a <see cref="TcpHostTransport"/> with the
+    /// port, the addresses and the invites).</summary>
+    public IHostTransport Transport { get; }
 
     public string Code { get; }
-
-    public IReadOnlyList<HostAddress> Addresses { get; }
-
-    public Invite InviteFor(HostAddress address) => new(address.Address, Port, Code);
 
     /// <summary>Test seam: the forwarder for the admitted guest.</summary>
     internal HostForwarder? ForwarderForTest { get { lock (_lock) return _forwarder; } }
@@ -83,7 +68,18 @@ public sealed class OnlineHost : IAsyncDisposable
     public void StopLingering()
     {
         lock (_lingerLock) if (!_lingerDisposed) _linger.Cancel();
-        try { _listener.Dispose(); } catch { }
+        var stopping = StopTransportAsync();
+        if (!stopping.IsCompleted) _ = stopping.AsTask().ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    private int _transportStopped;
+
+    /// <summary>Disposes the transport once (a TCP one frees its port before this returns).</summary>
+    private ValueTask StopTransportAsync()
+    {
+        if (Interlocked.Exchange(ref _transportStopped, 1) != 0) return ValueTask.CompletedTask;
+        try { return Transport.DisposeAsync(); }
+        catch (Exception ex) { return ValueTask.FromException(ex); }
     }
 
     /// <summary>Stops hosting. After a game that ended while the guest was away, the listener and
@@ -110,7 +106,7 @@ public sealed class OnlineHost : IAsyncDisposable
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { }
         }
         _stop.Cancel();
-        try { _listener.Dispose(); } catch { }
+        try { await StopTransportAsync().ConfigureAwait(false); } catch { }
         if (forwarder != null) await forwarder.DisposeAsync().ConfigureAwait(false);
         if (game != null) await game.DisposeAsync().ConfigureAwait(false);
         _started.TrySetCanceled();
@@ -119,27 +115,26 @@ public sealed class OnlineHost : IAsyncDisposable
 
     private async Task AcceptLoopAsync()
     {
-        while (!_stop.IsCancellationRequested)
+        try
         {
-            Socket peer;
-            try { peer = await _listener.AcceptAsync(_stop.Token).ConfigureAwait(false); }
-            catch (Exception) when (_stop.IsCancellationRequested) { return; }
-            catch (SocketException) { continue; }
-            catch (ObjectDisposedException) { return; }
-            peer.NoDelay = true;
-            // At most MaxPending peers in the handshake at once; more are dropped unanswered.
-            if (Interlocked.Increment(ref _pending) > MaxPending)
+            await foreach (var peer in Transport.AcceptAsync(_stop.Token).ConfigureAwait(false))
             {
-                Interlocked.Decrement(ref _pending);
-                peer.Dispose();
-                continue;
+                // At most MaxPending peers in the handshake at once; more are dropped unanswered.
+                if (Interlocked.Increment(ref _pending) > MaxPending)
+                {
+                    Interlocked.Decrement(ref _pending);
+                    try { await peer.Stream.DisposeAsync().ConfigureAwait(false); } catch { }
+                    continue;
+                }
+                _ = Task.Run(async () =>
+                {
+                    try { await AdmitAsync(peer).ConfigureAwait(false); }
+                    finally { Interlocked.Decrement(ref _pending); }
+                });
             }
-            _ = Task.Run(async () =>
-            {
-                try { await AdmitAsync(peer).ConfigureAwait(false); }
-                finally { Interlocked.Decrement(ref _pending); }
-            });
         }
+        catch (Exception) when (_stop.IsCancellationRequested) { }
+        catch (ObjectDisposedException) { }
     }
 
     /// <summary>Peers in the handshake at once.</summary>
@@ -155,15 +150,15 @@ public sealed class OnlineHost : IAsyncDisposable
     private bool _lingerDisposed;
     private bool _hostSawEnd;
 
-    private async Task AdmitAsync(Socket peer)
+    private async Task AdmitAsync(IncomingPeer peer)
     {
-        var connection = new Connection(new NetworkStream(peer, ownsSocket: true), _time, guardFloods: true, WireConstants.MaxHelloBytes);
+        var connection = new Connection(peer.Stream, _time, guardFloods: true, WireConstants.MaxHelloBytes);
         var inbox = connection.StartInbox();
         var first = await Handshake.FirstMessageAsync(connection, inbox, _time, _stop.Token).ConfigureAwait(false);
         switch (first)
         {
             case Hello hello:
-                await HelloAsync(connection, inbox, hello).ConfigureAwait(false);
+                await HelloAsync(connection, inbox, hello, peer.PeerId).ConfigureAwait(false);
                 break;
             case Resume resume:
                 await ResumeAsync(connection, inbox, resume).ConfigureAwait(false);
@@ -171,7 +166,7 @@ public sealed class OnlineHost : IAsyncDisposable
         }
     }
 
-    private async Task HelloAsync(Connection connection, ChannelReader<WireMessage> inbox, Hello hello)
+    private async Task HelloAsync(Connection connection, ChannelReader<WireMessage> inbox, Hello hello, string peerId)
     {
         Refused? refused;
         lock (_lock)
@@ -184,6 +179,7 @@ public sealed class OnlineHost : IAsyncDisposable
             if (refused.Reason == RefusalReason.WrongCode)
                 try { await Task.Delay(WrongCodeDelay, _time, _stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
             await Handshake.RefuseAsync(connection, refused).ConfigureAwait(false);
+            await TellTransportAsync(() => Transport.RefusedAsync(peerId)).ConfigureAwait(false);
             return;
         }
         var (game, forwarder) = (_game!, _forwarder!);
@@ -192,6 +188,14 @@ public sealed class OnlineHost : IAsyncDisposable
         forwarder.Attach(connection, inbox);
         _started.TrySetResult(new HostedGame(new HostSession(game.SessionFor(Seat.Alice), this), forwarder,
             forwarder.OpponentName, hello.Deck));
+        await TellTransportAsync(() => Transport.AdmittedAsync(peerId)).ConfigureAwait(false);
+    }
+
+    /// <summary>A transport's failure to hear how a hello went never stops the host.</summary>
+    private static async Task TellTransportAsync(Func<ValueTask> tell)
+    {
+        try { await tell().ConfigureAwait(false); }
+        catch (Exception) { }
     }
 
     private void StartGame(Hello hello)

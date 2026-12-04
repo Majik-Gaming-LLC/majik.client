@@ -2,6 +2,7 @@ using Godot;
 using Majik.Client.Game.Autoload;
 using Majik.Client.Game.Theme;
 using Majik.Client.Session.Online;
+using Majik.Client.Session.Online.Transport;
 using Majik.Client.Ui.Online;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
@@ -37,19 +38,19 @@ public partial class Lobby : Control
     {
         var hosting = Host.Hosting;
         var column = VBox(14, Label("Host a game", V.Eyebrow), Label(OnlineCopy.Waiting, V.Title));
-        if (hosting == null)
+        if (hosting?.Transport is not TcpHostTransport tcp)
         {
             column.AddChild(Label(Host.OnlineError ?? "Could not start hosting.", V.Sub, wrap: true).MinSize(560, 0));
             column.AddChild(back);
             back.CallDeferred(Control.MethodName.GrabFocus);
             return column;
         }
-        var addresses = hosting.Addresses.Count > 0 ? hosting.Addresses : [new HostAddress("127.0.0.1", "This computer")];
-        _invite = new LineEdit { Editable = false, Text = hosting.InviteFor(addresses[0]).ToString() }.MinSize(560, 52);
+        var addresses = tcp.Addresses.Count > 0 ? tcp.Addresses : [new HostAddress("127.0.0.1", "This computer")];
+        _invite = new LineEdit { Editable = false, Text = tcp.InviteFor(addresses[0], hosting.Code).ToString() }.MinSize(560, 52);
         _invite.ThemeTypeVariation = V.Numeral;
         _addresses = new OptionButton().MinSize(0, 44);
         foreach (var a in addresses) _addresses.AddItem($"{a.Label}: {a.Address}");
-        _addresses.ItemSelected += i => _invite.Text = hosting.InviteFor(addresses[(int)i]).ToString();
+        _addresses.ItemSelected += i => _invite.Text = tcp.InviteFor(addresses[(int)i], hosting.Code).ToString();
         var copy = Button("Copy invite", V.Primary, () =>
         {
             DisplayServer.ClipboardSet(_invite.Text);
@@ -58,7 +59,7 @@ public partial class Lobby : Control
         column.AddChild(Label("Send your friend this invite:", V.Muted));
         column.AddChild(_invite);
         column.AddChild(HBox(10, copy, _addresses));
-        column.AddChild(Label(OnlineCopy.ReachNote(hosting.Port), V.Small, wrap: true).MinSize(560, 0));
+        column.AddChild(Label(OnlineCopy.ReachNote(tcp.Port), V.Small, wrap: true).MinSize(560, 0));
         column.AddChild(Label(OnlineCopy.FirewallNote, V.Small, wrap: true).MinSize(560, 0));
         column.AddChild(_status);
         column.AddChild(back);

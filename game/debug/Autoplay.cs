@@ -201,7 +201,7 @@ public partial class Autoplay : Node
                     else if (host.IsOnlineHost)
                     {
                         if (Shot("03-lobby-host")) return;
-                        if (!_announced && host.Hosting is { } hosting) { _announced = true; Log($"hosting on port {hosting.Port} code {hosting.Code}"); }
+                        if (!_announced && host.Hosting is { } hosting) { _announced = true; Log($"hosting on port {((Majik.Client.Session.Online.Transport.TcpHostTransport)hosting.Transport).Port} code {hosting.Code}"); }
                         Progress(); // waiting for the guest is not a stall
                     }
                     break;
