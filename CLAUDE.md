@@ -529,6 +529,16 @@ tools/export-windows.ps1                               # needs export templates 
   Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast." The script refuses
   a zip whose README.txt lacks it, adds it to the notes if missing, and checks the published zip is
   byte-for-byte the tested one.
+- Click-driven games (#94): before a build is offered for hand testing, `tools/click-games.ps1` passes
+  for the decks under test (default Yawg vs Burn, both seats, seeds 1-5, `--policy=thorough`; `-Decks`,
+  `-Seeds`). Each game is `--autoplay --clicks` on a hidden desktop: the scripted player picks its
+  answer, and only the on-screen control performs it (board card, lit pile then its viewer entry,
+  prompt-panel button, pass / done / cancel; `UiDriver.Strict`); a prompt or choice no control does,
+  or a candidate `PickHomes` homes on the board with no `BoardView` node (#102), is exit 2 naming the
+  prompt and the choice. The handoff to the owner states what was and wasn't driven through the UI:
+  the decks, seats and seeds played, the prompt kinds the script prints as driven, what the client
+  answered by itself (auto-pass), and anything not played this way (other decks, cards the games
+  never drew, online play).
 
 ## Tests
 

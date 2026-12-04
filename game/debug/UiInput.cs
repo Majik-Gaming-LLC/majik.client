@@ -33,6 +33,41 @@ public static class UiInput
     public static bool Hits(Control target, Control? hovered) =>
         hovered != null && (hovered == target || target.IsAncestorOf(hovered) || hovered.IsAncestorOf(target));
 
+    /// <summary>The fraction's point lies outside a parent that clips its children (a scrolled list):
+    /// a click there reaches the list, not the target.</summary>
+    public static bool Clipped(Control target, Vector2 fraction)
+    {
+        var p = target.GetGlobalTransformWithCanvas() * (target.Size * fraction);
+        for (var n = target.GetParent(); n != null; n = n.GetParent())
+            if (n is Control { ClipContents: true } c && !Inside(c, p)) return true;
+        return false;
+    }
+
+    /// <summary>The scroll list whose visible area the target's centre is outside of, or null.</summary>
+    public static ScrollContainer? ScrolledAway(Control target)
+    {
+        var p = target.GetGlobalTransformWithCanvas() * (target.Size / 2);
+        for (var n = target.GetParent(); n != null; n = n.GetParent())
+            if (n is ScrollContainer s && !Inside(s, p)) return s;
+        return null;
+    }
+
+    /// <summary>The target's centre is below the list's visible area (scroll down to reach it).</summary>
+    public static bool IsBelow(Control target, Control list) =>
+        (list.GetGlobalTransformWithCanvas().AffineInverse() * (target.GetGlobalTransformWithCanvas() * (target.Size / 2))).Y > list.Size.Y;
+
+    private static bool Inside(Control c, Vector2 canvasPoint) =>
+        new Rect2(Vector2.Zero, c.Size).HasPoint(c.GetGlobalTransformWithCanvas().AffineInverse() * canvasPoint);
+
+    /// <summary>One notch of the mouse wheel at the point (in the OS window's pixels).</summary>
+    public static void Wheel(Vector2 at, bool down)
+    {
+        Move(at);
+        var button = down ? MouseButton.WheelDown : MouseButton.WheelUp;
+        Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Factor = 1, Pressed = true });
+        Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Factor = 1, Pressed = false });
+    }
+
     public static void Send(InputEvent e) => Godot.Input.ParseInputEvent(e);
 
     public static void Move(Vector2 at) => Send(new InputEventMouseMotion { Position = at, GlobalPosition = at });
