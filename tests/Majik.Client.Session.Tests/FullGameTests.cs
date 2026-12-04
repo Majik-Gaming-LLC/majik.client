@@ -55,7 +55,7 @@ public static class FullGameCases
     public const int Shards = 8;
     public const string KnownStuckSkip = "Known engine defect; see KnownStuckGames.cs for this deck/seed.";
 
-    private static IEnumerable<(int Index, string Deck, string BotDeck, int Seed, AnswerPolicy Policy)> All(params int[] seeds)
+    private static IEnumerable<(int Index, string Deck, string OpponentDeck, int Seed, AnswerPolicy Policy)> All(params int[] seeds)
     {
         var i = 0;
         foreach (var policy in Policies)
@@ -68,8 +68,8 @@ public static class FullGameCases
     private static IEnumerable<object[]> Rows(int shard, bool knownStuck, params int[] seeds) =>
         All(seeds)
             .Where(c => c.Index % Shards == shard)
-            .Where(c => (KnownStuckGames.Reason(c.Deck, c.BotDeck, c.Seed, c.Policy) != null) == knownStuck)
-            .Select(c => new object[] { c.Deck, c.BotDeck, c.Seed, c.Policy });
+            .Where(c => (KnownStuckGames.Reason(c.Deck, c.OpponentDeck, c.Seed, c.Policy) != null) == knownStuck)
+            .Select(c => new object[] { c.Deck, c.OpponentDeck, c.Seed, c.Policy });
 
     public static readonly int[] Seeds = [1, 2, 3];
 

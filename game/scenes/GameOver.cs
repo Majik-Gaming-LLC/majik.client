@@ -42,7 +42,8 @@ public partial class GameOver : Control
 
         var view = r.FinalView;
         var recap = r.Recap;
-        var them = r.Online ? view.Opponent.ShortName : null;
+        // The opponent by name, whoever sits there (the bot is "Bot", a friend their own name).
+        var them = view.Opponent.ShortName;
         var title = r.ConnectionText != null && outcome == GameOutcome.Faulted ? "Game over" : outcome switch
         {
             GameOutcome.Won => "Victory",
@@ -53,8 +54,8 @@ public partial class GameOver : Control
         var reason = r.ConnectionText ?? outcome switch
         {
             GameOutcome.Lost when recap?.Ending == EndingKind.Conceded => "You conceded the game.",
-            GameOutcome.Won when view.Opponent.Life <= 0 => them != null ? $"{them}'s life reached 0." : "The bot's life reached 0.",
-            GameOutcome.Won => them != null ? $"{them} lost the game." : "The bot lost the game.",
+            GameOutcome.Won when view.Opponent.Life <= 0 => $"{them}'s life reached 0.",
+            GameOutcome.Won => $"{them} lost the game.",
             GameOutcome.Lost when view.You.Life <= 0 => "Your life reached 0.",
             GameOutcome.Lost => "You lost the game.",
             GameOutcome.Draw when safetyNet => "The game was stopped as a draw because it stopped making progress. This is an engine fault.",
@@ -75,7 +76,7 @@ public partial class GameOver : Control
             reason = recap.Line;
         var turns = recap?.Turns ?? view.TurnNumber;
         var column = VBox(10,
-            Label($"Turn {turns} · {BuiltInDecks.Label(r.Options.PlayerDeck)} against {BuiltInDecks.Label(r.Options.BotDeck)}", V.Eyebrow, HorizontalAlignment.Center),
+            Label($"Turn {turns} · {BuiltInDecks.Label(r.Options.PlayerDeck)} against {BuiltInDecks.Label(r.Options.OpponentDeck)}", V.Eyebrow, HorizontalAlignment.Center),
             titleBox,
             Label(reason, V.Line, HorizontalAlignment.Center, wrap: true).MinSize(560, 0));
 
@@ -90,7 +91,7 @@ public partial class GameOver : Control
             var biggest = recap.BiggestHit is { } hit ? hit.SourceName is { } name ? $"biggest hit ({name})" : "biggest hit" : "biggest hit";
             var stats = HBox(12,
                 Stat(recap.Turns.ToString(), "turns"),
-                Stat(recap.DamageDealt.ToString(), them != null ? $"damage to {them}" : "damage to the bot"),
+                Stat(recap.DamageDealt.ToString(), $"damage to {them}"),
                 Stat(recap.DamageTaken.ToString(), "damage to you"),
                 Stat(recap.SpellsCast.ToString(), "spells you cast"),
                 Stat(recap.CardsDrawn.ToString(), "cards you drew"),
@@ -192,7 +193,7 @@ public partial class GameOver : Control
         var path = $"{dir}/game-{SessionHost.Now:yyyyMMdd-HHmmss}.txt";
         using var f = FileAccess.Open(path, FileAccess.ModeFlags.Write);
         if (f == null) return $"Could not write {path}.";
-        f.StoreLine($"{r.Options.PlayerDeck} against {r.Options.BotDeck}, seed {r.Options.Seed}: {r.Ended.Outcome}");
+        f.StoreLine($"{r.Options.PlayerDeck} against {r.Options.OpponentDeck}, seed {r.Options.Seed}: {r.Ended.Outcome}");
         if (r.Ended.FaultText is { } fault) f.StoreLine("Fault: " + fault);
         if (r.SafetyNet is { } net) f.StoreLine("Loop safety net: " + net);
         foreach (var e in r.Log) f.StoreLine($"[{e.Seq}] {e.Text}");

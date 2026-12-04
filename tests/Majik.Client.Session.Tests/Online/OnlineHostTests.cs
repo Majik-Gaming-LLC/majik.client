@@ -28,6 +28,65 @@ public sealed class OnlineHostTests
         await guest.DisposeAsync();
     }
 
+    /// <summary>A guest speaking the protocol directly, so the test decides when it is away.</summary>
+    private static async Task<(Connection, System.Threading.Channels.ChannelReader<WireMessage>)> RawConnect(OnlineHost host)
+    {
+        var client = new TcpClient();
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, host.Port);
+        var c = new Connection(client.GetStream(), TimeProvider.System, guardFloods: false);
+        return (c, c.StartInbox());
+    }
+
+    [Fact]
+    public async Task GameEndsWhileGuestIsAway_AndTheHostLeaves_TheGuestStillGetsTheResult()
+    {
+        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        var (c1, in1) = await RawConnect(host);
+        var welcome = (Welcome)await Handshake.OpenAsync(c1, in1,
+            new Hello(WireConstants.ProtocolVersion, BuildIdentity.BuildId, BuildIdentity.CardPool, host.Code, "Sam", "Prowess"), TimeProvider.System, default);
+        var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await c1.CloseAsync(CloseReason.PeerClosed, flush: false); // gone without a goodbye
+        await Eventually.True(() => game.Status.State == ConnectionState.Reconnecting, "the host saw the drop");
+        await game.HostSession.ConcedeAsync();
+        await Eventually.True(() => game.Status.State == ConnectionState.Ended);
+
+        // The host leaves the game-over screen at once: the end has not reached the guest, so
+        // hosting stays up for it.
+        var leaving = game.HostSession.DisposeAsync().AsTask();
+        await Task.Delay(300);
+        leaving.IsCompleted.Should().BeFalse("the host waits for the guest to learn the result");
+
+        var (c2, in2) = await RawConnect(host);
+        (await Handshake.OpenAsync(c2, in2, new Resume(welcome.ResumeToken, 0), TimeProvider.System, default)).Should().BeOfType<Resumed>();
+        EndedMessage? end = null;
+        await foreach (var m in in2.ReadAllAsync().WithCancellation(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token))
+            if (m is Batch b && b.Messages.OfType<WireEnded>().FirstOrDefault() is { } e) { end = (EndedMessage)e.ToSession(); break; }
+        end!.Outcome.Should().Be(GameOutcome.Won, "the host conceded while the guest was away");
+
+        c2.TrySend(new Bye(ByeReason.GameEnded)); // the guest acknowledges the end
+        await leaving.WaitAsync(TimeSpan.FromSeconds(10));
+        await c2.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task StopLingering_FreesThePortAtOnce()
+    {
+        var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        var port = host.Port;
+        var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
+        var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
+        await Eventually.True(() => guest.GetState() != null);
+        await guest.DisposeAsync(); // gone for good: the host would linger
+        await game.HostSession.ConcedeAsync();
+        await Eventually.True(() => game.Status.State == ConnectionState.Ended);
+        var leaving = game.HostSession.DisposeAsync().AsTask();
+        host.StopLingering();
+        await using var again = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: port));
+        again.Port.Should().Be(port);
+        await leaving.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
     [Fact]
     public async Task WrongCode_IsRefused_AndTheFriendCanStillJoin()
     {

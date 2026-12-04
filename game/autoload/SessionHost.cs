@@ -255,7 +255,7 @@ public partial class SessionHost : Node
         _starting = Task.Run(() => LocalGameSession.Start(options));
         // Both decks' images, fetched while the engine starts; the match waits for them up to
         // ImageWait, then starts anyway and late images pop in as they arrive.
-        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.BotDeck))
+        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.OpponentDeck))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
         _imageDeadline = Time.GetTicksMsec() + (ulong)ImageWait.TotalMilliseconds;
@@ -282,11 +282,16 @@ public partial class SessionHost : Node
 
     private string? _onlineDeck;
 
+    // The host of the last online game: after the game it may still be waiting for a guest who was
+    // away at the end (it stops by itself). A new hosted game or quitting stops it at once.
+    private OnlineHost? _lastHost;
+
     /// <summary>Host a game for a friend with <paramref name="deck"/>; shows the lobby.</summary>
     public void StartHosting(string deck)
     {
         EndMatch();
         CancelOnline();
+        _lastHost?.StopLingering();
         _onlineDeck = deck;
         try
         {
@@ -334,6 +339,7 @@ public partial class SessionHost : Node
     {
         if (Hosting?.GameStarted is { IsCompleted: true } started && Session == null && _ready == null)
         {
+            _lastHost = Hosting;
             Hosting = null;
             if (started.IsCompletedSuccessfully)
             {
@@ -360,7 +366,7 @@ public partial class SessionHost : Node
         Online = status;
         StartError = null;
         _abandonStart = false;
-        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.BotDeck))
+        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.OpponentDeck))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
         _imageDeadline = Time.GetTicksMsec() + (ulong)ImageWait.TotalMilliseconds;
@@ -481,6 +487,7 @@ public partial class SessionHost : Node
         _abandonStart = true;
         CancelOnline();
         EndMatch();
+        _lastHost?.StopLingering();
         if (_ready != null)
         {
             // An online game on the loading screen: dispose it so the friend hears we left.

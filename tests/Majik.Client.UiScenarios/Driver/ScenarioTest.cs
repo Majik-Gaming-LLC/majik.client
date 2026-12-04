@@ -20,7 +20,7 @@ public abstract class ScenarioTest(ClientProcess client, ITestOutputHelper outpu
     {
         var sw = Stopwatch.StartNew();
         var app = ClientApp.Launch(Client, options, $"{GetType().Name}.{test}");
-        Output.WriteLine($"launched {options.Board ?? $"{options.Deck} vs {options.BotDeck} seed {options.Seed}"} in {sw.Elapsed.TotalSeconds:0.0} s");
+        Output.WriteLine($"launched {options.Board ?? $"{options.Deck} vs {options.OpponentDeck} seed {options.Seed}"} in {sw.Elapsed.TotalSeconds:0.0} s");
         return app;
     }
 

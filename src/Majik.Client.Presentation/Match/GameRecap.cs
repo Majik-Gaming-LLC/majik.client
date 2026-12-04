@@ -130,8 +130,9 @@ internal sealed class GameRecorder(Guid viewerId)
         var youLost = outcome == GameOutcome.Lost;
         if (youLost && youConceded) return Make(EndingKind.Conceded, "You conceded.");
         var loser = youLost ? final.You : final.Opponent;
-        var who = youLost ? "You" : "The bot";
-        var whose = youLost ? "your" : "its";
+        // The opponent by name, whoever sits there: the bot ("Bot") or a person ("Sam").
+        var who = youLost ? "You" : final.Opponent.ShortName;
+        var whose = youLost ? "your" : "their";
         if (loser.Life <= 0)
         {
             if (_lastHit.TryGetValue(loser.Id, out var hit) && _lastLifeChangeWasDamage.GetValueOrDefault(loser.Id, true))
@@ -142,7 +143,7 @@ internal sealed class GameRecorder(Guid viewerId)
             return Make(EndingKind.Poison, $"{who} got {whose} tenth poison counter.");
         if (loser.LibraryCount == 0)
             return Make(EndingKind.Decked, $"{who} had to draw from an empty library.");
-        return Make(EndingKind.Other, youLost ? "You lost the game to an effect." : "The bot lost the game to an effect.");
+        return Make(EndingKind.Other, $"{who} lost the game to an effect.");
     }
 
     private static string BlowLine(Hit hit) => hit switch

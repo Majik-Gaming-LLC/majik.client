@@ -9,7 +9,7 @@ public sealed class KeyboardScenarios(ClientProcess client, ITestOutputHelper ou
     [UiScenarioFact]
     public void CastAndTarget_ByKeyboard()
     {
-        using var app = Launch(new ScenarioOptions { Deck = "Prowess", BotDeck = "Burn", Seed = 1 });
+        using var app = Launch(new ScenarioOptions { Deck = "Prowess", OpponentDeck = "Burn", Seed = 1 });
         app.Mulligan.KeepByKeyboard();
         var bolt = PlayUntilPlayable(app, c => c.Name is "Lightning Bolt" or "Lava Dart", maxPrompts: 160);
         var life = app.State.Opponent.Life;
@@ -56,7 +56,7 @@ public sealed class KeyboardScenarios(ClientProcess client, ITestOutputHelper ou
     [UiScenarioFact]
     public void Attack_ByKeyboard()
     {
-        using var app = Launch(new ScenarioOptions { Deck = "Prowess", BotDeck = "Burn", Seed = 1 });
+        using var app = Launch(new ScenarioOptions { Deck = "Prowess", OpponentDeck = "Burn", Seed = 1 });
         app.Mulligan.KeepByKeyboard();
         var creature = PlayUntilPlayable(app, c => c.IsCreature, maxPrompts: 160);
         app.Hand.Card(creature.Id).Focus();

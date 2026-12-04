@@ -45,7 +45,7 @@ public sealed class LocalGameSession : IGameSession
         ArgumentException.ThrowIfNullOrWhiteSpace(o.PlayerName);
         var host = GameHost.Start(new GameHostOptions(
             Alice: new SeatOptions(o.PlayerName, o.PlayerDeck, SeatController.Human),
-            Bob: new SeatOptions(BotDeckCatalog.DisplayName(o.BotDeck), o.BotDeck, SeatController.Bot),
+            Bob: new SeatOptions(BotDeckCatalog.DisplayName(o.OpponentDeck), o.OpponentDeck, SeatController.Bot),
             Seed: o.Seed, AutoPass: o.AutoPass, MaxTurns: o.MaxTurns, BotPolicy: o.BotPolicy,
             FirstSeat: o.FirstSeat), hooks);
         return new LocalGameSession(host);
