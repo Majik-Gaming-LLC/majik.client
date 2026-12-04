@@ -6,7 +6,11 @@ namespace Majik.Client.Ui.Board;
 /// <param name="Text">The symbol without braces: "R", "2", "U/R", "B/P", "X", "C", "S", "T".</param>
 /// <param name="Colours">Its colours, WUBRG letters in order; empty for generic, X, colourless, snow, tap.</param>
 /// <param name="Label">What to print on the pip: the number or letter ("2", "X", "P"); empty for a plain coloured pip.</param>
-public sealed record ManaSymbol(string Text, string Colours, string Label);
+public sealed record ManaSymbol(string Text, string Colours, string Label)
+{
+    /// <summary>The "//" between the two halves of a split cost ("{1}{R} // {W}"); drawn as text, not a pip.</summary>
+    public bool IsSeparator => Text == ManaSymbols.HalfSeparator;
+}
 
 /// <summary>A run of plain text or one mana symbol, for rendering text with pips inline.</summary>
 public readonly record struct ManaSegment(string? Text, ManaSymbol? Symbol);
@@ -19,6 +23,12 @@ public static partial class ManaSymbols
     private static partial Regex Braced();
 
     private const string Wubrg = "WUBRG";
+
+    /// <summary>What joins the printed names and costs of a multi-face card's halves ("Wear // Tear").</summary>
+    public const string HalfSeparator = "//";
+
+    [GeneratedRegex(@"\{([^{}]{1,5})\}|(?<= )//(?= )")]
+    private static partial Regex SymbolsAndSeparator();
 
     /// <summary>One symbol from its braced text ("U/R").</summary>
     public static ManaSymbol Symbol(string text)
@@ -35,9 +45,14 @@ public static partial class ManaSymbols
         return new ManaSymbol(text, colours, label);
     }
 
-    /// <summary>Every symbol of a cost, in order; anything that is not a braced symbol is skipped.</summary>
+    /// <summary>Every symbol of a cost, in order; anything that is not a braced symbol is skipped,
+    /// except the " // " between a split card's halves, which comes back as a separator symbol
+    /// (<see cref="ManaSymbol.IsSeparator"/>).</summary>
     public static IReadOnlyList<ManaSymbol> Parse(string? cost) =>
-        string.IsNullOrEmpty(cost) ? [] : Braced().Matches(cost).Select(m => Symbol(m.Groups[1].Value)).ToList();
+        string.IsNullOrEmpty(cost) ? []
+            : SymbolsAndSeparator().Matches(cost)
+                .Select(m => m.Groups[1].Success ? Symbol(m.Groups[1].Value) : new ManaSymbol(HalfSeparator, "", ""))
+                .ToList();
 
     /// <summary>Text split into plain runs and symbols ("Add {R}." gives "Add ", R, ".").</summary>
     public static IReadOnlyList<ManaSegment> Segments(string? text)

@@ -39,6 +39,20 @@ public sealed class ScryfallImageCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task SplitCard_IsLookedUpAndKeyedByItsCombinedName()
+    {
+        _fake.Card("Wear // Tear");
+        using var cache = Cache();
+
+        var path = await cache.GetAsync("Wear // Tear");
+
+        path.Should().NotBeNull();
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Wear // Tear\"}]}");
+        cache.TryGetCached("Wear // Tear").Should().Be(path);
+        ScryfallImageCache.KeyFor("Wear // Tear").Should().StartWith("wear-tear-").And.NotBe(ScryfallImageCache.KeyFor("Wear"));
+    }
+
+    [Fact]
     public async Task EveryRequest_SendsAGenericUserAgentAndAccept_AndOnlyTheCardName()
     {
         _fake.Card("Lightning Bolt");
