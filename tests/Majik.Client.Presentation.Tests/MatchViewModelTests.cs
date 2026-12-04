@@ -36,6 +36,24 @@ public class MatchViewModelTests
             LegalActions = new LegalActionsDto(lands, [], []),
         };
 
+    /// <summary>#53: a choice asked of this seat during the opponent's turn, while the opponent
+    /// holds priority (Sundering Eruption's search, Browbeat), is shown and answerable, named after
+    /// its card.</summary>
+    [Fact]
+    public async Task AChoiceDuringTheOpponentsResolution_IsShownWithItsCard_AndAnswerable()
+    {
+        _session.State = State(Me, Player(Me, "Me"), Player(Bot, "Bot"), active: Bot) with { PriorityPlayerId = Bot };
+        _session.Prompt(new PromptDto(Guid.NewGuid(), Me, ["ChooseYesNoCommand"])
+        {
+            YesNoView = new YesNoViewDto("Take 5 damage?", "Take 5", "Let them draw", "Browbeat"),
+        });
+        _vm.Pump();
+        var prompt = _vm.CurrentPrompt.Should().BeOfType<YesNoPrompt>().Subject;
+        prompt.Text.Should().Be("Browbeat: Take 5 damage?");
+        await _vm.Submit(new ChooseYesNoCommand(true));
+        _session.Submitted.Should().ContainSingle().Which.Should().BeOfType<ChooseYesNoCommand>();
+    }
+
     [Fact]
     public void Pump_DrainsEverything_ReSnapshots_AndRaisesChangedOnce()
     {
