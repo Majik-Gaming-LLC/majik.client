@@ -64,6 +64,36 @@ public sealed class HandTabTests
             ("", "2"), ("U", ""), ("RG", ""), ("B", "P"), ("", "X"), ("", "C"));
 
     [Fact]
+    public void ManaSymbols_ASplitCost_KeepsBothHalvesWithTheSeparatorBetween() =>
+        ManaSymbols.Parse("{1}{R} // {W}").Select(s => s.IsSeparator ? "//" : s.Text).Should().Equal("1", "R", "//", "W");
+
+    [Fact]
+    public void ManaSymbols_ASingleCost_HasNoSeparator() =>
+        ManaSymbols.Parse("{1}{R}").Should().NotContain(s => s.IsSeparator);
+
+    [Fact]
+    public void SplitCard_OutsideTheStack_ShowsTheCombinedNameAndBothCosts()
+    {
+        var cards = new Majik.Client.Presentation.Cards.CardInfoService();
+        var card = Make.Card("Wear // Tear", land: false) with { ManaCost = "{1}{R} // {W}" };
+        var face = Majik.Client.Ui.Board.CardFace.From(card, cards);
+        face.Name.Should().Be("Wear // Tear");
+        face.ManaCost.Should().Be("{1}{R} // {W}");
+        ManaSymbols.Parse(face.ManaCost).Count(s => !s.IsSeparator).Should().Be(3);
+        Majik.Client.Ui.Decks.DeckSummary.From("d", ["Wear // Tear"], cards).Entries.Single().Name.Should().Be("Wear // Tear");
+    }
+
+    [Fact]
+    public void SplitCard_OnTheStack_ShowsTheCastHalf()
+    {
+        var cards = new Majik.Client.Presentation.Cards.CardInfoService();
+        var item = new Majik.Client.Presentation.Match.StackItemView(Guid.NewGuid(), "Spell", Make.Me, "Tear", false);
+        var face = Majik.Client.Ui.Board.CardFace.ForStackItem(item, cards);
+        face.Name.Should().Be("Tear");
+        face.ManaCost.Should().Be("{W}");
+    }
+
+    [Fact]
     public void ManaSymbols_SegmentsKeepTheTextAround() =>
         ManaSymbols.Segments("Add {R}.").Select(s => s.Text ?? $"[{s.Symbol!.Text}]").Should().Equal("Add ", "[R]", ".");
 

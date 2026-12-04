@@ -34,16 +34,34 @@ public partial class ManaPips : Control
 
     private void Refresh()
     {
-        CustomMinimumSize = _symbols.Count == 0 ? Vector2.Zero : new Vector2(_symbols.Count * (_size + 2) - 2, _size);
+        CustomMinimumSize = _symbols.Count == 0 ? Vector2.Zero : new Vector2(WidthOf(_symbols, _size), _size);
         QueueRedraw();
     }
+
+    private static float SlotOf(ManaSymbol s, float size) => (s.IsSeparator ? size * 0.9f : size) + 2;
+
+    private static float WidthOf(IReadOnlyList<ManaSymbol> symbols, float size) => symbols.Sum(s => SlotOf(s, size)) - 2;
 
     public override void _Draw()
     {
         var font = GetThemeDefaultFont();
         var y = (Size.Y - _size) / 2;
-        for (var i = 0; i < _symbols.Count; i++)
-            DrawPip(this, font, _symbols[i], new Vector2(i * (_size + 2) + _size / 2, y + _size / 2), _size, PipFont);
+        var x = 0f;
+        foreach (var s in _symbols)
+        {
+            var slot = SlotOf(s, _size);
+            if (s.IsSeparator)
+            {
+                // The split card's "//" between halves: plain text, not a pip.
+                var f = PipFont ?? NightglassTheme.PipFont ?? font;
+                var fontSize = Mathf.RoundToInt(_size * 0.8f);
+                var w = f.GetStringSize("//", HorizontalAlignment.Left, -1, fontSize);
+                var baseline = y + _size / 2 + (f.GetAscent(fontSize) - f.GetDescent(fontSize)) / 2;
+                DrawString(f, new Vector2(x + (slot - 2 - w.X) / 2, baseline), "//", HorizontalAlignment.Left, -1, fontSize, Tokens.ManaGeneric);
+            }
+            else DrawPip(this, font, s, new Vector2(x + _size / 2, y + _size / 2), _size, PipFont);
+            x += slot;
+        }
     }
 
     public static Color ColourOf(char c) => c switch
