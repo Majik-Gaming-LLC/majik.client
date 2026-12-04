@@ -79,6 +79,9 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     /// <summary>Test seam: runs after a submit is applied and before its result is sent.</summary>
     internal Func<Task>? AfterApply { get; set; }
 
+    /// <summary>Test seam: runs when the pump has the game's end, before it is queued for the guest.</summary>
+    internal Func<Task>? BeforeEndQueued { get; set; }
+
     /// <summary>Test seam: how many kept batches still hold a state.</summary>
     internal int OutboxStatesForTest() { lock (_lock) return _outbox.Count(b => b.State != null); }
 
@@ -149,6 +152,7 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
             while (_seat.TryDequeue(out var m)) messages.Add(WireSessionMessage.From(m));
             if (messages.Count == 0) continue;
             var ended = messages.Any(m => m is WireEnded);
+            if (ended && BeforeEndQueued is { } hold) await hold().ConfigureAwait(false);
             Connection? c;
             lock (_lock)
             {
@@ -195,7 +199,11 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
                         await _seat.ConcedeAsync().ConfigureAwait(false);
                         break;
                     case Bye { Reason: ByeReason.GameEnded }:
-                        // The guest has the end: nothing more to keep for it.
+                        // The guest has the end: nothing more to keep for it. Before the end it
+                        // means nothing (a confused or hostile guest) and is ignored.
+                        bool overNow;
+                        lock (_lock) overNow = _gameOver;
+                        if (!overNow) break;
                         _endSettled.TrySetResult();
                         await connection.CloseAsync(CloseReason.LocalClose).ConfigureAwait(false);
                         break;

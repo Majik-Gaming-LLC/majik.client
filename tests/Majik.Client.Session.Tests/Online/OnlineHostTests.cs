@@ -70,6 +70,50 @@ public sealed class OnlineHostTests
     }
 
     [Fact]
+    public async Task EarlyGameEndedBye_IsIgnored()
+    {
+        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        var (c1, in1) = await RawConnect(host);
+        await Handshake.OpenAsync(c1, in1,
+            new Hello(WireConstants.ProtocolVersion, BuildIdentity.BuildId, BuildIdentity.CardPool, host.Code, "Sam", "Prowess"), TimeProvider.System, default);
+        var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
+        c1.TrySend(new Bye(ByeReason.GameEnded)); // mid-game: means nothing
+        await Task.Delay(500);
+        c1.IsClosed.Should().BeFalse("the host keeps the link");
+        game.Status.State.Should().Be(ConnectionState.Connected);
+        await c1.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task HostLeavesTheMomentItSeesTheEnd_AwayGuestStillGetsIt()
+    {
+        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        var (c1, in1) = await RawConnect(host);
+        var welcome = (Welcome)await Handshake.OpenAsync(c1, in1,
+            new Hello(WireConstants.ProtocolVersion, BuildIdentity.BuildId, BuildIdentity.CardPool, host.Code, "Sam", "Prowess"), TimeProvider.System, default);
+        var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
+        await c1.CloseAsync(CloseReason.PeerClosed, flush: false);
+        await Eventually.True(() => game.Status.State == ConnectionState.Reconnecting);
+
+        // The forwarder is slower than the host's own seat to pick up the end (the race).
+        host.ForwarderForTest!.BeforeEndQueued = () => Task.Delay(1000);
+        await game.HostSession.ConcedeAsync();
+        // Leave as soon as the host's own seat shows the end, without waiting for the forwarder.
+        await Eventually.True(() => { while (game.HostSession.TryDequeue(out var m)) if (m is EndedMessage) return true; return false; });
+        var leaving = game.HostSession.DisposeAsync().AsTask();
+
+        var (c2, in2) = await RawConnect(host);
+        (await Handshake.OpenAsync(c2, in2, new Resume(welcome.ResumeToken, 0), TimeProvider.System, default)).Should().BeOfType<Resumed>();
+        var gotEnd = false;
+        await foreach (var m in in2.ReadAllAsync().WithCancellation(new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token))
+            if (m is Batch b && b.Messages.OfType<WireEnded>().Any()) { gotEnd = true; break; }
+        gotEnd.Should().BeTrue();
+        c2.TrySend(new Bye(ByeReason.GameEnded));
+        await leaving.WaitAsync(TimeSpan.FromSeconds(10));
+        await c2.DisposeAsync();
+    }
+
+    [Fact]
     public async Task StopLingering_FreesThePortAtOnce()
     {
         var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
