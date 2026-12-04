@@ -84,6 +84,15 @@ public static class NightglassTheme
     /// <summary>The pip letters' font (mockup: font 700 10px Inter); null before the theme is built.</summary>
     public static Font? PipFont { get; private set; }
 
+    /// <summary>The hover preview's theme (#77): the root theme with every font an MSDF copy, so the
+    /// preview card's text stays sharp at any scale (a mipmapped dynamic font is rasterised at its
+    /// font size and magnified as a bitmap when the card is scaled up). Board cards keep the root
+    /// theme. Null before <see cref="Build"/>.</summary>
+    public static GTheme? PreviewTheme { get; private set; }
+
+    /// <summary>The pip letters' font in the preview: an MSDF copy of <see cref="PipFont"/> (#77).</summary>
+    public static Font? PreviewPipFont { get; private set; }
+
     public static GTheme Build()
     {
         var t = new GTheme { DefaultFontSize = FontUi };
@@ -234,7 +243,41 @@ public static class NightglassTheme
         t.SetStylebox("focus", "CheckButton", FocusRing(8));
         foreach (var s in new[] { "normal", "hover", "pressed", "hover_pressed" })
             t.SetStylebox(s, "CheckButton", new StyleBoxEmpty());
+        BuildPreviewTheme(t);
         return t;
+    }
+
+    // #77: the same theme with MSDF fonts (same bytes, same variation settings). Built once.
+    private static void BuildPreviewTheme(GTheme root)
+    {
+        var copies = new Dictionary<Font, Font>();
+        Font Msdf(Font font)
+        {
+            if (copies.TryGetValue(font, out var known)) return known;
+            Font copy = font switch
+            {
+                FontFile file => new FontFile { Data = file.Data, MultichannelSignedDistanceField = true, GenerateMipmaps = false },
+                FontVariation variation => Varied(variation),
+                _ => font,
+            };
+            copies[font] = copy;
+            return copy;
+        }
+        FontVariation Varied(FontVariation v)
+        {
+            var copy = (FontVariation)v.Duplicate();
+            if (v.BaseFont != null) copy.BaseFont = Msdf(v.BaseFont);
+            return copy;
+        }
+        var p = new GTheme();
+        p.MergeWith(root);
+        p.DefaultFontSize = root.DefaultFontSize;
+        if (root.DefaultFont != null) p.DefaultFont = Msdf(root.DefaultFont);
+        foreach (var type in root.GetFontTypeList())
+        foreach (var name in root.GetFontList(type))
+            if (root.GetFont(name, type) is { } font) p.SetFont(name, type, Msdf(font));
+        PreviewTheme = p;
+        PreviewPipFont = PipFont == null ? null : Msdf(PipFont);
     }
 
     /// <summary>The 3 px outside ring and soft glow that marks a card.</summary>

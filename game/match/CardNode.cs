@@ -307,6 +307,10 @@ public partial class CardNode : Control
             // The preview is upright and large: it draws its face live (a growing frame, no bake).
             if (value) LeaveBaked();
             else if (IsInsideTree()) EnterBaked();
+            // #77: drawn large and live, its text in MSDF fonts (sharp at any scale); board cards
+            // keep the root theme's mipmapped fonts.
+            Theme = value ? NightglassTheme.PreviewTheme : null;
+            _costPips.PipFont = value ? NightglassTheme.PreviewPipFont : null;
             UpdateFrameParts();
         }
     }
@@ -646,6 +650,9 @@ public partial class CardNode : Control
         if (_type.Text.Length == 0) return;
         var font = _type.GetThemeFont("font");
         var room = Canonical.X - Tokens.FramePad * 2 - 16;
+        // A painted preview or modal tile ends its type line with the P/T (#26): the line fits beside it.
+        if (_typePt.Visible && _typePt.Text.Length > 0)
+            room -= _typePt.GetThemeFont("font").GetStringSize(_typePt.Text, HorizontalAlignment.Left, -1, _typePt.GetThemeFontSize("font_size")).X + 4;
         var floor = Mathf.RoundToInt(_typeSize * Tokens.TypeShrinkFloor);
         var (_, size) = TextFit.Fit(_type.Text, room, _typeSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
         _type.AddThemeFontSizeOverride("font_size", size);

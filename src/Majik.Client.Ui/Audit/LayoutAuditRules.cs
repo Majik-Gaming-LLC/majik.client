@@ -97,6 +97,9 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
     /// opponent's card backs and their count), "log", "hand-tab", "name-bar" (a card's printed name, as displayed).</summary>
     public string? Area { get; init; }
 
+    /// <summary>Drawn over the board (the floating preview, #77): board cards and arrows run under it by design.</summary>
+    public bool Overlay { get; init; }
+
     /// <summary>A drawn line or arrow, from (X1, Y1) to (X2, Y2).</summary>
     public (float X1, float Y1, float X2, float Y2)? Segment { get; init; }
 }
@@ -133,6 +136,7 @@ public static class LayoutAuditRules
     public const string NoDefectText = "no-defect-text";
     public const string ColumnsApart = "columns-apart";
     public const string ArrowsClear = "arrows-clear-preview";
+    public const string PreviewClear = "preview-clear";
     public const string HiddenHandClear = "hidden-hand-clear";
     public const string NoTruncatedTab = "no-truncated-hand-tab";
     public const string NoCutCardName = "no-cut-card-name";
@@ -161,8 +165,13 @@ public static class LayoutAuditRules
     /// extent), of a card's P/T plaque and of a card's rules text box.</summary>
     public const string KeycapArea = "keycap", ButtonLabelArea = "button-label", PlaqueArea = "pt-plaque", RulesArea = "rules-text";
 
+    /// <summary><see cref="AuditNode.Area"/> of the floating preview as a whole (the card and the
+    /// note under it), of the card it previews (the hovered card) and of the action cluster (the
+    /// prompt's words, the phase stops and the buttons) (#77).</summary>
+    public const string PreviewOverlayArea = "preview-overlay", PreviewAnchorArea = "preview-anchor", ActionClusterArea = "action-cluster";
+
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, PreviewClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -202,15 +211,21 @@ public static class LayoutAuditRules
         new(f.Scene, rule, Severity.Hard, n.Path, n.Rect, detail);
 
     // ── Rules a real game broke while the scripted scenes passed ────────
-    // No arrow or line crosses the preview panel; no battlefield card runs under the opponent's
-    // card backs or their count; a hand tab never shows a cut name. Any other text cut with "…"
-    // (outside the log, which may wrap) is a warning listed in the report.
+    // No arrow or line crosses the preview panel (one drawn over the board, #77, has the arrows
+    // under it); the floating preview never covers the action cluster, the log column or the card
+    // it previews; no battlefield card runs under the opponent's card backs or their count; a hand
+    // tab never shows a cut name. Any other text cut with "…" (outside the log, which may wrap) is
+    // a warning listed in the report.
     private static void CheckRealGame(AuditFrame f, List<AuditFinding> o)
     {
-        foreach (var preview in f.Nodes.Where(n => n.Area == "preview"))
+        foreach (var preview in f.Nodes.Where(n => n.Area == "preview" && !n.Overlay))
         foreach (var arrow in f.Nodes.Where(n => n.Segment != null))
             if (SegmentHits(arrow.Segment!.Value, preview.Rect))
                 o.Add(Hard(f, ArrowsClear, arrow, "an arrow or line crosses the preview panel"));
+        foreach (var overlay in f.Nodes.Where(n => n.Area == PreviewOverlayArea))
+        foreach (var kept in f.Nodes.Where(n => n.Area is ActionClusterArea or PreviewAnchorArea || n.Column == "log"))
+            if (OverlapArea(overlay.Rect, kept.Rect, Tolerance) > 0)
+                o.Add(Hard(f, PreviewClear, overlay, $"the floating preview covers {(kept.Area == PreviewAnchorArea ? "the card it previews" : kept.Column == "log" ? "the log column" : "the action cluster")}"));
         foreach (var backs in f.Nodes.Where(n => n.Area == "hidden-hand"))
         foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.Zone == BoardZone.Battlefield))
             if (OverlapArea(card.Rect, backs.Rect, Tolerance) > 0)
@@ -472,14 +487,18 @@ public static class LayoutAuditRules
     // ── Legible ──────────────────────────────────────────────────────────
     // Exceptions: printed text on a card miniature (the preview shows it full size); disabled
     // controls (WCAG 1.4.3 exempts inactive components); text behind an open modal (under the
-    // scrim by design); text made invisible (alpha under 5%).
+    // scrim by design); text made invisible (alpha under 5%); board text the floating preview
+    // covers (#77: hidden under it while it shows; the preview's own text is judged).
     private static void CheckLegible(AuditFrame f, List<AuditFinding> o)
     {
         var modal = f.Prompt?.ModalOpen == true || f.Nodes.Any(n => n.InModal);
+        var overlays = f.Nodes.Where(n => n.Area == PreviewOverlayArea).ToList();
         foreach (var n in f.Nodes.Where(n => n.Role == AuditRole.Text && !n.OnCard && !string.IsNullOrWhiteSpace(n.Text)))
         {
             if (n.Foreground is { A: < 0.05f }) continue;
             if (modal && !n.InModal) continue;
+            // Modal text is always judged: a modal sits over the preview layer.
+            if (!n.InModal && overlays.Any(v => !IsAncestor(v.Path, n.Path) && Inside(Centre(n.Rect), v.Rect, 0))) continue;
             if (n.FontPx > 0 && n.FontPx < FontFloorPx)
                 o.Add(Hard(f, FontFloor, n, $"{n.FontPx:0.#} px text (floor {FontFloorPx}): \"{Short(n.Text)}\""));
             if (n.Disabled || n.Foreground is not { } fg || n.Background is not { } bg) continue;

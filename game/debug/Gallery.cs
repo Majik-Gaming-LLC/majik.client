@@ -706,6 +706,15 @@ public static class DemoBoards
             LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
         });
 
+        // #77: the floating preview of the longest rules text in the owner's decks (Grist, a
+        // planeswalker), beside the hovered card, whole and never cut.
+        var grist = C("Grist, the Hunger Tide", "{1}{B}{G}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 3 });
+        Hovers["48b-preview-longest-rules-text"] = grist.InstanceId;
+        yield return ("48b-preview-longest-rules-text", State(myField: [swiftspear, drc, grist, .. myLands]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [hand[0].InstanceId], []),
+        });
+
         // A sacrifice cost (Arcbound Ravager, "Sacrifice an artifact": CR 602.2b, 118.3): which artifact.
         var artifacts = new[] { C("Mishra's Bauble", "{0}", ["Artifact"]), C("Frogmite", "{4}", ["Artifact", "Creature"], 2, 2), C("Springleaf Drum", "{1}", ["Artifact"]) };
         yield return ("46b-modal-row-sacrifice-cost", board, P(me, "ChoiceCommand") with

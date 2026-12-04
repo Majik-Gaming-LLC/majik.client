@@ -107,6 +107,56 @@ public class LayoutAuditRulesTests
     }
 
     [Fact]
+    public void Arrow_UnderTheFloatingPreview_IsNotAFinding()
+    {
+        // #77: the preview is drawn over the board and its arrows.
+        var preview = Area("preview", new Box(10, 250, 200, 280)) with { Overlay = true };
+        var across = new AuditNode("arrow", AuditRole.Other, new Box(0, 0, 0, 0)) { Segment = (600, 200, 20, 500) };
+        Check(preview, across).Should().NotContain(f => f.Rule == LayoutAuditRules.ArrowsClear);
+    }
+
+    [Fact]
+    public void FloatingPreview_OverTheClusterTheLogOrItsCard_IsAFinding()
+    {
+        var overlay = Area(LayoutAuditRules.PreviewOverlayArea, new Box(600, 200, 380, 560));
+        Check(overlay, Area(LayoutAuditRules.ActionClusterArea, new Box(900, 700, 500, 190)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Detail.Contains("action cluster"));
+        Check(overlay, Column("log", new Box(950, 20, 200, 600)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Detail.Contains("log"));
+        Check(overlay, Area(LayoutAuditRules.PreviewAnchorArea, new Box(500, 300, 140, 196)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Detail.Contains("card it previews"));
+    }
+
+    [Fact]
+    public void TextUnderTheFloatingPreview_IsNotJudgedForContrast_ItsOwnTextIs()
+    {
+        // #77: a board label hidden under the preview reads the preview's frame as its background.
+        var overlay = new AuditNode("Match/Preview", AuditRole.Other, new Box(600, 0, 380, 560)) { Area = LayoutAuditRules.PreviewOverlayArea };
+        var dark = new Rgba(0.8f, 0.85f, 0.9f);
+        var red = Rgba.FromHex(0xbd4a2b);
+        var covered = Text("4 cards", 13, dark, red) with { Path = "Match/OppHand/count", Rect = new Box(700, 20, 60, 18) };
+        var outside = covered with { Path = "Match/elsewhere", Rect = new Box(1100, 20, 60, 18) };
+        var own = covered with { Path = "Match/Preview/note/label", Rect = new Box(620, 500, 300, 20) };
+        Check(overlay, covered).Should().NotContain(f => f.Rule == LayoutAuditRules.TextContrast);
+        Check(overlay, outside).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
+        Check(overlay, own).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
+        // A modal sits over the preview layer: its text is always judged.
+        var modalText = covered with { Path = "Match/Modal/label", InModal = true };
+        Check(overlay, modalText).Should().ContainSingle(f => f.Rule == LayoutAuditRules.TextContrast);
+    }
+
+    [Fact]
+    public void FloatingPreview_OverBoardCards_IsAllowed()
+    {
+        // #77: the preview floats over the board by design; it covers cards, never the cluster.
+        var overlay = Area(LayoutAuditRules.PreviewOverlayArea, new Box(600, 200, 380, 560));
+        var preview = new AuditNode("preview", AuditRole.Card, new Box(600, 200, 380, 520)) { Area = "preview", Overlay = true };
+        Check(overlay, preview, Card("bear", new Box(700, 300, 140, 196)), Area(LayoutAuditRules.ActionClusterArea, new Box(1000, 700, 400, 190)),
+                Area(LayoutAuditRules.PreviewAnchorArea, new Box(440, 300, 140, 196)))
+            .Should().BeEmpty();
+    }
+
+    [Fact]
     public void BattlefieldCard_UnderTheHiddenHand_IsAFinding()
     {
         var backs = Area("hidden-hand", new Box(700, 0, 300, 58));

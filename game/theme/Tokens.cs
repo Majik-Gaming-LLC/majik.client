@@ -328,10 +328,22 @@ public static class Tokens
     public const float AttackStep = 14;    // a declared attacker steps this far toward the combat line
     public const int StackCaptionRoom = 34; // kept above the stack for its caption   // the stack's info line sits under the top card's tag pill
 
-    // ── The preview (enlarged card at the left) ──
+    // ── The preview (the enlarged card floating beside the hovered one, #77) ──
     public const int PreviewArtMin = 88;      // canonical px: a tall art window, as in the mockup
     public const int PreviewTextSize = 11;    // canonical px (about 15 px on screen)
     public const int PreviewTextFloor = 8;
+
+    /// <summary>The floating hover preview (#77, owner decision 2026-12-03) is about this many times
+    /// the old preview docked in the left column (<see cref="PreviewDocked"/>); it shrinks only to fit.</summary>
+    public const float PreviewFloatScale = 1.7f;
+
+    /// <summary>The left column's width (the player plates; the old docked preview filled it).</summary>
+    public const float LeftColumn = 200;
+
+    /// <summary>The old docked preview's width: <see cref="CardPreview"/>, as wide as the left column
+    /// let it be (200 at every size). The floating preview is <see cref="PreviewFloatScale"/> times this
+    /// and never smaller unless nothing else fits.</summary>
+    public static float PreviewDocked => Mathf.Min(CardPreview.X, LeftColumn);
 
     // ── Painted-frame names and the pile count ──
     public const float TypeShrinkFloor = 0.6f;  // a type line shrinks this far before anything is cut
