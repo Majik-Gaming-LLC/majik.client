@@ -28,11 +28,13 @@ internal static class TwoSeatGame
     /// <summary>Plays one seat to the end. <paramref name="onPrompt"/> sees each prompt with the
     /// state at that moment, before it is answered.</summary>
     public static async Task<SeatLog> PlaySeatAsync(IGameSession session, SimplePromptAnswerer answerer,
-        Action<PromptDto, GameStateDto?>? onPrompt = null, Func<int, Task>? afterAnswer = null)
+        Action<PromptDto, GameStateDto?>? onPrompt = null, Func<int, Task>? afterAnswer = null, TimeSpan? silenceLimit = null)
     {
+        var Silence = silenceLimit ?? TwoSeatGame.Silence;
         var log = new SeatLog();
         var silence = Stopwatch.StartNew();
         var answers = 0;
+        SessionMessage? last = null;
         while (silence.Elapsed < Silence)
         {
             if (!session.TryDequeue(out var message))
@@ -41,6 +43,7 @@ internal static class TwoSeatGame
                 continue;
             }
             silence.Restart();
+            last = message;
             switch (message)
             {
                 case EventMessage e:
@@ -53,7 +56,13 @@ internal static class TwoSeatGame
                     GameCommand command;
                     try { command = answerer.Answer(p.Prompt, state); }
                     catch (UnanswerablePromptException ex) { log.Problems.Add($"unanswerable: {ex.Reason}"); return log; }
-                    var result = await session.SubmitAsync(command);
+                    SubmitResult result;
+                    try { result = await session.SubmitAsync(command).WaitAsync(Silence); }
+                    catch (TimeoutException)
+                    {
+                        log.Problems.Add($"{command.GetType().Name} not accepted or rejected within {Silence.TotalSeconds:F0} s; prompt {SessionProbe.Describe(p)}");
+                        return log;
+                    }
                     if (!result.Accepted)
                     {
                         if (result.RejectionReason == "The game has ended.") break;
@@ -69,7 +78,8 @@ internal static class TwoSeatGame
                     return log;
             }
         }
-        log.Problems.Add("silence");
+        // The engine is waiting on something this seat never saw or answered: name the last thing it said.
+        log.Problems.Add($"silence for {Silence.TotalSeconds:F0} s after {(last == null ? "nothing" : SessionProbe.Describe(last))} ({answers} answers)");
         return log;
     }
 

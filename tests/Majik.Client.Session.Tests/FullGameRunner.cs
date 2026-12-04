@@ -28,6 +28,7 @@ internal static class FullGameRunner
         PromptDto? lastPrompt = null;
         var turn = 0;
         var prompts = 0;
+        SessionMessage? lastMessage = null;
 
         FullGameFailure Fail(string what, PromptDto? prompt = null) => new(
             $"{options.PlayerDeck} vs {options.OpponentDeck} seed {options.Seed}, turn {turn}, after {prompts} prompts: {what}" +
@@ -37,11 +38,12 @@ internal static class FullGameRunner
         {
             if (!session.TryDequeue(out var message))
             {
-                if (silence.Elapsed > Silence) throw Fail($"no new message for {Silence.TotalSeconds:F0} s");
+                if (silence.Elapsed > Silence) throw Fail($"no new message for {Silence.TotalSeconds:F0} s after {(lastMessage == null ? "nothing" : SessionProbe.Describe(lastMessage))}; the engine is waiting on something the client did not answer");
                 await session.WaitForMessageAsync(TimeSpan.FromMilliseconds(250));
                 continue;
             }
             silence.Restart();
+            lastMessage = message;
             if (message is EventMessage { Event: var seen })
             {
                 reversals?.See(seen);
@@ -69,7 +71,12 @@ internal static class FullGameRunner
                     {
                         throw Fail($"unanswerable prompt: {ex.Reason}", prompt);
                     }
-                    var result = await session.SubmitAsync(command);
+                    SubmitResult result;
+                    try { result = await session.SubmitAsync(command).WaitAsync(Silence); }
+                    catch (TimeoutException)
+                    {
+                        throw Fail($"{command.GetType().Name} neither accepted nor rejected within {Silence.TotalSeconds:F0} s", prompt);
+                    }
                     if (!result.Accepted)
                         throw Fail($"{command.GetType().Name} rejected: {result.RejectionReason}\ncommand: " +
                                    JsonSerializer.Serialize<GameCommand>(command, Json) +
