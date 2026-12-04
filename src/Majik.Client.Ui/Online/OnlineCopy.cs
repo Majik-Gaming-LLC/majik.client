@@ -10,6 +10,8 @@ public static class OnlineCopy
     public const string Waiting = "Waiting for a friend";
     public const string Connecting = "Connecting…";
     public const string NameNeeded = "Choose a name of 1 to 24 letters.";
+    public const string NoLongerAvailable = "That game is no longer available.";
+    public const string EpicUnreachable = "Could not reach the online service. Check your internet connection, or use Direct connect.";
 
     public static string ReachNote(int port) =>
         $"Your friend needs to reach this computer. Easiest: both install Tailscale and use the Tailscale address. Otherwise forward port {port.ToString(CultureInfo.InvariantCulture)} on your router to this computer.";
