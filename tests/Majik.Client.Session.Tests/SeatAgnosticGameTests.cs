@@ -60,4 +60,33 @@ public sealed class SeatAgnosticGameTests(ITestOutputHelper output)
             var same => same,
         }, "both ends agree on the result");
     }
+
+    /// <summary>Two people, same decks and seed, played twice: the same game both times (#66). An
+    /// online game is only the same game on both ends if the host's game is a function of the
+    /// seed and the answers, never of timing between the two seats.</summary>
+    [Theory]
+    [MemberData(nameof(Decks))]
+    public async Task TwoPeople_SameSeed_ReplayTheSameGame(string aliceDeck, string bobDeck)
+    {
+        var first = await PlayBoth(aliceDeck, bobDeck);
+        var second = await PlayBoth(aliceDeck, bobDeck);
+        first.Alice.Problems.Concat(first.Bob.Problems).Should().BeEmpty();
+        static string FirstDiff(List<string> a, List<string> b)
+        {
+            var i = 0;
+            while (i < a.Count && i < b.Count && a[i] == b[i]) i++;
+            return $"first difference at {i}: [{string.Join(", ", a.Skip(Math.Max(0, i - 3)).Take(5))}] vs [{string.Join(", ", b.Skip(Math.Max(0, i - 3)).Take(5))}]";
+        }
+        TwoSeatGame.Plays(second.Alice).Should().Equal(TwoSeatGame.Plays(first.Alice), "Alice's answers replay; " + FirstDiff(first.Bob.Events, second.Bob.Events));
+        TwoSeatGame.Plays(second.Bob).Should().Equal(TwoSeatGame.Plays(first.Bob), "Bob's answers replay; " + FirstDiff(first.Bob.Events, second.Bob.Events));
+        second.Bob.Events.Should().Equal(first.Bob.Events, "the game replays");
+    }
+
+    private static async Task<(SeatLog Alice, SeatLog Bob)> PlayBoth(string aliceDeck, string bobDeck)
+    {
+        await using var host = TwoSeatGame.StartHost(aliceDeck, bobDeck, seed: 1, maxTurns: 60);
+        var a = TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Alice), new SimplePromptAnswerer(AnswerPolicy.Active));
+        var b = await TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Bob), new SimplePromptAnswerer(AnswerPolicy.Active));
+        return (await a, b);
+    }
 }

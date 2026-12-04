@@ -78,6 +78,11 @@ internal static class TwoSeatGame
         && (e.Payload.TryGetProperty("cardName", out var n) || e.Payload.TryGetProperty("attackerName", out n) || e.Payload.TryGetProperty("sourceName", out n))
         && n.ValueKind == System.Text.Json.JsonValueKind.String ? n.GetString() ?? "" : "";
 
+    /// <summary>The seat's plays, comparable across games: a cast option naming a card instance
+    /// (ids are minted per game, #66) reads "Cast &lt;card&gt;".</summary>
+    public static List<string> Plays(SeatLog log) =>
+        log.Commands.Select(c => Guid.TryParse(c.Split(' ').Last(), out _) ? c.Split(' ')[0] + " <card>" : c).ToList();
+
     public static string Describe(GameCommand command) => command switch
     {
         CastSpellCommand c => $"Cast {c.CastOptionId?.Split(':').LastOrDefault()}",
