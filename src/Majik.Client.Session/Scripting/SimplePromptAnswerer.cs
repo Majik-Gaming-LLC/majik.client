@@ -64,6 +64,12 @@ public sealed class SimplePromptAnswerer
 
     /// <summary>Answer <paramref name="prompt"/>. The command carries the prompt's player id.</summary>
     /// <exception cref="UnanswerablePromptException">Unknown shape or missing data.</exception>
+    /// <summary>The remaining cost is Phyrexian pips only, and paying them all with life leaves
+    /// the player above 0 (CR 119.4).</summary>
+    private static bool OnlyPhyrexian(ManaPaymentViewDto payment) =>
+        payment.PhyrexianPips is { Count: > 0 } pips && payment.LifeTotal is { } life && life > 2 * pips.Count
+        && string.Concat(pips) == payment.RemainingCost;
+
     public GameCommand Answer(PromptDto prompt, GameStateDto state)
     {
         ArgumentNullException.ThrowIfNull(prompt);
@@ -84,6 +90,10 @@ public sealed class SimplePromptAnswerer
             : Has(nameof(PassPriorityCommand)) ? Priority(prompt, state)
             // CR 601.2g-h: when the engine says auto-pay cannot pay (and the script cannot pick
             // sources), take the cast back (CancelCastCommand is offered at the mana prompt).
+            // CR 107.4f: a cost of Phyrexian pips only (Mutagenic Growth, Surgical Extraction) is
+            // paid with 2 life a pip while that leaves life to spare.
+            : Has(nameof(ChooseManaCommand)) && prompt.ManaPayment is { AutoPayAvailable: false } lifeOnly && OnlyPhyrexian(lifeOnly)
+                ? new ChooseManaCommand([], Enumerable.Range(0, lifeOnly.PhyrexianPips!.Count).ToList())
             : Has(nameof(ChooseManaCommand)) && prompt.ManaPayment is { AutoPayAvailable: false } && Has(nameof(CancelCastCommand))
                 ? new CancelCastCommand()
             // Empty source list = engine auto-pay (ManaPaymentResolver.TryAutoSelectSources).

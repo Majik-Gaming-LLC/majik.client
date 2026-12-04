@@ -106,6 +106,13 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (Space elsewhere pays), and the info line lists what each chosen source can make against the
   engine's cost (`Ui.Interaction.ManaPick`: "Chosen 2: Forest {G}, Treasure {W}/{U}/{B}/{R}/{G} ·
   cost {1}{G}"; no client judgement of what pays; gallery 43e).
+- Phyrexian mana (CR 107.4f, engine #4042): auto-pay never spends life. A mana prompt with
+  `ManaPayment.PhyrexianPips` always stops (even with AutoPayMana) and shows one toggle per pip
+  (`Ui.Interaction.PhyrexianChoice`: "Black: 2 life" / "Black: mana", starting on life when the
+  engine says it cannot pay automatically) and "Paying 4 life (you have 17)"; Pay sends the life
+  pips by index with auto-pay (or the chosen sources) for the rest (`Intents.AutoPayMana(lifePips)`),
+  disabled when the life total is short (CR 119.4). The scripted player pays a cost of Phyrexian
+  pips only with life while that leaves life to spare, else takes the cast back. Gallery 43f.
 - The X chooser's words come from the spell being cast (`Ui.Interaction.XCopy`): a "pay X life"
   spell (Toxic Deluge, CR 119.4) reads "X is the life you pay for Toxic Deluge" and "You have N
   life."; otherwise the engine's mana bound (gallery 39b).

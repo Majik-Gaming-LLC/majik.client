@@ -60,9 +60,11 @@ public static class Intents
     public static GameCommand ChooseMode(ModeOptionDto mode) => new ChooseModeCommand(mode.Index);
 
     /// <summary>Let the engine pick the mana sources.</summary>
-    public static GameCommand AutoPayMana() => new ChooseManaCommand([]);
+    /// <summary>Engine auto-pay for the mana; <paramref name="lifePips"/> are the Phyrexian pips
+    /// (by index) paid with 2 life each (CR 107.4f).</summary>
+    public static GameCommand AutoPayMana(IReadOnlyList<int>? lifePips = null) => new ChooseManaCommand([], lifePips);
 
-    public static GameCommand PayMana(IEnumerable<Guid> sourceInstanceIds) => new ChooseManaCommand(sourceInstanceIds.ToList());
+    public static GameCommand PayMana(IEnumerable<Guid> sourceInstanceIds, IReadOnlyList<int>? lifePips = null) => new ChooseManaCommand(sourceInstanceIds.ToList(), lifePips);
 
     /// <summary>Back out of a cast at the payment step (only when <see cref="PayManaPrompt.CanCancel"/>).</summary>
     public static GameCommand CancelCast() => new CancelCastCommand();
