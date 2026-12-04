@@ -81,6 +81,17 @@ public abstract class PromptController : IBoardOverlay
 
     public virtual IEnumerable<Arrow> Arrows() => [];
 
+    /// <summary>#92: the cards in <paramref name="ownerId"/>'s <paramref name="zone"/> pile this prompt
+    /// lets you act on (<see cref="PickHomes.InPile"/>), lighting the pile; <c>Choose</c> = a pick
+    /// (cyan), else a cast or use (gold).</summary>
+    public virtual (IReadOnlyList<Guid> Ids, bool Choose) Pile(Guid ownerId, string zone) => ([], false);
+
+    /// <summary>A lit card was clicked in a pile's viewer: answered as a click on the board would be.</summary>
+    public virtual void PilePicked(Guid cardInstanceId) { }
+
+    /// <summary>The verb the pile viewer uses for its lit cards ("cast", "use", "choose").</summary>
+    public virtual string PileVerb(Guid ownerId, string zone) => "cast";
+
     /// <summary>Autoplay screenshots: put the screen in a representative mid-choice state.</summary>
     public virtual void DebugStage() { }
 

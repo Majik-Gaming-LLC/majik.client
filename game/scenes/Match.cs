@@ -105,7 +105,8 @@ public partial class Match : Control
     {
         var ring = Board.TabOrder.Cast<Control>()
             .Concat(new[] { OppPlate, YourPlate }.Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
-            .Concat(YourPlate.CastableZones)
+            .Concat(OppPlate.LitZones)
+            .Concat(YourPlate.LitZones)
             .Concat(Cluster.TabOrder)
             .ToList();
         // #29: focus can rest on a control outside the ring (a button turned disabled under it, a
@@ -525,13 +526,19 @@ public partial class Match : Control
 
     private void RenderPlates(MatchView v)
     {
+        // #92: a pile holding cards the prompt lets you act on is lit with their count (gold to
+        // cast, cyan to choose), for either player.
+        var (oppGrave, oppChoose) = _controller.Pile(v.Opponent.Id, PickHomes.Graveyard);
+        var (oppExile, _) = _controller.Pile(v.Opponent.Id, PickHomes.Exile);
+        var (yourGrave, yourChoose) = _controller.Pile(v.You.Id, PickHomes.Graveyard);
+        var (yourExile, _) = _controller.Pile(v.You.Id, PickHomes.Exile);
         OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id),
-            _controller.PlateStatus(false), hasPriority: v.PriorityPlayerId == v.Opponent.Id);
+            _controller.PlateStatus(false), hasPriority: v.PriorityPlayerId == v.Opponent.Id,
+            castableFromGrave: oppGrave.Count, castableFromExile: oppExile.Count, choose: oppChoose);
         YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
             _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null),
             hasPriority: v.PriorityPlayerId == v.You.Id,
-            castableFromGrave: (_controller as PriorityController)?.CastableFrom("Graveyard").Count ?? 0,
-            castableFromExile: (_controller as PriorityController)?.CastableFrom("Exile").Count ?? 0);
+            castableFromGrave: yourGrave.Count, castableFromExile: yourExile.Count, choose: yourChoose);
     }
 
     /// <summary>The controller's look changed (selection, hover) without a new view.</summary>
@@ -742,14 +749,31 @@ public partial class Match : Control
 
     private void ShowZone(PlayerView player, string zone)
     {
-        var cards = zone == "Graveyard" ? player.Graveyard : player.Exile;
-        // Cards the priority prompt lets you cast from this zone are lit and cast from the viewer;
-        // a viewer left open past its prompt casts nothing.
-        var priority = player.Id == Vm.View.You.Id ? _controller as PriorityController : null;
-        ModalLayer.AddChild(new ZoneViewer(player.Name == Vm.View.You.Name ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards,
-            priority?.CastableFrom(zone).ToHashSet(),
-            priority == null ? null : id => { if (_controller == priority) priority.Cast(id); },
-            priority?.OnlyCasts(zone) == false ? "use" : "cast"));
+        var cards = zone == PickHomes.Graveyard ? player.Graveyard : player.Exile;
+        // Cards the prompt lets you act on in this pile are lit and answered from the viewer, as a
+        // click on the board would be: cast (gold) at priority, picked (cyan) for a target or a
+        // choice (#92). A viewer left open past its prompt does nothing.
+        var controller = _controller;
+        var (lit, choose) = controller.Pile(player.Id, zone);
+        ModalLayer.AddChild(new ZoneViewer(player.Id == Vm.View.You.Id ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards,
+            lit.ToHashSet(),
+            lit.Count == 0 ? null : id => { if (_controller == controller && !Vm.IsSubmitting) controller.PilePicked(id); },
+            controller.PileVerb(player.Id, zone),
+            choose,
+            (controller as TargetsController)?.Chosen.ToHashSet()));
+    }
+
+    /// <summary>The centre of the pile (graveyard / exile button) holding <paramref name="cardInstanceId"/>,
+    /// in board coordinates, or null when no pile holds it: an arrow to a target in a pile ends there.</summary>
+    public Vector2? PileCentre(Guid cardInstanceId)
+    {
+        var v = Vm.View;
+        foreach (var (player, plate) in new[] { (v.You, YourPlate), (v.Opponent, OppPlate) })
+        {
+            if (player.Graveyard.Any(c => c.InstanceId == cardInstanceId)) return Centre(plate.GraveButton);
+            if (player.Exile.Any(c => c.InstanceId == cardInstanceId)) return Centre(plate.ExileButton);
+        }
+        return null;
     }
 
     public override void _UnhandledInput(InputEvent e)
@@ -860,7 +884,20 @@ public partial class Match : Control
     /// <summary>Gallery: click a card as the player would (opens a "How do you cast it?" sheet).</summary>
     public void DebugClick(Guid key)
     {
-        if (Board.NodeOf(key) is { } node) _controller.CardClicked(node);
+        if (Board.NodeOf(key) is { } node)
+        {
+            _controller.CardClicked(node);
+            return;
+        }
+        // A card in a pile: open that pile's viewer, as a click on the pile does.
+        var v = Vm.View;
+        foreach (var player in new[] { v.You, v.Opponent })
+        {
+            if (player.Graveyard.Any(c => c.InstanceId == key)) ShowZone(player, PickHomes.Graveyard);
+            else if (player.Exile.Any(c => c.InstanceId == key)) ShowZone(player, PickHomes.Exile);
+            else continue;
+            return;
+        }
     }
 
     private string? ShotName(PromptModel prompt)

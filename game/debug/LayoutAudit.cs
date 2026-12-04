@@ -78,6 +78,8 @@ public static class LayoutAudit
                 + Descendants(match.ModalLayer).OfType<CardNode>().Count(c => c.IsVisibleInTree() && c.FocusMode == Control.FocusModeEnum.All)
                 + match.Board.LiveNodes.Count(n => n.IsVisibleInTree() && IsActionable(n.GlowKind) && !n.IsDim)
                 + (match.YourPlate.IsSelectable ? 1 : 0) + (match.OppPlate.IsSelectable ? 1 : 0)
+                // A lit graveyard / exile pile: its viewer answers (a cast, or a target in it, #92).
+                + match.YourPlate.LitZones.Count() + match.OppPlate.LitZones.Count()
                 // A secondary action that answers the prompt (Cancel the cast, Pay with N chosen).
                 + match.Cluster.Secondary.Count(b => b.IsVisibleInTree() && !b.Disabled && b.Text != "Concede");
             if (p != null)

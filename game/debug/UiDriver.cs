@@ -87,6 +87,18 @@ public partial class UiDriver : Node
     private static string KindOf(PromptModel p) => p.GetType().Name.Replace("Prompt", "");
 
     // ── What to press for an answer ──────────────────────────────────────
+    /// <summary>The graveyard or exile button (either player's) whose pile holds <paramref name="id"/>, or null.</summary>
+    private Control? PileHolding(Guid id)
+    {
+        var v = _vm!.View;
+        foreach (var (player, plate) in new[] { (v.You, _match!.YourPlate), (v.Opponent, _match!.OppPlate) })
+        {
+            if (player.Graveyard.Any(c => c.InstanceId == id)) return plate.GraveButton;
+            if (player.Exile.Any(c => c.InstanceId == id)) return plate.ExileButton;
+        }
+        return null;
+    }
+
     private IEnumerable<Step> Plan(PromptModel prompt, GameCommand want)
     {
         var primary = new Step("the primary action", () => _match!.Cluster.Primary, Key: Key.Space);
@@ -138,7 +150,11 @@ public partial class UiDriver : Node
                 break;
             case ChooseTargetsCommand t:
                 foreach (var id in t.TargetInstanceIds)
+                {
+                    // A target in a graveyard or exile (#92): open the lit pile, then its card.
+                    if (PileHolding(id) is { } targetPile) yield return new Step("the lit pile", () => targetPile) { OnlyIfUnanswered = true };
                     yield return new Step($"target {NameOf(id)}", () => Player(id) ?? Card(id) ?? Tile(id)) { OnlyIfUnanswered = true };
+                }
                 yield return primary with { OnlyIfUnanswered = true };
                 break;
             case ChooseXCommand x:
