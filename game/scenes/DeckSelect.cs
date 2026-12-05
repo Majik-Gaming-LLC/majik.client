@@ -81,7 +81,7 @@ public partial class DeckSelect : Control
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
         var left = VBox(18,
-            VBox(6, Label(Host.DeckMode switch { DeckSelectMode.Host => "Host a game for a friend", DeckSelectMode.Join => "Join a friend's game", _ => "Play against the bot" }, V.Eyebrow), Label("Choose your deck", V.Title)),
+            VBox(6, Label(Host.DeckMode == DeckSelectMode.Online ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)),
             filters, scroll, _showing).Expand(true, true);
 
         // ── Right: your match ───────────────────────────────────────────
@@ -133,7 +133,7 @@ public partial class DeckSelect : Control
         {
             // Online: the friend picks their own deck; a coin flip decides who goes first.
             foreach (var c in new Control[] { botBox, botDivider, firstBox, seedBox }) c.Visible = false;
-            _start.Text = Host.DeckMode == DeckSelectMode.Host ? "Host with this deck" : "Join with this deck";
+            _start.Text = "Continue with this deck";
         }
         SetFirst(Host.FirstSeat);
         Refresh();
@@ -298,8 +298,7 @@ public partial class DeckSelect : Control
     /// <summary>Start with the chosen decks, first player and seed (random when the box is empty).</summary>
     public void StartGame()
     {
-        if (Host.DeckMode == DeckSelectMode.Host) { Host.StartHosting(Host.ChosenDeck!); return; }
-        if (Host.DeckMode == DeckSelectMode.Join) { Host.PrepareJoining(Host.ChosenDeck!); return; }
+        if (Host.DeckMode == DeckSelectMode.Online) { Host.PrepareOnline(Host.ChosenDeck!); return; }
         var seed = int.TryParse(_seed.Text.Trim(), out var n) ? n : System.Random.Shared.Next(1, 1_000_000);
         var bot = Host.RandomBot ? Names[new System.Random(seed).Next(Names.Count)] : Host.ChosenBotDeck!;
         Host.StartLocalGame(new LocalGameOptions("You", Host.ChosenDeck!, bot, seed, FirstSeat: Host.FirstSeat));

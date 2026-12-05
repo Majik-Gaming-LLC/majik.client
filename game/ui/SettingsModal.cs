@@ -5,7 +5,7 @@ using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Ui;
 
-/// <summary>Settings: motion, mana payment, card images. Saved when closed.</summary>
+/// <summary>Settings: motion, mana payment, card images, hiding your address online. Saved when closed.</summary>
 public partial class SettingsModal : ModalShell
 {
     public SettingsModal()
@@ -21,6 +21,7 @@ public partial class SettingsModal : ModalShell
             s.DownloadImages = v;
             CardImages.Instance?.SetOnline(v);
         }));
+        Body.AddChild(Toggle(Majik.Client.Ui.Online.OnlineCopy.HideIp, s.HideIp, v => s.HideIp = v));
         var status = Label("", V.Muted);
         var clear = Button("Clear image cache", V.Secondary, () =>
         {

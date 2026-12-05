@@ -34,9 +34,10 @@ public partial class CardImages : Node
         var host = SessionHost.Instance;
         Directory = host.Args.Get("image-dir") ?? ProjectSettings.GlobalizePath("user://cache/cards");
         _cache = new ScryfallImageCache(Directory);
-        // Debug runs (autoplay, gallery) never touch the network unless asked with --online.
+        // Debug runs (autoplay, gallery) never touch the network unless asked with a bare --online
+        // (--online=public|private|direct picks autoplay's online game, not images).
         var debug = host.Args.Has("autoplay") || host.Args.Has("gallery");
-        SetOnline(host.Settings.DownloadImages && !host.Args.Has("offline") && (!debug || host.Args.Has("online")));
+        SetOnline(host.Settings.DownloadImages && !host.Args.Has("offline") && (!debug || host.Args.Get("online") == ""));
     }
 
     public override void _ExitTree()

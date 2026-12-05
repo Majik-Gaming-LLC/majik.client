@@ -564,6 +564,21 @@ tools/export-windows.ps1                               # needs export templates 
   channel 0, `LimitExceeded` retried next tick; a link opens with a marker on channel 1; a closed or
   interrupted link ends the stream. `EosLobbyBackend` implements `ILobbyBackend` (a search result has
   no member list: its owner is the one known member).
+- The game references the project and defines `MAJIK_EOS` only when `EOS_SDK_DIR` is set at build
+  time (`game/Majik.Client.Game.csproj`). `autoload/OnlineServices.GetBackendAsync()` signs in on
+  first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy`
+  line naming Direct connect), without `MAJIK_EOS`, without credentials or when sign-in fails; it
+  remakes the backend when the name or Hide my IP changed. Godot loads game assemblies from memory,
+  so it resolves Epic's native library itself (next to the program, in an export's `data_*` folder,
+  in a project run's `.godot/mono/temp/bin/<config>`).
+- Screens: Main menu > Play online (name) > deck select (`DeckSelectMode.Online`) > `scenes/PlayOnline`
+  (public list from `Ui.Online.PublicGames`: oldest first, 5 s refresh plus Refresh, one search at a
+  time; Host a public / private game; Join with an invite of either kind, `PastedInvite`; Direct
+  connect modal) > `scenes/Lobby` (waiting and joining for both transports). `SessionHost`:
+  `StartHostingLobby`, `StartJoiningLobby`, `StartJoining(string)`; a joined game's
+  `LobbyGuestTransport` is disposed after its session. Scripted runs never write the OS clipboard
+  (`Lobby.Copied`). Autoplay: `--online=public|private|direct`, `--fake-lobbies`, `--reach`,
+  `--invite-file`, `--eos-fresh-device` (README).
 - Tests (`Category=Eos`, real Dev sandbox, about 90 s):
   `EOS_SDK_DIR=<sdk folder> dotnet test tests/Majik.Client.Online.Eos.Tests`.
 

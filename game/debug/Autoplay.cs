@@ -20,7 +20,17 @@ namespace Majik.Client.Game.Debug;
 /// Walks the real flow (menu, deck select, loading, match, game over), answers every prompt with
 /// <see cref="SimplePromptAnswerer"/> through the real <see cref="MatchViewModel"/> while the real
 /// scenes render, and exits 0. Exit codes: 1 exception, 2 unanswerable or unknown prompt,
-/// 3 engine fault, 4 no progress, 5 refused too often.
+/// 3 engine fault, 4 no progress, 5 refused too often, 7 the online game never came up or ended
+/// on a lost link.
+/// Online (<c>--online=public|private|direct</c> with <c>--host</c> or <c>--join[=invite]</c>; a bare
+/// <c>--host</c> or <c>--join=host:port#CODE</c> is direct): deck select goes to the Play online
+/// screen, and every online control (Host a public game, Host a private game, a listed game's
+/// Join, Copy invite, Join with an invite, Direct connect and its choices, the paste form's Join)
+/// is pressed only by an injected click (<see cref="UiInput"/>), the invite typed in as key
+/// events. A public guest joins the oldest listed game; a private host writes its copied invite to
+/// <c>--invite-file=path</c>, which a private guest reads (the invite names a lobby id, so it is
+/// never printed). <c>--reach</c> stops with exit 0 once the clicked control led to the lobby
+/// screen's hosting or joining state (one process, with <c>--fake-lobbies=N</c>).
 /// </summary>
 public partial class Autoplay : Node
 {
@@ -46,6 +56,17 @@ public partial class Autoplay : Node
     private readonly HashSet<string> _liveSeen = new();
 
     public static bool Active { get; private set; }
+
+    /// <summary>The online game asked for: "public", "private", "direct", or null for the bot.</summary>
+    private string? _online;
+    private bool _onlineHost;
+    private Control? _clicking;
+    private string _clickingWhat = "";
+    private int _clickStage;
+    private Action? _afterClick;
+    private bool _pressed;
+    private bool _copied;
+    private int _typed = -1;
 
     public override void _Ready()
     {
@@ -94,6 +115,10 @@ public partial class Autoplay : Node
             AddChild(_every);
             _turns = a.GetInt("turns", 0);
         }
+        _online = a.Get("online") is { Length: > 0 } mode ? mode.ToLowerInvariant()
+            : a.Has("host") || a.Get("join") != null ? "direct" : null;
+        if (_online is not (null or "public" or "private" or "direct")) { Fail(7, $"bad --online={_online}: public, private or direct"); return; }
+        _onlineHost = a.Has("host");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(1, $"unhandled exception: {e.ExceptionObject}");
         Log($"autoplay: policy={_answerer.Policy} games={_gamesWanted} seed={a.GetInt("seed", 1)}");
     }
@@ -173,37 +198,31 @@ public partial class Autoplay : Node
 
         try
         {
+            if (_clicking != null)
+            {
+                StepClick();
+                return;
+            }
             switch (scene)
             {
                 case MainMenu when _sceneTime > 0.6:
                     if (Shot("01-main-menu")) return;
                     Progress();
-                    // Online smoke: --host [--port=N --code=X] or --join=host:port#CODE.
-                    host.DeckMode = host.Args.Has("host") ? DeckSelectMode.Host : host.Args.Get("join") != null ? DeckSelectMode.Join : DeckSelectMode.Bot;
-                    if (host.DeckMode != DeckSelectMode.Bot) host.Settings.OnlineName = host.DeckMode == DeckSelectMode.Host ? "Host" : "Guest";
+                    host.DeckMode = _online != null ? DeckSelectMode.Online : DeckSelectMode.Bot;
+                    if (_online != null) host.Settings.OnlineName = _onlineHost ? "Host" : "Guest";
                     host.GoTo(Screens.DeckSelect);
                     _scene = null;
                     break;
-                case DeckSelect when _sceneTime > 0.8 && host.DeckMode != DeckSelectMode.Bot:
+                case DeckSelect when _sceneTime > 0.8 && host.DeckMode == DeckSelectMode.Online:
                     Progress();
-                    if (host.DeckMode == DeckSelectMode.Host) host.StartHosting(host.Args.Get("deck") ?? "Burn");
-                    else host.PrepareJoining(host.Args.Get("deck") ?? "Prowess");
+                    host.PrepareOnline(host.Args.Get("deck") ?? (_onlineHost ? "Burn" : "Prowess"));
                     _scene = null;
                     break;
-                case Lobby when _sceneTime > 0.8:
-                    if (host.OnlineError is { } why) { Fail(7, $"online: {why}"); return; }
-                    if (!host.IsOnlineHost && host.Joining == null)
-                    {
-                        if (Shot("03-lobby-join")) return;
-                        if (!Majik.Client.Session.Online.Invite.TryParse(host.Args.Get("join"), out var invite, out var bad)) { Fail(7, $"bad --join: {bad}"); return; }
-                        host.StartJoining(invite!);
-                    }
-                    else if (host.IsOnlineHost)
-                    {
-                        if (Shot("03-lobby-host")) return;
-                        if (!_announced && host.Hosting is { } hosting) { _announced = true; Log($"hosting on port {((Majik.Client.Session.Online.Transport.TcpHostTransport)hosting.Transport).Port} code {hosting.Code}"); }
-                        Progress(); // waiting for the guest is not a stall
-                    }
+                case PlayOnline play when _sceneTime > 0.8:
+                    DrivePlayOnline(host, play);
+                    break;
+                case Lobby lobby when _sceneTime > 0.8:
+                    DriveLobby(host, lobby);
                     break;
                 case DeckSelect deck when _sceneTime > 0.8:
                     var a = host.Args;
@@ -248,6 +267,183 @@ public partial class Autoplay : Node
     }
 
     private void Progress() => _sinceProgress = 0;
+
+    /// <summary>The Play online screen: the online control for the game asked for, by a click.</summary>
+    private void DrivePlayOnline(SessionHost host, PlayOnline play)
+    {
+        if (_pressed) return; // the click is on its way to a scene change
+        if (!play.Resolved) return;
+        if (play.Unavailable)
+        {
+            if (Shot("04-play-online-unavailable")) return;
+            if (_online != "direct") { Fail(7, $"online: {host.Args.Get("online")} needs the online service: {OnlineServices.UnavailableReason}"); return; }
+        }
+        else
+        {
+            if (!play.Listed) return;
+            if (Shot(play.JoinButtons.Count == 0 ? "04-play-online-empty" : "04-play-online")) return;
+        }
+        Progress();
+        switch (_online, _onlineHost)
+        {
+            case ("direct", _):
+                Click(play.DirectConnect, "Direct connect", () =>
+                {
+                    var modal = GetTree().Root.FindChildren("*", "", true, false).OfType<DirectConnectModal>().FirstOrDefault();
+                    var choice = modal?.FindChildren("*", "", true, false).OfType<Button>()
+                        .FirstOrDefault(b => b.Text == (_onlineHost ? "Host on this computer" : "Join with an address"));
+                    if (choice == null) { Fail(2, "Direct connect opened no choice to host or join"); return; }
+                    Click(choice, choice.Text, () => _pressed = true);
+                });
+                _pressed = true;
+                break;
+            case ("public", true):
+                Click(play.HostPublic, "Host a public game", () => _pressed = true);
+                _pressed = true;
+                break;
+            case ("private", true):
+                Click(play.HostPrivate, "Host a private game", () => _pressed = true);
+                _pressed = true;
+                break;
+            case ("public", false):
+                if (play.JoinButtons.Count == 0) return; // the host's game is not listed yet
+                Log($"public games listed: {play.JoinButtons.Count}; joining the oldest");
+                Click(play.JoinButtons[0].Join, "a listed game's Join", () => _pressed = true);
+                _pressed = true;
+                break;
+            case ("private", false):
+                if (PrivateInvite(host) is not { } invite) return; // the host has not written it yet
+                Type(play.InviteBox, invite, "the invite box", () => Click(play.JoinInvite, "Join with an invite", () => _pressed = true));
+                _pressed = true;
+                break;
+        }
+    }
+
+    /// <summary>A private guest's invite: --join=majik://eos/... or the host's --invite-file.</summary>
+    private static string? PrivateInvite(SessionHost host)
+    {
+        if (host.Args.Get("join") is { Length: > 0 } text) return text;
+        if (host.Args.Get("invite-file") is { Length: > 0 } file && System.IO.File.Exists(file))
+            return System.IO.File.ReadAllText(file).Trim() is { Length: > 0 } read ? read : null;
+        return null;
+    }
+
+    /// <summary>The lobby screen: waiting (hosting), the paste form (Direct connect's join) or a
+    /// join in progress.</summary>
+    private void DriveLobby(SessionHost host, Lobby lobby)
+    {
+        _pressed = false;
+        if (host.OnlineError is { } why)
+        {
+            if (host.Args.Has("reach")) { Log($"reached the lobby screen: {(_onlineHost ? "hosting" : "joining")} ended with \"{why}\""); Succeed(); return; }
+            Fail(7, $"online: {why}");
+            return;
+        }
+        if (host.IsOnlineHost)
+        {
+            if (host.OpeningLobby || host.Hosting is not { } hosting) return;
+            if (Shot(_online == "direct" ? "03-lobby-host" : $"05-lobby-host-{_online}")) return;
+            if (_online == "private" && !_copied)
+            {
+                if (lobby.Copy == null) return;
+                _copied = true;
+                Click(lobby.Copy, "Copy invite", () =>
+                {
+                    if (Lobby.Copied != lobby.InviteShown) { Fail(2, "Copy invite did not copy the invite on screen"); return; }
+                    if (host.Args.Get("invite-file") is { Length: > 0 } file) System.IO.File.WriteAllText(file, Lobby.Copied);
+                    Log("private invite copied" + (host.Args.Get("invite-file") != null ? " to the invite file" : ""));
+                });
+                return;
+            }
+            if (!_announced)
+            {
+                _announced = true;
+                if (hosting.Transport is Majik.Client.Session.Online.Transport.TcpHostTransport tcp) Log($"hosting on port {tcp.Port} code {hosting.Code}");
+                else Log($"hosting a {_online} game");
+            }
+            if (host.Args.Has("reach")) { Log($"reached the lobby screen: hosting a {_online} game"); Succeed(); return; }
+            Progress(); // waiting for the guest is not a stall
+            return;
+        }
+        if (host.DirectJoinForm && host.Joining == null && _typed < 0)
+        {
+            if (Shot("03-lobby-join")) return;
+            if (!Majik.Client.Session.Online.Invite.TryParse(host.Args.Get("join"), out _, out var bad)) { Fail(7, $"bad --join: {bad}"); return; }
+            var box = lobby.FindChildren("*", "", true, false).OfType<LineEdit>().First();
+            var join = lobby.FindChildren("*", "", true, false).OfType<Button>().First(b => b.Text == "Join");
+            _typed = 0;
+            Type(box, host.Args.Get("join")!, "the invite box", () => Click(join, "Join", () => { }));
+            return;
+        }
+        if (host.Joining != null)
+        {
+            if (Shot($"05-lobby-joining-{_online}")) return;
+            if (host.Args.Has("reach")) { Log($"reached the lobby screen: joining a {_online} game"); Succeed(); return; }
+        }
+        Progress();
+    }
+
+    /// <summary>Presses <paramref name="target"/> by an injected click at its centre once the
+    /// control under the pointer is it (exit 2 when something covers it), then runs <paramref name="then"/>.</summary>
+    private void Click(Control target, string what, Action then)
+    {
+        _clicking = target;
+        _clickingWhat = what;
+        _clickStage = 0;
+        _afterClick = then;
+    }
+
+    /// <summary>Clicks the box, then types <paramref name="text"/> as key events.</summary>
+    private void Type(LineEdit box, string text, string what, Action then) => Click(box, what, () =>
+    {
+        foreach (var c in text)
+        {
+            UiInput.Send(new InputEventKey { Pressed = true, Unicode = c });
+            UiInput.Send(new InputEventKey { Pressed = false, Unicode = c });
+        }
+        _clicking = box;
+        _clickingWhat = "typed text";
+        _clickStage = 2;
+        _afterClick = () =>
+        {
+            if (box.Text != text) { Fail(2, $"typing into {what} gave \"{box.Text.Length} characters\", not the invite"); return; }
+            then();
+        };
+    });
+
+    private void StepClick()
+    {
+        var target = _clicking!;
+        if (_clickStage < 2)
+        {
+            if (!GodotObject.IsInstanceValid(target) || !target.IsVisibleInTree()) { Fail(2, $"{_clickingWhat}: no control on screen"); return; }
+            if (target is BaseButton { Disabled: true }) { Fail(2, $"{_clickingWhat}: its control is disabled"); return; }
+        }
+        Viewport window = null!;
+        var at = _clickStage < 2 ? UiInput.PointInWindow(target, new Vector2(0.5f, 0.5f), out window) : default;
+        switch (_clickStage)
+        {
+            case 0:
+                UiInput.Move(at);
+                _clickStage = 1;
+                return;
+            case 1:
+                var hovered = window.GuiGetHoveredControl();
+                if (!UiInput.Hits(target, hovered)) { Fail(2, $"{_clickingWhat}: covered (by {(hovered == null ? "nothing that takes the mouse" : hovered.GetPath().ToString())})"); return; }
+                UiInput.Click(at, MouseButton.Left);
+                Log($"clicked {_clickingWhat}");
+                _clickStage = 2;
+                return;
+            default:
+                // A frame for the click (or the typed keys) to land.
+                if (++_clickStage < 5) return;
+                _clicking = null;
+                var then = _afterClick;
+                _afterClick = null;
+                then?.Invoke();
+                return;
+        }
+    }
 
     /// <summary>Queue a screenshot (once per name); true while it is being taken.</summary>
     private bool Shot(string name) => _shots?.Take(name) ?? false;
