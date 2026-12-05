@@ -20,9 +20,12 @@ public sealed class LobbyHostTransport : IHostTransport
     private readonly TimeProvider _time;
     private readonly string _socket;
     private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationToken _stopToken;
     private readonly object _lock = new();
     private readonly Dictionary<string, CancellationTokenSource> _timers = new();
     private readonly Dictionary<string, List<Stream>> _links = new();
+    private readonly HashSet<string> _kicked = new();
+    private int _liveTimers;
     private string? _admitted;
     private int _disposed;
 
@@ -32,6 +35,7 @@ public sealed class LobbyHostTransport : IHostTransport
         _time = time;
         Invite = invite;
         _socket = LobbySocket.NameFor(invite.LobbyId);
+        _stopToken = _stop.Token;
         _ = Task.Run(WatchMembersAsync);
     }
 
@@ -65,9 +69,12 @@ public sealed class LobbyHostTransport : IHostTransport
     /// <summary>Test seam: members waiting for their timer.</summary>
     internal int PendingMembersForTest { get { lock (_lock) return _timers.Count; } }
 
+    /// <summary>Test seam: member timers created and not yet disposed.</summary>
+    internal int LiveTimersForTest => Volatile.Read(ref _liveTimers);
+
     public async IAsyncEnumerable<IncomingPeer> AcceptAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stop.Token);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopToken);
         var peers = _backend.AcceptPeersAsync(_socket, linked.Token).GetAsyncEnumerator(linked.Token);
         try
         {
@@ -100,6 +107,7 @@ public sealed class LobbyHostTransport : IHostTransport
         {
             if (_disposed != 0) return false;
             if (_admitted != null) return peer.PeerId == _admitted;
+            if (_kicked.Contains(peer.PeerId)) return false;
             if (peer.PeerId == _backend.LocalUserId || !_backend.Members(Invite.LobbyId).Contains(peer.PeerId)) return false;
             if (!_links.TryGetValue(peer.PeerId, out var links)) _links[peer.PeerId] = links = new List<Stream>();
             links.Add(peer.Stream);
@@ -112,13 +120,15 @@ public sealed class LobbyHostTransport : IHostTransport
         List<string> others;
         lock (_lock)
         {
-            if (_admitted != null || _disposed != 0) return;
+            // A member the timer just kicked (its handshake finished as it expired) is not admitted:
+            // its links are closed and it is out of the lobby, so the lobby stays open.
+            if (_admitted != null || _disposed != 0 || _kicked.Contains(peerId)) return;
             _admitted = peerId;
             if (_timers.Remove(peerId, out var timer)) timer.Cancel();
             _links.Remove(peerId);
             others = _timers.Keys.ToList();
         }
-        var ct = _stop.Token;
+        var ct = _stopToken;
         try
         {
             await _backend.SetAttributesAsync(Invite.LobbyId, new Dictionary<string, string> { [LobbyAttributes.State] = LobbyAttributes.Playing }, ct)
@@ -140,39 +150,55 @@ public sealed class LobbyHostTransport : IHostTransport
     {
         try
         {
-            await foreach (var (lobbyId, userId) in _backend.MemberJoins.ReadAllAsync(_stop.Token).ConfigureAwait(false))
+            await foreach (var (lobbyId, userId) in _backend.MemberJoins.ReadAllAsync(_stopToken).ConfigureAwait(false))
             {
                 if (lobbyId != Invite.LobbyId || userId == _backend.LocalUserId) continue;
                 bool kickNow;
-                CancellationTokenSource? timer = null;
                 lock (_lock)
                 {
                     if (_disposed != 0) return;
                     kickNow = _admitted != null;
                     if (!kickNow)
                     {
+                        _kicked.Remove(userId); // a kicked user who joins again gets a new chance
                         if (_timers.Remove(userId, out var old)) old.Cancel();
-                        _timers[userId] = timer = new CancellationTokenSource();
+                        var timer = new CancellationTokenSource();
+                        _timers[userId] = timer;
+                        Interlocked.Increment(ref _liveTimers);
+                        // Started under the lock, so a member counted as pending has its clock running.
+                        _ = ExpireAsync(userId, timer);
                     }
                 }
                 if (kickNow) await KickAsync(userId).ConfigureAwait(false);
-                else _ = ExpireAsync(userId, timer!);
             }
         }
-        catch (Exception) when (_stop.IsCancellationRequested) { }
+        catch (Exception) when (_stopToken.IsCancellationRequested) { }
         catch (System.Threading.Channels.ChannelClosedException) { }
     }
 
-    /// <summary>Kicks a member still not admitted after the handshake timeout.</summary>
+    /// <summary>Kicks a member still not admitted after the handshake timeout. Owns
+    /// <paramref name="timer"/>: whoever takes it out of the table cancels it, this disposes it.</summary>
     private async Task ExpireAsync(string userId, CancellationTokenSource timer)
     {
-        try { await Task.Delay(WireConstants.HandshakeTimeout, _time, timer.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) { return; }
-        lock (_lock)
+        try
         {
-            if (!_timers.TryGetValue(userId, out var current) || current != timer) return;
+            try { await Task.Delay(WireConstants.HandshakeTimeout, _time, timer.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            lock (_lock)
+            {
+                if (!_timers.TryGetValue(userId, out var current) || current != timer) return;
+            }
+            await KickAsync(userId).ConfigureAwait(false);
         }
-        await KickAsync(userId).ConfigureAwait(false);
+        finally
+        {
+            lock (_lock)
+            {
+                if (_timers.TryGetValue(userId, out var current) && current == timer) _timers.Remove(userId);
+            }
+            timer.Dispose();
+            Interlocked.Decrement(ref _liveTimers);
+        }
     }
 
     /// <summary>Closes the member's links and removes it from the lobby (never throws).</summary>
@@ -182,12 +208,13 @@ public sealed class LobbyHostTransport : IHostTransport
         lock (_lock)
         {
             if (_disposed != 0 || userId == _admitted) return;
+            _kicked.Add(userId);
             if (_timers.Remove(userId, out var timer)) timer.Cancel();
             _links.Remove(userId, out links);
         }
         foreach (var link in links ?? [])
             try { await link.DisposeAsync().ConfigureAwait(false); } catch { }
-        try { await _backend.KickAsync(Invite.LobbyId, userId, _stop.Token).ConfigureAwait(false); }
+        try { await _backend.KickAsync(Invite.LobbyId, userId, _stopToken).ConfigureAwait(false); }
         catch (Exception) { }
     }
 
@@ -199,11 +226,14 @@ public sealed class LobbyHostTransport : IHostTransport
         {
             if (_disposed != 0) return;
             _disposed = 1;
-            foreach (var timer in _timers.Values) timer.Cancel();
+            // Cleared before cancelling: a cancelled timer's task may run inline and look itself up.
+            var timers = _timers.Values.ToList();
             _timers.Clear();
+            foreach (var timer in timers) timer.Cancel();
             _links.Clear();
         }
         _stop.Cancel();
+        _stop.Dispose();
         try { await _backend.LeaveAsync(Invite.LobbyId, CancellationToken.None).ConfigureAwait(false); }
         catch (Exception) { }
     }

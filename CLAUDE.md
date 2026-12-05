@@ -540,6 +540,24 @@ tools/export-windows.ps1                               # needs export templates 
   answered by itself (auto-pass), and anything not played this way (other decks, cards the games
   never drew, online play).
 
+## Online lobbies through Epic (`src/Majik.Client.Online.Eos`)
+
+- Builds only with Epic's C# SDK: `EOS_SDK_DIR` names the folder holding `SDK/Source` and `SDK/Bin`;
+  the project and its tests are not in `Majik.Client.sln`, so CI and contributors build without it.
+  Never commit SDK source, Epic binaries or credentials (`.gitignore` and a CI step refuse
+  `eos-*.json`, `EosCredentials.g.cs` and any ClientSecret key in JSON). `EosCredentials` is generated into
+  `obj/` from `EOS_CREDENTIALS` (default `<user profile>/.majik/eos-dev.json`); no file gives
+  `EosRuntime.CredentialsAvailable` false. Never print ids or the secret.
+- `EosRuntime`: one platform logged in with the OS user's device id (`FreshDevice` deletes it first,
+  for two users on one PC in tests). Every Epic call is on the one process-wide EOS thread
+  (`EosThread`: 2 ms tick, woken by queued work); Epic is initialised once per process, never shut down.
+- `EosP2PStream`: writes split into 1170-byte packets (`PacketChunker`, in Session), reliable ordered on
+  channel 0, `LimitExceeded` retried next tick; a link opens with a marker on channel 1; a closed or
+  interrupted link ends the stream. `EosLobbyBackend` implements `ILobbyBackend` (a search result has
+  no member list: its owner is the one known member).
+- Tests (`Category=Eos`, real Dev sandbox, about 90 s):
+  `EOS_SDK_DIR=<sdk folder> dotnet test tests/Majik.Client.Online.Eos.Tests`.
+
 ## Tests
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the

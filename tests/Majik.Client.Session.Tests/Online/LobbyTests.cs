@@ -198,6 +198,97 @@ public sealed class LobbyTests
     }
 
     [Fact]
+    public async Task AdmittingAJustKickedMemberIsIgnored()
+    {
+        var network = new FakeLobbyNetwork();
+        var lobbyTime = new FakeTimeProvider();
+        await using var transport = await LobbyHostTransport.CreateAsync(network.NewUser(), LobbyVisibility.Public, "Brett", "K7FQ2M", lobbyTime, default);
+        var peers = Accepted(transport);
+        var lobbyId = transport.Invite.LobbyId;
+        var stranger = network.NewUser();
+        var joined = await stranger.JoinAsync(lobbyId, default);
+        await Eventually.True(() => transport.PendingMembersForTest == 1);
+        await stranger.ConnectPeerAsync(joined.HostUserId, LobbySocket.NameFor(lobbyId), default);
+        await Eventually.True(() => peers.Count == 1);
+        lobbyTime.Advance(WireConstants.HandshakeTimeout);
+        await Eventually.True(() => network.Kicked.Count == 1, "kicked after the timeout");
+
+        // The host's handshake with the stranger finished just as the timer kicked it.
+        await transport.AdmittedAsync(stranger.LocalUserId);
+
+        network.Lobby(lobbyId)!.Locked.Should().BeFalse("a kicked member is never admitted");
+        network.Lobby(lobbyId)!.Attributes[LobbyAttributes.State].Should().Be(LobbyAttributes.Open);
+        var next = network.NewUser();
+        await next.JoinAsync(lobbyId, default);
+        await Eventually.True(() => transport.PendingMembersForTest == 1);
+        await next.ConnectPeerAsync(joined.HostUserId, LobbySocket.NameFor(lobbyId), default);
+        await Eventually.True(() => peers.Count == 2, "the next member gets through");
+        await transport.AdmittedAsync(next.LocalUserId);
+        network.Lobby(lobbyId)!.Locked.Should().BeTrue("the next member is admitted");
+    }
+
+    [Fact]
+    public async Task KickedMemberWhoRejoinsGetsANewChance()
+    {
+        var network = new FakeLobbyNetwork();
+        var lobbyTime = new FakeTimeProvider();
+        await using var transport = await LobbyHostTransport.CreateAsync(network.NewUser(), LobbyVisibility.Public, "Brett", "K7FQ2M", lobbyTime, default);
+        var peers = Accepted(transport);
+        var lobbyId = transport.Invite.LobbyId;
+        var stranger = network.NewUser();
+        var joined = await stranger.JoinAsync(lobbyId, default);
+        await Eventually.True(() => transport.PendingMembersForTest == 1);
+        lobbyTime.Advance(WireConstants.HandshakeTimeout);
+        await Eventually.True(() => network.Kicked.Count == 1);
+
+        await stranger.JoinAsync(lobbyId, default);
+        await Eventually.True(() => transport.PendingMembersForTest == 1, "the rejoin starts a new timer");
+        await stranger.ConnectPeerAsync(joined.HostUserId, LobbySocket.NameFor(lobbyId), default);
+        await Eventually.True(() => peers.Count == 1, "the rejoined member's link gets through");
+        await transport.AdmittedAsync(stranger.LocalUserId);
+        network.Lobby(lobbyId)!.Locked.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MemberTimersAreDisposed()
+    {
+        var network = new FakeLobbyNetwork();
+        var lobbyTime = new FakeTimeProvider();
+        var transport = await LobbyHostTransport.CreateAsync(network.NewUser(), LobbyVisibility.Public, "Brett", "K7FQ2M", lobbyTime, default);
+        var lobbyId = transport.Invite.LobbyId;
+        await network.NewUser().JoinAsync(lobbyId, default);
+        await Eventually.True(() => transport.LiveTimersForTest == 1);
+        lobbyTime.Advance(WireConstants.HandshakeTimeout);
+        await Eventually.True(() => network.Kicked.Count == 1);
+        await Eventually.True(() => transport.LiveTimersForTest == 0, "an expired timer is disposed");
+
+        var admitted = network.NewUser();
+        await admitted.JoinAsync(lobbyId, default);
+        await Eventually.True(() => transport.LiveTimersForTest == 1);
+        await transport.AdmittedAsync(admitted.LocalUserId);
+        await Eventually.True(() => transport.LiveTimersForTest == 0, "an admitted member's timer is disposed");
+
+        await transport.DisposeAsync();
+        var after = new List<IncomingPeer>();
+        await foreach (var peer in transport.AcceptAsync(default)) after.Add(peer);
+        after.Should().BeEmpty("a disposed transport accepts nothing and does not throw");
+    }
+
+    [Fact]
+    public async Task PendingTimerIsDisposedWithTheTransport()
+    {
+        var network = new FakeLobbyNetwork();
+        var lobbyTime = new FakeTimeProvider();
+        var transport = await LobbyHostTransport.CreateAsync(network.NewUser(), LobbyVisibility.Public, "Brett", "K7FQ2M", lobbyTime, default);
+        await network.NewUser().JoinAsync(transport.Invite.LobbyId, default);
+        await Eventually.True(() => transport.LiveTimersForTest == 1);
+
+        await transport.DisposeAsync();
+
+        await Eventually.True(() => transport.LiveTimersForTest == 0, "a pending timer is disposed with the transport");
+    }
+
+    [Fact]
     public async Task RefusedHelloKicksMember()
     {
         var network = new FakeLobbyNetwork();

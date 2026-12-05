@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Real-Epic tests (Category=Eos). Build only with EOS_SDK_DIR set (see the Eos project); the
+       tests that talk to Epic skip themselves when no credentials file was found at build time.
+       Not in Majik.Client.sln. Run: EOS_SDK_DIR=<sdk folder> dotnet test tests/Majik.Client.Online.Eos.Tests -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <PlatformTarget>x64</PlatformTarget>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="FluentAssertions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Majik.Client.Online.Eos\Majik.Client.Online.Eos.csproj" />
+    <ProjectReference Include="..\..\src\Majik.Client.Session\Majik.Client.Session.csproj" />
+    <!-- The guest-facing texts (OnlineCopy). -->
+    <ProjectReference Include="..\..\src\Majik.Client.Ui\Majik.Client.Ui.csproj" />
+  </ItemGroup>
+
+</Project>
