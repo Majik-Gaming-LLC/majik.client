@@ -8,10 +8,25 @@
     tools/godot/Godot_v4.7.2-stable_mono_win64/editor_data/export_templates/4.7.2.stable.mono/
   (windows_release_x86_64.exe, windows_debug_x86_64.exe and friends from
   Godot_v4.7.2-stable_mono_export_templates.tpz). This script never downloads them.
+
+  -Eos makes a release build with online lobbies through Epic: it requires EOS_SDK_DIR (the folder
+  holding SDK/Source and SDK/Bin) and EOS_CREDENTIALS (the path of the RELEASE credentials file),
+  builds with them, and copies EOSSDK-Win64-Shipping.dll next to Majik.exe. This is the one place a
+  release gets the Epic DLL. Without -Eos the DLL is removed from dist/windows so a stale one is
+  never packed. Package with tools/release/pack-zip.ps1. The build reads the credentials from the
+  file; this script never prints them.
 #>
-param([switch]$Debug)
+param([switch]$Debug, [switch]$Eos)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if ($Eos) {
+    if (-not $env:EOS_SDK_DIR -or -not (Test-Path (Join-Path $env:EOS_SDK_DIR 'SDK/Bin/EOSSDK-Win64-Shipping.dll'))) {
+        throw '-Eos needs EOS_SDK_DIR set to the Epic SDK folder (holding SDK/Bin/EOSSDK-Win64-Shipping.dll).'
+    }
+    if (-not $env:EOS_CREDENTIALS -or -not (Test-Path $env:EOS_CREDENTIALS)) {
+        throw '-Eos needs EOS_CREDENTIALS set to the path of the release credentials file (it must exist).'
+    }
+}
 $godot = Join-Path $root 'tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe'
 if (-not (Test-Path $godot)) { throw "Godot not found at $godot. Run tools/get-godot.ps1 first." }
 $templates = Join-Path (Split-Path -Parent $godot) 'editor_data/export_templates/4.7.2.stable.mono'
@@ -41,3 +56,10 @@ if (-not (Test-Path (Join-Path $root 'dist/windows/data_Majik.Client.Game_window
 
 # What a player needs beside the program: how to run it and play a friend, and the licence.
 foreach ($f in 'tools/release/README.txt', 'LICENSE', 'NOTICE') { Copy-Item (Join-Path $root $f) (Join-Path $root 'dist/windows') -Force }
+
+# Epic's native library: only in a build made with -Eos, and then beside Majik.exe.
+$eosDll = Join-Path $root 'dist/windows/EOSSDK-Win64-Shipping.dll'
+if ($Eos) {
+    Copy-Item (Join-Path $env:EOS_SDK_DIR 'SDK/Bin/EOSSDK-Win64-Shipping.dll') $eosDll -Force
+    "Epic build: EOSSDK-Win64-Shipping.dll copied beside Majik.exe (credentials from EOS_CREDENTIALS, not printed)."
+} elseif (Test-Path $eosDll) { Remove-Item $eosDll -Force }
