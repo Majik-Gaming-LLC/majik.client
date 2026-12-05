@@ -73,6 +73,13 @@ public sealed class MatchViewModel
     /// Bolt"); null when the latest events say nothing useful. See <see cref="EngineActivity"/>.</summary>
     public string? Activity { get; private set; }
 
+    private readonly Resolution _resolution = new();
+
+    /// <summary>#115: the spell or ability resolving now (CR 608.2), followed through the events; null
+    /// when nothing is (a land's "pay 2 life?" at priority, a cleanup discard). A choice asked now is
+    /// part of its resolution and can no longer take the activation or cast back.</summary>
+    public ResolvingObject? Resolving => _resolution.Current;
+
     /// <summary>The engine's loop safety net ended the game as a draw (its message), else null.
     /// The session reports such a game as <see cref="GameOutcome.Draw"/> (both players lose at
     /// once, no winner, CR 104.4a); this tells it apart from an ordinary draw.</summary>
@@ -101,6 +108,7 @@ public sealed class MatchViewModel
         }
 
         List<EventDto>? events = null;
+        var prompted = false;
         while (_session.TryDequeue(out var message))
         {
             changed = true;
@@ -109,6 +117,7 @@ public sealed class MatchViewModel
                 case PromptMessage { Prompt: var prompt } when prompt.PlayerId == ViewerId:
                     CurrentPrompt = PromptClassifier.Classify(prompt);
                     LastRejection = null;
+                    prompted = true;
                     if (CurrentPrompt is UnknownPrompt or { IsEmptyRequired: true }) LogDefect(CurrentPrompt);
                     break;
                 case EventMessage { Event: var e }:
@@ -134,10 +143,14 @@ public sealed class MatchViewModel
                 if (e.Type == "LoopSafetyNetTrippedEvent")
                     SafetyNetMessage = GameLog.Str(e.Payload, "message") is { Length: > 0 } m ? m : "The game stopped making progress.";
                 Activity = EngineActivity.After(e, Activity, NameOf);
+                _resolution.See(e);
             }
             LastEvents = events;
         }
-        else if (changed)
+        // The snapshot is exact at a prompt (and may lag the events between prompts).
+        if (prompted) _resolution.Sync(View.Stack);
+        // A change with no events (a prompt alone) must not leave the last batch to be cued again.
+        if (events == null && changed)
         {
             LastEvents = [];
         }

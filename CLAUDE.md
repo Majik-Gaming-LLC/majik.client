@@ -424,6 +424,15 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   modal adds a "Cancel cast" button; Esc cancels (at targets Esc first clears a pick). A cast the
   engine reverses comes back as the same priority prompt with `PromptDto.Notice` (CR 732.1),
   shown once where a refusal shows ("Taken back: ...", `RejectionText.Notice`).
+- Optional choices (#115, `Ui.Interaction.OptionalChoice`): a declining answer is never Cancel. A yes / no
+  answers in the question's own words ("Sacrifice a creature" / "Don't sacrifice"; the engine's labels win;
+  a question that is not an action keeps Yes / No); an "up to" choice confirms "Choose none" / "Discard
+  none"; searches and reveals decline with "Find nothing" / "Take nothing". While a spell or ability
+  resolves (`MatchViewModel.Resolving`, `Match/Resolution`: followed through `StackObjectAddedEvent` and
+  `AllPlayersPassedEvent`, because the engine takes the object off the stack before it resolves and may
+  auto-pass for you; re-read from the snapshot only at a prompt) a modal says so: "Resolving · Grist, the
+  Hunger Tide" and "Your Grist, the Hunger Tide ability is resolving. It can't be taken back now." Cancel /
+  Esc only with `CancelCastCommand` (`OptionalChoice.CancelLabel`). Gallery 41c.
 - Keyboard: Space = primary action, Esc = cancel / close, L = hide / show the log; Tab or an arrow with nothing focused
   focuses the first actionable card, then Tab / Shift+Tab / arrows move focus (pale ring, the
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
