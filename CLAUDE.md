@@ -257,6 +257,17 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   its target in the bot's graveyard); `PickHomes.Unhomed` must stay empty. The layout audit's
   `answerable` counts a lit pile; the via-UI driver opens the pile before clicking a target in it.
   The engine offers no cancel at an ability's targets yet (bg9m9r/majik#4343): only Clear. Gallery 42l, 42m.
+- Target counts (#116, engine #4356 `PromptDto.TargetsView`): `TargetsPrompt.MinTargets` / `MaxTargets` /
+  `Step`; `TargetPick` confirms at any count from the minimum to the maximum (capped at the candidates
+  offered; 1..any without a view), and a pick beyond the maximum drops the oldest (one target: a new
+  pick replaces it). With nothing chosen and a minimum of 0 the primary reads "No target" (one "up to
+  one" target) or "Choose none" (CR 115.1b; #115's wording, never Cancel). The heading states the
+  requirement ("Choose up to one target creature", from the label, else the view's count words) and
+  "Target 1 of 2 · " with several requirements. `PromptReach` counts "No target" as an action. The
+  scripted player answers every other "up to" prompt with no target (the first when the seed is even;
+  `SimplePromptAnswerer(seed:)`, autoplay passes `--seed`), else the minimum (at least one); the
+  via-UI driver counts it as `Targets(no target)` and prints `[via-ui] no target: ...`. Guard:
+  `UpToTargetTests` (FullGame: Yawgmoth's ability with no target draws). Gallery 42n, 42o.
 - Picking cards in your own hand (`HandPickController`, `HandPick.Applies`: a PickN/PickOne choice whose
   options are all cards in your hand, e.g. the cleanup discard, CR 514.1, engine #3714) happens on the
   board, not in a modal: picked cards glow brighter and rise, the primary reads "Discard N". Gallery 59.

@@ -21,7 +21,7 @@ public abstract class FullGameTests(ITestOutputHelper output)
     protected async Task PlayAsync(string deck, string botDeck, int seed, AnswerPolicy policy)
     {
         EndedMessage ended;
-        var answerer = new SimplePromptAnswerer(policy);
+        var answerer = new SimplePromptAnswerer(policy, seed: seed);
         var reversals = new CastReversals();
         var turns = 0;
         try

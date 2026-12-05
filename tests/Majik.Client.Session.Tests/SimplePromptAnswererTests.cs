@@ -109,6 +109,47 @@ public class SimplePromptAnswererTests
         Answer(prompt).Should().BeOfType<ChooseTargetsCommand>().Which.TargetInstanceIds.Should().Equal(spell);
     }
 
+    // #116: an "up to" requirement (CR 115.1b, engine #4356 TargetsView MinTargets 0) is sometimes
+    // answered with no target, so full games and click games reach the "No target" path.
+    private static PromptDto UpToOne(CardSnapshotDto card) => Prompt(nameof(ChooseTargetsCommand)) with
+    {
+        Candidates = [card], TargetsView = new TargetsViewDto(0, 1, 0, 1),
+    };
+
+    [Fact]
+    public void Targets_UpTo_AlternateNoneAndOne_StartingWithNoneForSeedZero()
+    {
+        var card = Card();
+        var answers = Enumerable.Range(0, 4)
+            .Select(_ => ((ChooseTargetsCommand)Answer(UpToOne(card))).TargetInstanceIds.Count).ToList();
+        answers.Should().Equal(0, 1, 0, 1);
+    }
+
+    [Fact]
+    public void Targets_UpTo_TheSeedDecidesWhichComesFirst()
+    {
+        var card = Card();
+        var odd = new SimplePromptAnswerer(AnswerPolicy.Active, seed: 1);
+        var even = new SimplePromptAnswerer(AnswerPolicy.Active, seed: 2);
+        ((ChooseTargetsCommand)odd.Answer(UpToOne(card), State())).TargetInstanceIds.Should().Equal(card.InstanceId);
+        ((ChooseTargetsCommand)even.Answer(UpToOne(card), State())).TargetInstanceIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Targets_UpTo_WithNoCandidates_AnswersNoneRatherThanCancel() =>
+        Answer(Prompt(nameof(ChooseTargetsCommand), nameof(CancelCastCommand)) with { TargetsView = new TargetsViewDto(0, 1, 0, 1) })
+            .Should().BeOfType<ChooseTargetsCommand>().Which.TargetInstanceIds.Should().BeEmpty();
+
+    [Fact]
+    public void Targets_TakeTheMinimum_WhenItIsMoreThanOne()
+    {
+        var a = Card("A");
+        var b = Card("B");
+        var c = Card("C");
+        Answer(Prompt(nameof(ChooseTargetsCommand)) with { Candidates = [a, b, c], TargetsView = new TargetsViewDto(2, 3, 0, 1) })
+            .Should().BeOfType<ChooseTargetsCommand>().Which.TargetInstanceIds.Should().Equal(a.InstanceId, b.InstanceId);
+    }
+
     [Fact]
     public void Targets_WithNoCandidates_SubmitsNone() =>
         Answer(Prompt(nameof(ChooseTargetsCommand)))

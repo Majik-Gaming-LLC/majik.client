@@ -51,12 +51,14 @@ public partial class Autoplay : Node
     {
         Active = true;
         var a = SessionHost.Instance.Args;
+        // The seed also decides which "up to" targets prompts get no target (#116).
+        var seed = a.GetInt("seed", 1);
         _answerer = a.Get("policy") switch
         {
-            "passive" => new SimplePromptAnswerer(AnswerPolicy.Passive),
+            "passive" => new SimplePromptAnswerer(AnswerPolicy.Passive, seed: seed),
             // As Active, and also uses each non-mana ability once per step (fetches, the Cauldron, loyalty).
-            "thorough" => new SimplePromptAnswerer(AnswerPolicy.Thorough, new AnswerUsage()),
-            _ => new SimplePromptAnswerer(AnswerPolicy.Active),
+            "thorough" => new SimplePromptAnswerer(AnswerPolicy.Thorough, new AnswerUsage(), seed),
+            _ => new SimplePromptAnswerer(AnswerPolicy.Active, seed: seed),
         };
         _gamesWanted = a.GetInt("games", 1);
         _delay = a.GetInt("delay-ms", 40) / 1000.0;

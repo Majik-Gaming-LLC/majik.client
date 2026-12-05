@@ -72,6 +72,65 @@ public class PromptClassifierTests
     }
 
     [Fact]
+    public void Targets_WithoutATargetsView_KeepTheOldWordsAndAtLeastOne()
+    {
+        var model = (TargetsPrompt)PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with { Candidates = [Card()], Label = "any target" });
+
+        model.MinTargets.Should().Be(1);
+        model.MaxTargets.Should().BeNull();
+        model.Step.Should().BeNull();
+        model.Text.Should().Be("Choose targets: any target");
+    }
+
+    [Fact]
+    public void Targets_ReadTheTargetsView_UpToOne()
+    {
+        // #116, engine #4356: Yawgmoth's "up to one target creature" (CR 115.1b) takes 0 or 1.
+        var model = (TargetsPrompt)PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = [Card()], Label = "up to one target creature", TargetsView = new TargetsViewDto(0, 1, 0, 1),
+        });
+
+        model.MinTargets.Should().Be(0);
+        model.MaxTargets.Should().Be(1);
+        model.Step.Should().BeNull("one requirement has no position to show");
+        model.Text.Should().Be("Choose up to one target creature");
+        model.IsEmptyRequired.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Targets_WithNoCandidatesAndMinimumZero_AreNotARequiredPickWithNothingOffered() =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with { TargetsView = new TargetsViewDto(0, 1, 0, 1) })
+            .IsEmptyRequired.Should().BeFalse();
+
+    [Fact]
+    public void Targets_OfTwoRequirements_SayWhichOneThisIs()
+    {
+        // Arc Trail: "2 damage to any target and 1 damage to any other target" (CR 601.2c).
+        var model = (TargetsPrompt)PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = [Card()], Label = "any other target", TargetsView = new TargetsViewDto(1, 1, 1, 2),
+        });
+
+        model.Step.Should().Be("Target 2 of 2");
+        model.Text.Should().Be("Target 2 of 2 · Choose any other target");
+    }
+
+    [Theory]
+    [InlineData(1, 1, null, "Choose a target")]
+    [InlineData(0, 1, null, "Choose up to one target")]
+    [InlineData(2, 2, null, "Choose 2 targets")]
+    [InlineData(0, 3, null, "Choose up to 3 targets")]
+    [InlineData(1, 3, null, "Choose 1 to 3 targets")]
+    [InlineData(0, int.MaxValue, null, "Choose any number of targets")]
+    [InlineData(0, 1, "a creature", "Choose up to one target: a creature")]
+    public void Targets_CountWords_ComeFromTheView(int min, int max, string? label, string expected) =>
+        PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = [Card()], Label = label, TargetsView = new TargetsViewDto(min, max, 0, 1),
+        }).Text.Should().Be(expected);
+
+    [Fact]
     public void ChooseX_CarriesTheBounds()
     {
         var model = PromptClassifier.Classify(Prompt(nameof(ChooseXCommand)) with { MinX = 0, MaxX = 3 })

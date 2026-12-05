@@ -102,6 +102,96 @@ public class InteractionTests
         pick.Command().Should().BeEquivalentTo(new ChooseTargetsCommand([offered]));
     }
 
+    private static TargetPick UpTo(int min, int max, int candidates, out Guid[] ids)
+    {
+        var cards = Enumerable.Range(0, candidates).Select(i => Make.Snapshot($"Bear {i}")).ToArray();
+        ids = cards.Select(c => c.InstanceId).ToArray();
+        return new TargetPick((TargetsPrompt)PromptClassifier.Classify(Make.Dto(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = cards, TargetsView = new TargetsViewDto(min, max, 0, 1),
+        }));
+    }
+
+    private static string Name(Guid id) => "a card";
+
+    [Fact]
+    public void Targets_UpToOne_ConfirmsWithNoTarget()
+    {
+        // #116: Yawgmoth's "up to one target creature" (CR 115.1b): none is a legal answer.
+        var pick = UpTo(0, 1, 2, out var ids);
+
+        pick.CanConfirm.Should().BeTrue();
+        pick.PrimaryLabel(Name).Should().Be("No target");
+        pick.Command().Should().BeEquivalentTo(new ChooseTargetsCommand([]));
+        pick.Toggle(ids[0]);
+        pick.CanConfirm.Should().BeTrue();
+        pick.PrimaryLabel(_ => "Bear 0").Should().Be("Target Bear 0");
+    }
+
+    [Fact]
+    public void Targets_UpToOne_ANewPickReplacesTheOldOne()
+    {
+        var pick = UpTo(0, 1, 2, out var ids);
+        pick.Toggle(ids[0]);
+        pick.Toggle(ids[1]).Should().BeTrue();
+        pick.Selected.Should().Equal(ids[1]);
+    }
+
+    [Fact]
+    public void Targets_AtTheMaximum_APickBeyondItDropsTheOldest()
+    {
+        // The engine refuses more than MaxTargets (#4356); the client never sends it.
+        var pick = UpTo(0, 2, 3, out var ids);
+        pick.Toggle(ids[0]);
+        pick.Toggle(ids[1]);
+        pick.Toggle(ids[2]).Should().BeTrue();
+        pick.Selected.Should().Equal(ids[1], ids[2]);
+        pick.CanConfirm.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Targets_UpToSeveral_ConfirmAtAnyCountInRange_AndNoneReadsChooseNone()
+    {
+        var pick = UpTo(0, 3, 4, out var ids);
+        pick.PrimaryLabel(Name).Should().Be("Choose none");
+        pick.Toggle(ids[0]);
+        pick.Toggle(ids[1]);
+        pick.CanConfirm.Should().BeTrue();
+        pick.PrimaryLabel(Name).Should().Be("Confirm 2 targets");
+    }
+
+    [Fact]
+    public void Targets_BelowTheMinimum_CannotConfirm_AndSayHowManyMore()
+    {
+        var pick = UpTo(2, 2, 3, out var ids);
+        pick.CanConfirm.Should().BeFalse();
+        pick.PrimaryLabel(Name).Should().Be("Click a target");
+        pick.Toggle(ids[0]);
+        pick.CanConfirm.Should().BeFalse();
+        pick.PrimaryLabel(Name).Should().Be("Choose 1 more");
+        pick.Toggle(ids[1]);
+        pick.CanConfirm.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Targets_AnyNumber_IsCappedAtTheCandidatesOffered()
+    {
+        var pick = UpTo(0, int.MaxValue, 2, out var ids);
+        pick.Max.Should().Be(2);
+        pick.Toggle(ids[0]);
+        pick.Toggle(ids[1]);
+        pick.Selected.Should().Equal(ids[0], ids[1]);
+        pick.CanConfirm.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Targets_WithoutATargetsView_NeedAtLeastOne()
+    {
+        var pick = new TargetPick((TargetsPrompt)Prompt("targets"));
+        pick.Min.Should().Be(1);
+        pick.CanConfirm.Should().BeFalse();
+    }
+
     [Fact]
     public void Targets_WithNoCandidateList_AreFree()
     {
