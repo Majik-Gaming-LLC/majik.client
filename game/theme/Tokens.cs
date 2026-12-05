@@ -422,8 +422,14 @@ public static class Tokens
     public const int PillHeight = 44;
     /// <summary>The castable-count disc on a graveyard / exile pile.</summary>
     public const int ZoneBadge = 18;
-    /// <summary>Width of a card's pop-up menu (abilities, ways to cast); wide for long labels.</summary>
-    public const int MenuNarrow = 260;
+    /// <summary>A permanent's ability menu (#114): wide enough for a whole ability's text.</summary>
+    public const int AbilityMenuWidth = 420;
+    /// <summary>The ability menu's cost column (mana, {T}, a loyalty badge, short cost words).</summary>
+    public const int AbilityCostColumn = 128;
+    /// <summary>The ability menu's number-key column (1-9).</summary>
+    public const int AbilityKeyColumn = 18;
+    /// <summary>A mana or tap pip in the ability menu's cost column (larger than the log's).</summary>
+    public const int AbilityCostPip = 18;
     /// <summary>The "How do you cast it?" sheet (several ways to cast one card).</summary>
     public const int CastChoiceWidth = 560;
     public const int PrimaryHeight = 76;

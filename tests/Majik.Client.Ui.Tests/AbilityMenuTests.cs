@@ -1,0 +1,210 @@
+using FluentAssertions;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Interaction;
+using Majik.Client.Ui.Layout;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+using Xunit;
+
+namespace Majik.Client.Ui.Tests;
+
+/// <summary>#114: the ability menu of a permanent (one row per ability, its cost in a column, the
+/// ability's own text, "from" for lent abilities, unavailable ones greyed with the engine's reason)
+/// and where it opens (next to the card, always on screen).</summary>
+public sealed class AbilityMenuTests
+{
+    private const string Grist = "Grist, the Hunger Tide";
+    private const string GristText =
+        "As long as Grist, the Hunger Tide isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.\n"
+        + "+1: Create a 1/1 black and green Insect creature token, then mill a card. If an Insect card was milled this way, put a loyalty counter on Grist and repeat this process.\n"
+        + "−2: You may sacrifice a creature. When you do, destroy target creature or planeswalker.\n"
+        + "−5: Each opponent loses life equal to the number of creature cards in your graveyard.";
+
+    private static PriorityPrompt Prompt(AbilityRefDto[] offered, UnavailableAbilityDto[]? unavailable) =>
+        (PriorityPrompt)PromptClassifier.Classify(Make.Dto(nameof(PassPriorityCommand)) with
+        {
+            LegalActions = new LegalActionsDto([], [], offered, [], unavailable),
+        });
+
+    [Fact]
+    public void Grist_ThreeLoyaltyRows_InPrintedOrder_WithTheirText_AndTheUnpayableOneGreyedWithTheEnginesReason()
+    {
+        var id = Guid.NewGuid();
+        Guid plus = Guid.NewGuid(), minus2 = Guid.NewGuid(), minus5 = Guid.NewGuid();
+        var grist = Make.Card(Grist, land: false, id: id) with
+        {
+            Abilities = [new AbilityDto("Loyalty", "+1", plus), new AbilityDto("Loyalty", "-2", minus2), new AbilityDto("Loyalty", "-5", minus5),
+                new AbilityDto("Static", "static ability")],
+        };
+        var prompt = Prompt([new AbilityRefDto(id, plus, "Loyalty"), new AbilityRefDto(id, minus2, "Loyalty")],
+            [new UnavailableAbilityDto(id, minus5, "Loyalty", "Not enough loyalty")]);
+
+        var rows = AbilityMenu.For(prompt, grist, GristText);
+
+        rows.Select(r => r.Cost).Should().Equal("+1", "−2", "−5");
+        rows.Should().OnlyContain(r => r.IsLoyalty);
+        rows[0].Text.Should().StartWith("Create a 1/1 black and green Insect creature token, then mill a card. If an Insect card")
+            .And.EndWith("repeat this process.", "the whole ability, never cut to its first sentence");
+        rows[1].Text.Should().Be("You may sacrifice a creature. When you do, destroy target creature or planeswalker.");
+        rows.Select(r => r.Enabled).Should().Equal(true, true, false);
+        rows[2].Reason.Should().Be("Not enough loyalty");
+        rows[2].Command.Should().BeNull();
+        rows[0].Command.Should().BeOfType<ActivateLoyaltyAbilityCommand>();
+        rows.Select(r => r.Key).Should().Equal(1, 2, null);
+        rows[0].Tag.Should().Be($"ability:{plus}|");
+        rows[2].Tag.Should().NotStartWith("ability:", "a greyed row is never a target for the click driver");
+    }
+
+    [Fact]
+    public void LentAbilities_ComeAfterTheCardsOwn_EachWithItsCostTextAndSource_NeverActivateCardName()
+    {
+        var id = Guid.NewGuid();
+        Guid yawgSac = Guid.NewGuid(), yawgPro = Guid.NewGuid(), pump = Guid.NewGuid(), ping = Guid.NewGuid();
+        var cauldron = Guid.NewGuid();
+        AbilityDto Lent(Guid a, string text, string from) =>
+            new("Activated", $"{text} (from {from})", a, text, text[..text.IndexOf(':')], from, Guid.NewGuid(), cauldron);
+        var cub = Make.Card("Badgermole Cub", land: false, id: id) with
+        {
+            Abilities =
+            [
+                new AbilityDto("Triggered", "triggered ability"),
+                Lent(yawgSac, "Pay 1 life, Sacrifice another creature: Put a -1/-1 counter on up to one target creature and draw a card.", "Yawgmoth, Thran Physician"),
+                Lent(yawgPro, "{B}{B}, Discard a card: Proliferate.", "Yawgmoth, Thran Physician"),
+                Lent(pump, "{4}: Put a +1/+1 counter on Badgermole Cub.", "Walking Ballista"),
+                Lent(ping, "Remove a +1/+1 counter from Badgermole Cub: It deals 1 damage to any target.", "Walking Ballista"),
+            ],
+        };
+        var prompt = Prompt([new AbilityRefDto(id, yawgSac, "Activated"), new AbilityRefDto(id, ping, "Activated")],
+            [new UnavailableAbilityDto(id, yawgPro, "Activated", "Not enough mana"), new UnavailableAbilityDto(id, pump, "Activated", "Not enough mana")]);
+
+        var rows = AbilityMenu.For(prompt, cub, "When this creature enters, earthbend 1.");
+
+        rows.Should().HaveCount(4);
+        rows.Select(r => r.From).Should().Equal("Yawgmoth, Thran Physician", "Yawgmoth, Thran Physician", "Walking Ballista", "Walking Ballista");
+        rows.Select(r => r.Cost).Should().Equal("Pay 1 life, Sacrifice another creature", "{B}{B}, Discard a card", "{4}", "Remove a +1/+1 counter");
+        rows[3].Text.Should().Be("It deals 1 damage to any target.");
+        rows.Should().NotContain(r => r.Text.StartsWith("Activate", StringComparison.Ordinal));
+        rows.Select(r => r.Enabled).Should().Equal(true, false, false, true);
+        rows.Select(r => r.Key).Should().Equal(1, null, null, 2);
+        rows[1].Reason.Should().Be("Not enough mana");
+    }
+
+    [Fact]
+    public void OwnActivatedAbilities_ReadThePrintedLines_InOrder_ManaRowsFirst()
+    {
+        var id = Guid.NewGuid();
+        Guid sac = Guid.NewGuid(), pro = Guid.NewGuid();
+        var yawg = Make.Card("Yawgmoth, Thran Physician", land: false, id: id) with
+        {
+            Abilities = [new AbilityDto("Activated", "ActivatedAbility", sac), new AbilityDto("Activated", "ActivatedAbility", pro)],
+        };
+        var prompt = Prompt([new AbilityRefDto(id, pro, "Activated")], [new UnavailableAbilityDto(id, sac, "Activated", "Can't pay the cost")]);
+
+        var rows = AbilityMenu.For(prompt, yawg,
+            "Protection from Humans\nPay 1 life, Sacrifice another creature: Put a -1/-1 counter on up to one target creature and draw a card.\n{B}{B}, Discard a card: Proliferate. (Choose any number of permanents and/or players, then give each another counter of each kind already there.)");
+
+        rows.Select(r => (r.Cost, r.Text, r.Enabled)).Should().Equal(
+            ("Pay 1 life, Sacrifice another creature", "Put a -1/-1 counter on up to one target creature and draw a card.", false),
+            ("{B}{B}, Discard a card", "Proliferate.", true));
+        rows[0].Reason.Should().Be("Can't pay the cost");
+        rows.Should().OnlyContain(r => r.From == null);
+    }
+
+    [Fact]
+    public void ManaRows_AreTheOfferedColours_AsToday()
+    {
+        var id = Guid.NewGuid();
+        var mana = new AbilityRefDto(id, Guid.Empty, "Mana");
+        var land = Make.Card("Steam Vents", id: id) with { ProducedManaColors = "UR" };
+        var rows = AbilityMenu.For(Prompt([mana], []), land, "({T}: Add {U} or {R}.)");
+        rows.Select(r => r.Text).Should().Equal("Add {U}", "Add {R}");
+        rows.Select(r => r.Tag).Should().Equal($"ability:{Guid.Empty}|U", $"ability:{Guid.Empty}|R");
+        rows.Should().OnlyContain(r => r.IsMana && r.Enabled);
+        AbilityMenu.ActsAtOnce(rows).Should().BeFalse("two colours: the menu asks which");
+        AbilityMenu.ActsAtOnce(AbilityMenu.For(Prompt([mana], []), land with { ProducedManaColors = "R" }, null)).Should().BeTrue();
+    }
+
+    [Fact]
+    public void OneEnabledRow_ActsAtOnce_OnlyWhenNothingIsGreyed_OrItIsMana()
+    {
+        var id = Guid.NewGuid();
+        Guid draw = Guid.NewGuid();
+        var stone = Make.Card("Mind Stone", land: false, id: id) with
+        {
+            ProducedManaColors = "C",
+            Abilities = [new AbilityDto("ManaAbility", "ManaAbility"), new AbilityDto("Activated", "ActivatedAbility", draw)],
+        };
+        var text = "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.";
+        var manaOnly = AbilityMenu.For(Prompt([new AbilityRefDto(id, Guid.Empty, "Mana")], [new UnavailableAbilityDto(id, draw, "Activated", "Not enough mana")]), stone, text);
+        manaOnly.Should().HaveCount(2);
+        manaOnly[1].Cost.Should().Be("{1}, {T}, Sacrifice this artifact");
+        AbilityMenu.ActsAtOnce(manaOnly).Should().BeTrue("tapping for mana stays one click");
+
+        var greyedOnly = AbilityMenu.For(Prompt([], [new UnavailableAbilityDto(id, draw, "Activated", "Tapped")]), stone with { Tapped = true }, text);
+        greyedOnly.Should().ContainSingle().Which.Enabled.Should().BeFalse();
+        AbilityMenu.ActsAtOnce(greyedOnly).Should().BeFalse("the menu shows why");
+        AbilityMenu.Opens(greyedOnly).Should().BeTrue();
+        AbilityMenu.Opens([]).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnAbilityWord_IsNotPartOfTheCost()
+    {
+        AbilityMenu.ShortCost("Threshold — {R}, {T}, Sacrifice this land", "Barbarian Ring").Should().Be("{R}, {T}, Sacrifice this land");
+        AbilityMenu.ShortCost("Landfall — {2}, {T}", "Some Card").Should().Be("{2}, {T}");
+        AbilityMenu.ShortCost("Metalcraft — {T}, Remove a +1/+1 counter from this creature", "Some Card").Should().Be("{T}, Remove a +1/+1 counter");
+        AbilityMenu.ShortCost("{1}, {T}, Sacrifice this land", "Horizon Canopy").Should().Be("{1}, {T}, Sacrifice this land");
+    }
+
+    [Fact]
+    public void IdenticalRows_AreToldApart()
+    {
+        var id = Guid.NewGuid();
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid();
+        var text = "{4}: Put a +1/+1 counter on Badgermole Cub.";
+        AbilityDto Lent(Guid x) => new("Activated", text, x, text, "{4}", "Walking Ballista", Guid.NewGuid(), Guid.NewGuid());
+        var cub = Make.Card("Badgermole Cub", land: false, id: id) with { Abilities = [Lent(a), Lent(b)] };
+        var rows = AbilityMenu.For(Prompt([new AbilityRefDto(id, a, "Activated"), new AbilityRefDto(id, b, "Activated")], []), cub, null);
+        rows.Select(r => (r.Cost, r.Text, r.From)).Distinct().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void AnOlderEngineWithNoUnavailableList_ListsOnlyTheOfferedAbilities()
+    {
+        var id = Guid.NewGuid();
+        Guid plus = Guid.NewGuid(), minus = Guid.NewGuid();
+        var grist = Make.Card(Grist, land: false, id: id) with
+        {
+            Abilities = [new AbilityDto("Loyalty", "+1", plus), new AbilityDto("Loyalty", "-2", minus)],
+        };
+        var rows = AbilityMenu.For(Prompt([new AbilityRefDto(id, plus, "Loyalty")], null), grist, GristText);
+        rows.Should().ContainSingle().Which.Cost.Should().Be("+1");
+    }
+
+    [Theory]
+    [InlineData(100, "right")]   // a card at the left edge: the menu opens on its right
+    [InlineData(800, "right")]   // the middle
+    [InlineData(1300, "left")]   // the right edge: it flips to the left
+    public void MenuPlacement_BesideTheCard_PreferringTheRight_AlwaysOnScreen(float cardX, string side)
+    {
+        var window = new Box(0, 0, 1440, 900);
+        var card = new Box(cardX, 600, 120, 168);
+        var at = MenuPlacement.Place(window, card, 380, 260);
+        var menu = new Box(at.X, at.Y, 380, 260);
+        (menu.X >= MenuPlacement.Margin && menu.Right <= 1440 - MenuPlacement.Margin).Should().BeTrue();
+        (menu.Y >= MenuPlacement.Margin && menu.Bottom <= 900 - MenuPlacement.Margin).Should().BeTrue();
+        if (side == "right") menu.X.Should().Be(card.Right + MenuPlacement.Gap);
+        else menu.Right.Should().Be(card.X - MenuPlacement.Gap);
+        (menu.Bottom > card.Y && menu.Y < card.Bottom).Should().BeTrue("level with the card");
+    }
+
+    [Fact]
+    public void MenuPlacement_TallerThanTheRoomBelow_ShiftsUp_AndAWindowTooSmallStillClamps()
+    {
+        var at = MenuPlacement.Place(new Box(0, 0, 1280, 720), new Box(500, 650, 100, 60), 380, 300);
+        (at.Y + 300).Should().BeLessThanOrEqualTo(720 - MenuPlacement.Margin);
+        var tiny = MenuPlacement.Place(new Box(0, 0, 300, 200), new Box(100, 50, 100, 100), 380, 300);
+        tiny.X.Should().Be(MenuPlacement.Margin);
+        tiny.Y.Should().Be(MenuPlacement.Margin);
+    }
+}

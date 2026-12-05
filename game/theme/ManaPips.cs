@@ -114,7 +114,10 @@ public partial class ManaPips : Control
 public static class ManaBbcode
 {
     /// <summary>Replace every "{X}" in already-escaped BBCode text with a chip.</summary>
-    public static string Pips(string bbcode)
+    public static string Pips(string bbcode) => Pips(bbcode, Tokens.LogPip);
+
+    /// <summary>As <see cref="Pips(string)"/>, with round pips <paramref name="size"/> px across.</summary>
+    public static string Pips(string bbcode, int size)
     {
         var segments = ManaSymbols.Segments(bbcode);
         if (segments.All(s => s.Symbol == null)) return bbcode;
@@ -126,7 +129,7 @@ public static class ManaBbcode
             // The same round pip as on cards, as an inline image (a bgcolor chip is square).
             if (PipTextures.PathFor(s) is { } path)
             {
-                sb.Append($"[img={Tokens.LogPip}x{Tokens.LogPip}]{path}[/img]");
+                sb.Append($"[img={size}x{size}]{path}[/img]");
                 continue;
             }
             var fill = s.Colours.Length >= 1 ? ManaPips.ColourOf(s.Colours[0]) : Tokens.ManaGeneric;

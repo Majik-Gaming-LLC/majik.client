@@ -15,7 +15,7 @@ namespace Majik.Client.Game.Table.Prompts;
 /// one of its listed abilities; the big button passes (or lets the top of the stack resolve).</summary>
 public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt) : PromptController(screen)
 {
-    private PopupPanel? _menu;
+    private AbilityMenuPanel? _menu;
 
     public override void Enter()
     {
@@ -41,9 +41,14 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 
     public override void Exit()
     {
-        _menu?.QueueFree();
-        _menu = null;
+        CloseMenu();
         CloseHow();
+    }
+
+    private void CloseMenu()
+    {
+        _menu?.Close();
+        _menu = null;
     }
 
     public override void CardClicked(CardNode node)
@@ -55,29 +60,15 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
             Act(card.InstanceId);
             return;
         }
-        var abilities = prompt.AbilitiesOf(card.InstanceId);
-        var oracle = Vm.Cards.Get(card.Name)?.OracleText;
-        var choices = new List<(string Label, Action Do, string Tag)>();
-        foreach (var a in abilities)
+        // A permanent (#114): every ability it has, offered ones live and the rest greyed with the
+        // engine's reason; a single offered one (or one mana ability) still acts on the click.
+        var rows = AbilityMenu.For(prompt, card, Vm.Cards.Get(card.Name)?.OracleText);
+        if (AbilityMenu.ActsAtOnce(rows))
         {
-            if (a.Kind == "Mana" && card.ProducedManaColors.Length > 1)
-            {
-                foreach (var colour in card.ProducedManaColors)
-                    choices.Add(($"Add {{{colour}}}", () => Submit(Intents.Activate(a, colour.ToString())), $"ability:{a.AbilityId}|{colour}"));
-            }
-            else
-            {
-                var label = a.Kind == "Mana" ? $"Add {{{card.ProducedManaColors}}}" : AbilityText.For(card, a, oracle, "Battlefield", abilities);
-                choices.Add((label, () => Submit(Intents.Activate(a)), $"ability:{a.AbilityId}|"));
-            }
-        }
-        if (choices.Count == 1)
-        {
-            choices[0].Do();
+            Submit(rows.First(r => r.Enabled).Command!);
             return;
         }
-        if (choices.Count == 0) return;
-        Menu(choices);
+        if (AbilityMenu.Opens(rows)) Menu(node, rows);
     }
 
     /// <summary>The cards in your <paramref name="zone"/> (graveyard / exile) the prompt lets you do
@@ -136,25 +127,36 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         _how = null;
     }
 
-    public override void Cancel() => CloseHow();
-
-    private void Menu(List<(string Label, Action Do, string Tag)> choices)
+    public override void Cancel()
     {
-        // A small list of rows with pips ("Add {C}"), keyboard-focusable; Esc closes it.
-        _menu?.QueueFree();
-        var menu = _menu = new PopupPanel();
-        var rows = UiKit.VBox(4);
-        var width = Tokens.MenuNarrow;
-        foreach (var (label, act, tag) in choices)
-            rows.AddChild(ModalController.Tagged(new RichRow(label, () => { menu.Hide(); act(); }, minHeight: 40).MinSize(width, 0), tag));
-        menu.AddChild(UiKit.Margin(rows, 6, 6, 6, 6));
-        Screen.ModalLayer.AddChild(menu);
-        menu.Position = (Vector2I)GetMouse();
-        menu.Popup();
-        ((Control)rows.GetChild(0)).CallDeferred(Control.MethodName.GrabFocus);
+        CloseMenu();
+        CloseHow();
     }
 
-    private Vector2 GetMouse() => Screen.GetViewport().GetMousePosition() + Screen.GetWindow().Position;
+    private void Menu(CardNode node, IReadOnlyList<AbilityMenuRow> rows)
+    {
+        // Beside the clicked card (#114), never at the mouse: the anchor is the card as drawn
+        // (turned when tapped), in the modal layer's coordinates.
+        CloseMenu();
+        var layer = Screen.ModalLayer;
+        var menu = _menu = new AbilityMenuPanel(rows, () => Drawn(node, layer), r =>
+        {
+            _menu = null;
+            if (r.Command is { } command) Submit(command);
+        });
+        layer.AddChild(menu);
+    }
+
+    private static Rect2 Drawn(CardNode node, Control layer)
+    {
+        if (!GodotObject.IsInstanceValid(node) || !node.IsInsideTree()) return new Rect2(layer.Size / 2, Vector2.Zero);
+        var xf = layer.GetGlobalTransformWithCanvas().AffineInverse() * node.GetGlobalTransformWithCanvas();
+        var s = node.Size;
+        var corners = new[] { xf * Vector2.Zero, xf * new Vector2(s.X, 0), xf * new Vector2(0, s.Y), xf * s };
+        var min = new Vector2(corners.Min(p => p.X), corners.Min(p => p.Y));
+        var max = new Vector2(corners.Max(p => p.X), corners.Max(p => p.Y));
+        return new Rect2(min, max - min);
+    }
 }
 
 /// <summary>Choose targets (CR 601.2c): click glowing cards, players or spells; confirm at any count

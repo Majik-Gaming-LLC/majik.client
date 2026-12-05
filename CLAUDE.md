@@ -198,7 +198,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the full dim is for cards a prompt does not offer. A declared attacker steps
   `Tokens.AttackStep` toward the combat line (`Ui.Layout.AttackStep`).
 - `theme/RichRow`: a focusable Button row whose text holds mana pips, with an optional reason
-  line; used by mode, choice and ability-menu lists (Enter / Space and disabled behave like any
+  line; used by mode, choice and cast-sheet lists (Enter / Space and disabled behave like any
   Button).
 - `match/BoardView` keeps one `CardNode` per instance id; positions come from region
   controls plus `Majik.Client.Ui.Layout`. `match/prompts/` has one controller per prompt
@@ -236,6 +236,20 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   zone (the snapshot names activated abilities by type, bg9m9r/majik#3764); a readable description wins.
   Unknown cast option kinds (split halves, fuse, adventure, engine #3732) show the engine's label.
   Gallery 58, 58b, 42j.
+- Ability menu (#114, owner decision 2026-12-04; `Ui.Interaction.AbilityMenu`, `Ui.Layout.MenuPlacement`,
+  `match/AbilityMenuPanel`, `theme/AbilityRowButton`): clicking one of your permanents at priority lists one
+  row per action: the mana colours offered (as before), then every activated and loyalty ability in printed
+  order, then the abilities lent by other cards (Agatha's Soul Cauldron, engine #4350) with "from <card>".
+  Each row has its cost in a fixed column (pips, a loyalty shield, short words: "Remove a +1/+1 counter"),
+  the ability's whole text, and its number key. Abilities the engine does not offer are greyed and can't be
+  picked, with the engine's reason (`PriorityPrompt.Unavailable`, engine `LegalActionsDto.UnavailableAbilities`,
+  bg9m9r/majik#4362; "Can't activate now" when it gives none; an older engine with no list shows only
+  offered rows). Identical rows get "(copy N)". One offered row and nothing greyed, or a single mana row,
+  acts on the click (`AbilityMenu.ActsAtOnce`); greyed rows alone still open the menu. The menu sits on the
+  modal layer beside the card as drawn (right side first, else left, moved up and clamped on screen),
+  never at the mouse; number keys 1-9, Enter / Space, a click; Esc or a click outside closes it. Tab goes
+  round the enabled rows. Rows keep the tags `ability:<id>|<colour>` (greyed: `ability-off:<id>`). Gallery
+  58c (lent), 58d (Grist, −5 greyed), 58e (near the edge). Guard: `AbilityMenuInAGameTests` (FullGame).
 - Combat options (engine #3702, `Session.Prompts.CombatChecks`, `Ui.Interaction.AttackPlan` /
   `BlockPlan`, words in `CombatCopy`): attacks and blocks come only from `AttackOptions` / `BlockOptions`.
   An attacker that may attack a planeswalker (`DefenderIds`, CR 508.1b) is armed when sent in: click the
