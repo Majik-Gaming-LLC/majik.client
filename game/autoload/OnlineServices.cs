@@ -115,6 +115,9 @@ public static class OnlineServices
         if (System.IO.Directory.Exists(exeDir)) folders.AddRange(System.IO.Directory.GetDirectories(exeDir, "data_*"));
         foreach (var config in new[] { "Debug", "ExportDebug", "Release", "ExportRelease" })
             folders.Add(ProjectSettings.GlobalizePath($"res://.godot/mono/temp/bin/{config}"));
+        // Absolute folders only: an export globalizes res:// to a relative path, which would be
+        // looked up from the current directory (a planted DLL there must never load).
+        folders.RemoveAll(f => f.Length == 0 || !System.IO.Path.IsPathFullyQualified(f));
         System.Runtime.InteropServices.NativeLibrary.SetDllImportResolver(typeof(EosRuntime).Assembly, (name, _, _) =>
         {
             if (!name.StartsWith("EOSSDK", StringComparison.OrdinalIgnoreCase)) return IntPtr.Zero;
