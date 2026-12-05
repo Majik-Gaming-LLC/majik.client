@@ -298,7 +298,8 @@ public partial class SessionHost : Node
             // Debug smoke runs (--autoplay --host) may fix the port and the code.
             var debug = Args.Has("autoplay");
             var port = debug && Args.Get("port") is { } p && int.TryParse(p, out var n) ? n : Settings.OnlinePort;
-            Hosting = OnlineHost.Listen(new HostSettings(Settings.OnlineName, deck, port, Code: debug ? Args.Get("code") : null));
+            Hosting = OnlineHost.Listen(new HostSettings(Settings.OnlineName, deck, port, Code: debug ? Args.Get("code") : null,
+                Scope: debug && Args.Get("bind") == "loopback" ? Majik.Client.Session.Online.Transport.ListenScope.Loopback : Majik.Client.Session.Online.Transport.ListenScope.AllInterfaces));
         }
         catch (System.Net.Sockets.SocketException)
         {

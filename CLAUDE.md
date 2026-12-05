@@ -574,10 +574,21 @@ tools/export-windows.ps1                               # needs export templates 
   channel 0, `LimitExceeded` retried next tick; a link opens with a marker on channel 1; a closed or
   interrupted link ends the stream. `EosLobbyBackend` implements `ILobbyBackend` (a search result has
   no member list: its owner is the one known member).
-- Tests (`Category=Eos`, real Dev sandbox, about 90 s):
-  `EOS_SDK_DIR=<sdk folder> dotnet test tests/Majik.Client.Online.Eos.Tests`.
+- Tests (`Category=Eos`, real Dev sandbox, about 90 s) are opt-in because they open Epic's P2P sockets
+  (Windows Firewall prompt, #124): without `MAJIK_EOS_TESTS=1` they skip with that reason
+  (`EosOptIn`):
+  `EOS_SDK_DIR=<sdk folder> MAJIK_EOS_TESTS=1 dotnet test tests/Majik.Client.Online.Eos.Tests`.
 
 ## Tests
+
+Tests never listen on a public interface (#124): `TcpHostTransport.Listen(port, ListenScope)` and
+`HostSettings.Scope` default to all interfaces (real hosting), and every test hosts through
+`TestHost.Listen` (loopback: IPv6 `::1` where available, else `127.0.0.1`; connect to
+`host.TcpAddress()`, not a literal). `LoopbackHostGuardTests` fails a test that calls
+`OnlineHost.Listen` / `TcpHostTransport.Listen` or binds `IPAddress.Any` itself. The debug switch
+`--autoplay --host --bind=loopback` does the same for `tools/online-smoke.ps1`. Denying a Windows
+Firewall prompt for `testhost`, `dotnet` or `Majik` during tests or the smoke is safe: nothing
+needs a non-loopback connection. (An old prompt that was allowed can be removed in Windows Security.)
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the

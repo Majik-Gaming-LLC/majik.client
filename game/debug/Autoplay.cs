@@ -10,7 +10,7 @@ namespace Majik.Client.Game.Debug;
 
 /// <summary>
 /// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
-/// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
+/// [--bind=loopback with --host] [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
 /// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
 /// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
 /// a prompt or choice no control does is exit 2, naming them.
@@ -201,7 +201,7 @@ public partial class Autoplay : Node
                     else if (host.IsOnlineHost)
                     {
                         if (Shot("03-lobby-host")) return;
-                        if (!_announced && host.Hosting is { } hosting) { _announced = true; Log($"hosting on port {((Majik.Client.Session.Online.Transport.TcpHostTransport)hosting.Transport).Port} code {hosting.Code}"); }
+                        if (!_announced && host.Hosting is { } hosting) { _announced = true; Log($"hosting on port {((Majik.Client.Session.Online.Transport.TcpHostTransport)hosting.Transport).Port} code {hosting.Code} bound {((Majik.Client.Session.Online.Transport.TcpHostTransport)hosting.Transport).BoundAddress}"); }
                         Progress(); // waiting for the guest is not a stall
                     }
                     break;
