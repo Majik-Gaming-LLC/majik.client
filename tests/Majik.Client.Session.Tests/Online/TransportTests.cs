@@ -160,4 +160,7 @@ internal static class OnlineHostTestExtensions
 {
     /// <summary>The port of a host listening over TCP.</summary>
     public static int TcpPort(this OnlineHost host) => ((TcpHostTransport)host.Transport).Port;
+
+    /// <summary>The address a host listening over TCP is bound to (loopback in tests).</summary>
+    public static System.Net.IPAddress TcpAddress(this OnlineHost host) => ((TcpHostTransport)host.Transport).BoundAddress;
 }

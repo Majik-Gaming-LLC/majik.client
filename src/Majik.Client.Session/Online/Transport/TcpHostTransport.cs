@@ -13,28 +13,36 @@ public sealed class TcpHostTransport : IHostTransport
     private TcpHostTransport(Socket listener)
     {
         _listener = listener;
-        Port = ((IPEndPoint)listener.LocalEndPoint!).Port;
+        var local = (IPEndPoint)listener.LocalEndPoint!;
+        Port = local.Port;
+        BoundAddress = local.Address;
         Addresses = LocalAddresses.Find();
     }
 
-    /// <summary>Starts listening on <paramref name="port"/> (0 picks a free port).
-    /// Throws <see cref="SocketException"/> when the port is taken.</summary>
-    public static TcpHostTransport Listen(int port)
+    /// <summary>Starts listening on <paramref name="port"/> (0 picks a free port): on every
+    /// interface for real hosting, or loopback only for tests and local smoke runs (no firewall
+    /// prompt). Throws <see cref="SocketException"/> when the port is taken.</summary>
+    public static TcpHostTransport Listen(int port, ListenScope scope = ListenScope.AllInterfaces)
     {
+        var loopback = scope == ListenScope.Loopback;
         Socket socket;
         try
         {
-            socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = true };
-            socket.Bind(new IPEndPoint(IPAddress.IPv6Any, port));
+            socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp) { DualMode = !loopback };
+            try { socket.Bind(new IPEndPoint(loopback ? IPAddress.IPv6Loopback : IPAddress.IPv6Any, port)); }
+            catch { socket.Dispose(); throw; }
         }
         catch (SocketException ex) when (ex.SocketErrorCode is SocketError.AddressFamilyNotSupported or SocketError.ProtocolNotSupported)
         {
             socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            socket.Bind(new IPEndPoint(IPAddress.Any, port));
+            socket.Bind(new IPEndPoint(loopback ? IPAddress.Loopback : IPAddress.Any, port));
         }
         socket.Listen(8);
         return new TcpHostTransport(socket);
     }
+
+    /// <summary>The address the listener is bound to (a wildcard address, or loopback).</summary>
+    public IPAddress BoundAddress { get; }
 
     public int Port { get; }
 
@@ -70,4 +78,14 @@ public sealed class TcpHostTransport : IHostTransport
         try { _listener.Dispose(); } catch { }
         return ValueTask.CompletedTask;
     }
+}
+
+/// <summary>Which interfaces a TCP host listens on.</summary>
+public enum ListenScope
+{
+    /// <summary>Every interface: what a player hosting for a friend needs.</summary>
+    AllInterfaces,
+
+    /// <summary>Loopback only (IPv6 where available, else IPv4): tests and local smoke runs.</summary>
+    Loopback,
 }

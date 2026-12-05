@@ -9,7 +9,7 @@ namespace Majik.Client.Session.Online;
 /// <summary>What the host chose: their name, their deck and the port (TCP hosting only).</summary>
 /// <param name="Code">A fixed join code (a lobby publishes it before hosting starts; debug smoke
 /// runs); null makes a random one.</param>
-public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null, string? Code = null);
+public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null, string? Code = null, ListenScope Scope = ListenScope.AllInterfaces);
 
 /// <summary>A hosted game once a friend has joined: the host plays <see cref="HostSession"/>.</summary>
 public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck);
@@ -50,7 +50,7 @@ public sealed class OnlineHost : IAsyncDisposable
     /// <summary>Hosts over TCP on <see cref="HostSettings.Port"/> (0 picks a free port).
     /// Throws <see cref="System.Net.Sockets.SocketException"/> when the port is taken.</summary>
     public static OnlineHost Listen(HostSettings settings, TimeProvider? time = null) =>
-        Start(settings, TcpHostTransport.Listen(settings.Port), time);
+        Start(settings, TcpHostTransport.Listen(settings.Port, settings.Scope), time);
 
     /// <summary>What peers connect through (for TCP, a <see cref="TcpHostTransport"/> with the
     /// port, the addresses and the invites).</summary>

@@ -8,12 +8,12 @@ namespace Majik.Client.Session.Tests.Online;
 [Collection(EngineSessionCollection.Name)]
 public sealed class OnlineHostTests
 {
-    private static Invite Loopback(OnlineHost host, string? code = null) => new("127.0.0.1", host.TcpPort(), code ?? host.Code);
+    private static Invite Loopback(OnlineHost host, string? code = null) => new(host.TcpAddress().ToString(), host.TcpPort(), code ?? host.Code);
 
     [Fact]
     public async Task HostAndGuest_OverLoopback_PlayAWholeGame()
     {
-        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
         var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         game.GuestName.Should().Be("Sam");
@@ -32,8 +32,8 @@ public sealed class OnlineHostTests
     /// <summary>A guest speaking the protocol directly, so the test decides when it is away.</summary>
     private static async Task<(Connection, System.Threading.Channels.ChannelReader<WireMessage>)> RawConnect(OnlineHost host)
     {
-        var client = new TcpClient();
-        await client.ConnectAsync(System.Net.IPAddress.Loopback, host.TcpPort());
+        var client = new TcpClient(host.TcpAddress().AddressFamily);
+        await client.ConnectAsync(host.TcpAddress(), host.TcpPort());
         var c = new Connection(client.GetStream(), TimeProvider.System, guardFloods: false);
         return (c, c.StartInbox());
     }
@@ -41,7 +41,7 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task GameEndsWhileGuestIsAway_AndTheHostLeaves_TheGuestStillGetsTheResult()
     {
-        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
         var (c1, in1) = await RawConnect(host);
         var welcome = (Welcome)await Handshake.OpenAsync(c1, in1,
             new Hello(WireConstants.ProtocolVersion, BuildIdentity.BuildId, BuildIdentity.CardPool, host.Code, "Sam", "Prowess"), TimeProvider.System, default);
@@ -73,7 +73,7 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task EarlyGameEndedBye_IsIgnored()
     {
-        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
         var (c1, in1) = await RawConnect(host);
         await Handshake.OpenAsync(c1, in1,
             new Hello(WireConstants.ProtocolVersion, BuildIdentity.BuildId, BuildIdentity.CardPool, host.Code, "Sam", "Prowess"), TimeProvider.System, default);
@@ -88,7 +88,7 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task HostLeavesTheMomentItSeesTheEnd_AwayGuestStillGetsIt()
     {
-        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
         var (c1, in1) = await RawConnect(host);
         var welcome = (Welcome)await Handshake.OpenAsync(c1, in1,
             new Hello(WireConstants.ProtocolVersion, BuildIdentity.BuildId, BuildIdentity.CardPool, host.Code, "Sam", "Prowess"), TimeProvider.System, default);
@@ -117,7 +117,7 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task StopLingering_FreesThePortAtOnce()
     {
-        var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
+        var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
         var port = host.TcpPort();
         var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
@@ -127,7 +127,7 @@ public sealed class OnlineHostTests
         await Eventually.True(() => game.Status.State == ConnectionState.Ended);
         var leaving = game.HostSession.DisposeAsync().AsTask();
         host.StopLingering();
-        await using var again = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: port));
+        await using var again = TestHost.Listen(new HostSettings("Brett", "Burn", Port: port));
         again.TcpPort().Should().Be(port);
         await leaving.WaitAsync(TimeSpan.FromSeconds(10));
     }
@@ -135,7 +135,7 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task WrongCode_IsRefused_AndTheFriendCanStillJoin()
     {
-        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
         var act = async () => await OnlineGuest.JoinAsync(Loopback(host, "AAAAAA"), "Stranger", "Burn");
         (await act.Should().ThrowAsync<OnlineRefusedException>()).Which.Reason.Should().Be(RefusalReason.WrongCode);
         var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
@@ -146,7 +146,7 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task SecondGuest_IsGameFull()
     {
-        await using var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
         var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
         var act = async () => await OnlineGuest.JoinAsync(Loopback(host), "Eve", "Burn");
         (await act.Should().ThrowAsync<OnlineRefusedException>()).Which.Message.Should().Be("That game already has two players.");
@@ -166,17 +166,17 @@ public sealed class OnlineHostTests
     [Fact]
     public async Task Dispose_BeforeAnyoneJoins_FreesThePort()
     {
-        var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
+        var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
         var port = host.TcpPort();
         await host.DisposeAsync();
-        await using var again = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: port));
+        await using var again = TestHost.Listen(new HostSettings("Brett", "Burn", Port: port));
         again.TcpPort().Should().Be(port);
     }
 
     [Fact]
     public async Task HostDispose_MidGame_GuestGetsHostQuit()
     {
-        var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
+        var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
         var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         await Eventually.True(() => guest.GetState() != null);

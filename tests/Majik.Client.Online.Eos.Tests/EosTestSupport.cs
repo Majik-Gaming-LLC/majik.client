@@ -6,14 +6,28 @@ using Majik.Core.Api.Commands;
 
 namespace Majik.Client.Online.Eos.Tests;
 
-/// <summary>A test that talks to Epic: skipped when the build found no credentials file.</summary>
+/// <summary>Real-Epic tests open Epic's P2P sockets, so they run only on request (#124):
+/// <c>MAJIK_EOS_TESTS=1</c> (the build already needs <c>EOS_SDK_DIR</c>) and a credentials file.</summary>
+public static class EosOptIn
+{
+    public const string Variable = "MAJIK_EOS_TESTS";
+
+    public static bool Requested => Environment.GetEnvironmentVariable(Variable) == "1";
+
+    /// <summary>Why the real-Epic tests are skipped, or null when they should run.</summary>
+    public static string? SkipReason(bool requested, bool credentialsAvailable) =>
+        !requested ? $"Opt-in: set {Variable}=1 (and EOS_SDK_DIR) to run the tests that talk to Epic; they open network sockets."
+        : !credentialsAvailable ? "No EOS credentials file at build time (EOS_CREDENTIALS, default <user profile>/.majik/eos-dev.json)."
+        : null;
+
+    public static string? SkipReason() => SkipReason(Requested, EosRuntime.CredentialsAvailable);
+}
+
+/// <summary>A test that talks to Epic: skipped unless opted in with MAJIK_EOS_TESTS=1 and the
+/// build found a credentials file.</summary>
 public sealed class EosFactAttribute : FactAttribute
 {
-    public EosFactAttribute()
-    {
-        if (!EosRuntime.CredentialsAvailable)
-            Skip = "No EOS credentials file at build time (EOS_CREDENTIALS, default <user profile>/.majik/eos-dev.json).";
-    }
+    public EosFactAttribute() => Skip = EosOptIn.SkipReason();
 }
 
 /// <summary>The real-Epic tests run one at a time (they share two logged-in users and Epic's
@@ -34,7 +48,7 @@ public sealed class EosPair : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        if (!EosRuntime.CredentialsAvailable) return;
+        if (EosOptIn.SkipReason() != null) return;
         (Host, Guest) = await StartPairAsync(hideIp: false, freshHost: false);
     }
 
