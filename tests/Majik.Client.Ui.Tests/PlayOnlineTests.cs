@@ -219,12 +219,11 @@ public sealed class PlayOnlineCopyTests
         foreach (var line in new[]
                  {
                      OnlineCopy.NoLobbiesInThisBuild, OnlineCopy.EpicUnreachable, OnlineCopy.EpicSignInFailed,
-                     OnlineCopy.NoPublicGames, OnlineCopy.Listed, OnlineCopy.PrivateNote, OnlineCopy.HideIp, OnlineCopy.LobbyInviteNeedsLobbies,
+                     OnlineCopy.NoPublicGames, OnlineCopy.Listed, OnlineCopy.PrivateNote, OnlineCopy.LobbyInviteNeedsLobbies,
                  })
         {
             line.Should().NotContain("Epic").And.NotContain("Magic").And.NotContain("…", "only states in progress end in an ellipsis");
             line.Should().NotBeNullOrWhiteSpace();
         }
-        OnlineCopy.HideIp.Should().Be("Hide my IP address (slower)");
     }
 }

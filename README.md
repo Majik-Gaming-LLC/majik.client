@@ -38,8 +38,8 @@ its own seat of it, so the host's computer holds the whole game: play with peopl
   of players on the same version (Join), Host a public game, Host a private game (shows an invite to
   copy, `majik://eos/...#CODE`), Join with an invite (either kind) and Direct connect (advanced).
   Public and private games need a build made with Epic's SDK (`EOS_SDK_DIR`, see CLAUDE.md); other
-  builds show Direct connect only. Settings > Hide my IP address (slower) sends those games through
-  the relay.
+  builds show Direct connect only. These games always go through Epic's relay servers, so the
+  other player never sees your IP address.
 - **Direct connect, host:** Direct connect > Host on this computer. The lobby shows an invite per address of
   that computer, `address:port#code` (for example `100.101.1.2:42420#K7FQ2M`: a six-character
   random code), Tailscale and ZeroTier addresses first. Send one to your friend.

@@ -49,16 +49,16 @@ public sealed class EosPair : IAsyncLifetime
     public async Task InitializeAsync()
     {
         if (EosOptIn.SkipReason() != null) return;
-        (Host, Guest) = await StartPairAsync(hideIp: false, freshHost: false);
+        (Host, Guest) = await StartPairAsync(freshHost: false);
     }
 
     /// <summary>Starts a host then a guest runtime with distinct users.</summary>
-    public static async Task<(EosRuntime Host, EosRuntime Guest)> StartPairAsync(bool hideIp, bool freshHost)
+    public static async Task<(EosRuntime Host, EosRuntime Guest)> StartPairAsync(bool freshHost)
     {
-        var host = await EosRuntime.StartAsync(Options("Host", hideIp, freshHost), default);
+        var host = await EosRuntime.StartAsync(Options("Host", freshHost), default);
         try
         {
-            var guest = await EosRuntime.StartAsync(Options("Guest", hideIp, freshDevice: true), default);
+            var guest = await EosRuntime.StartAsync(Options("Guest", freshDevice: true), default);
             return (host, guest);
         }
         catch
@@ -68,8 +68,8 @@ public sealed class EosPair : IAsyncLifetime
         }
     }
 
-    public static EosOptions Options(string name, bool hideIp, bool freshDevice) =>
-        new(Path.Combine(Path.GetTempPath(), "majik-eos-tests", Guid.NewGuid().ToString("N")), name, hideIp, freshDevice);
+    public static EosOptions Options(string name, bool freshDevice) =>
+        new(Path.Combine(Path.GetTempPath(), "majik-eos-tests", Guid.NewGuid().ToString("N")), name, freshDevice);
 
     public async Task DisposeAsync()
     {

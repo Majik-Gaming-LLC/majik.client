@@ -9,7 +9,7 @@ public sealed class ForgetDeviceIdTests
     [EosFact]
     public async Task The_next_sign_in_after_forgetting_is_a_different_user()
     {
-        var options = EosPair.Options("Forget", hideIp: false, freshDevice: false);
+        var options = EosPair.Options("Forget", freshDevice: false);
         string before;
         await using (var first = await EosRuntime.StartAsync(options, default)) before = first.LocalUserId;
         await using (var same = await EosRuntime.StartAsync(options, default))

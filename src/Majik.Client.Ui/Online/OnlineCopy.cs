@@ -21,7 +21,6 @@ public static class OnlineCopy
     public const string Opening = "Opening your game…";
     public const string Listed = "Your game is in the public list. Anyone on this version of Majik can join.";
     public const string PrivateNote = "Only someone with this invite can join.";
-    public const string HideIp = "Hide my IP address (slower)";
     public const string ForgetOnlineId = "Forget my online id";
     public const string OnlineIdForgotten = "Your online id was forgotten. A new one is made the next time you play online.";
     public const string OnlineIdNotForgotten = "Could not forget your online id. Check your internet connection and try again.";
