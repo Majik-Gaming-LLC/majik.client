@@ -8,8 +8,10 @@ namespace Majik.Client.Ui.Interaction;
 // The in-progress answers the player builds by clicking. Each only accepts ids the prompt
 // offered and turns the result into an Intents call; the engine stays the judge of legality.
 
-/// <summary>Choosing targets (CR 601.2c): toggle offered candidates, then confirm.
-/// With no candidates offered the pick is free and the engine validates.</summary>
+/// <summary>Choosing targets (CR 601.2c): toggle offered candidates, then confirm at any count from
+/// <see cref="Min"/> to <see cref="Max"/> (engine #4356 <c>TargetsView</c>; "up to one" confirms with
+/// none, CR 115.1b). A pick beyond <see cref="Max"/> drops the oldest pick, so the client never sends
+/// more than the engine takes. With no candidates offered the pick is free and the engine validates.</summary>
 public sealed class TargetPick
 {
     private readonly List<Guid> _selected = new();
@@ -18,7 +20,16 @@ public sealed class TargetPick
     {
         Prompt = prompt ?? throw new ArgumentNullException(nameof(prompt));
         Candidates = prompt.CandidateIds.ToHashSet();
+        Min = Math.Max(0, prompt.MinTargets);
+        var max = prompt.MaxTargets ?? int.MaxValue;
+        Max = Math.Max(1, IsFree ? max : Math.Min(max, Candidates.Count));
     }
+
+    /// <summary>Fewest targets to confirm (1 when the engine sends no count).</summary>
+    public int Min { get; }
+
+    /// <summary>Most targets: the engine's maximum, capped at the candidates offered.</summary>
+    public int Max { get; }
 
     public TargetsPrompt Prompt { get; }
 
@@ -35,11 +46,30 @@ public sealed class TargetPick
     public bool Toggle(Guid id)
     {
         if (!CanSelect(id)) return false;
-        if (!_selected.Remove(id)) _selected.Add(id);
+        if (_selected.Remove(id)) return true;
+        // At the maximum: the oldest pick gives way (with one target, a new pick replaces it).
+        if (_selected.Count >= Max) _selected.RemoveAt(0);
+        _selected.Add(id);
         return true;
     }
 
-    public bool CanConfirm => _selected.Count > 0;
+    public bool CanConfirm => _selected.Count >= Min && _selected.Count <= Max;
+
+    /// <summary>The primary button's words: "No target" (one "up to one" target) or "Choose none"
+    /// (more) with nothing chosen and a minimum of 0 (#115's wording: declining is never Cancel);
+    /// "Target Goblin Guide" for one; "Confirm 2 targets"; below the minimum "Click a target" /
+    /// "Choose 1 more" (disabled).</summary>
+    public string PrimaryLabel(Func<Guid, string> nameOf)
+    {
+        ArgumentNullException.ThrowIfNull(nameOf);
+        var n = _selected.Count;
+        if (n == 0) return CanConfirm ? (Prompt.MaxTargets == 1 ? NoTarget : ChooseNone) : "Click a target";
+        if (n < Min) return $"Choose {Min - n} more";
+        return n == 1 ? $"Target {nameOf(_selected[0])}" : $"Confirm {n} targets";
+    }
+
+    public const string NoTarget = "No target";
+    public const string ChooseNone = "Choose none";
 
     public GameCommand Command() => Intents.Targets(_selected);
 }

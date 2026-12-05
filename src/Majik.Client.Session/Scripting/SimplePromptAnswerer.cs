@@ -49,12 +49,18 @@ public sealed class SimplePromptAnswerer
 
     /// <summary>A passive answerer (the default) or an active one. <paramref name="usage"/>
     /// (Thorough only) is shared across games: each way to cast a card and each ability of a card
-    /// is tried least-used first, so a census reaches every one.</summary>
-    public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive, AnswerUsage? usage = null)
+    /// is tried least-used first, so a census reaches every one. <paramref name="seed"/> (the game's
+    /// seed) decides which "up to" targets prompts are answered with no target: every other one,
+    /// the first with none when the seed is even (#116).</summary>
+    public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive, AnswerUsage? usage = null, int seed = 0)
     {
         Policy = policy;
         _usage = usage ?? new AnswerUsage();
+        _upToSeen = seed;
     }
+
+    // "Up to" targets prompts answered so far, offset by the seed: an even count answers none.
+    private int _upToSeen;
 
     private readonly AnswerUsage _usage;
     private bool _illegalXTried;
@@ -100,7 +106,9 @@ public sealed class SimplePromptAnswerer
             : Has(nameof(ChooseManaCommand)) ? new ChooseManaCommand([])
             // CR 601.2: nothing offered to pick (no target, no choosable mode) while the engine
             // lets the cast be taken back: take it back rather than send an answer it must refuse.
-            : Has(nameof(ChooseTargetsCommand)) && Has(nameof(CancelCastCommand)) && NoTargets(prompt) ? new CancelCastCommand()
+            // An "up to" requirement (CR 115.1b) with nothing offered is answered with no target.
+            : Has(nameof(ChooseTargetsCommand)) && Has(nameof(CancelCastCommand)) && NoTargets(prompt) && prompt.TargetsView is not { MinTargets: 0 }
+                ? new CancelCastCommand()
             : Has(nameof(ChooseModeCommand)) && Has(nameof(CancelCastCommand)) && prompt.ModeOptions is { Count: > 0 } offered && !offered.Any(m => m.IsChoosable)
                 ? new CancelCastCommand()
             : Has(nameof(ChooseTargetsCommand)) ? Targets(prompt)
@@ -303,14 +311,20 @@ public sealed class SimplePromptAnswerer
     private static bool NoTargets(PromptDto prompt) =>
         (prompt.Candidates?.Count ?? 0) + (prompt.PlayerCandidates?.Count ?? 0) + (prompt.StackCandidates?.Count ?? 0) == 0;
 
-    // The prompt does not say how many targets are required; one target is the common minimum
-    // for a targeted spell or ability. Cards first, then players, then stack objects.
-    private static ChooseTargetsCommand Targets(PromptDto prompt)
+    // CR 115.1b / 601.2c: the engine's minimum (engine #4356 TargetsView; one when it sends none),
+    // at least one, never more than its maximum. Cards first, then players, then stack objects. An
+    // "up to" requirement (minimum 0) is answered with no target every other time (#116), so games
+    // reach the "No target" answer and the "draw anyway" half of Yawgmoth's ability.
+    private ChooseTargetsCommand Targets(PromptDto prompt)
     {
-        Guid? first = prompt.Candidates?.FirstOrDefault()?.InstanceId
-                      ?? prompt.PlayerCandidates?.FirstOrDefault()?.Id
-                      ?? prompt.StackCandidates?.FirstOrDefault()?.Id;
-        return new ChooseTargetsCommand(first is Guid id ? [id] : []);
+        var view = prompt.TargetsView;
+        if (view is { MinTargets: 0 } && _upToSeen++ % 2 == 0) return new ChooseTargetsCommand([]);
+        var offered = (prompt.Candidates ?? []).Select(c => c.InstanceId)
+            .Concat((prompt.PlayerCandidates ?? []).Select(p => p.Id))
+            .Concat((prompt.StackCandidates ?? []).Select(s => s.Id))
+            .Distinct();
+        var count = Math.Min(Math.Max(1, view?.MinTargets ?? 1), Math.Max(1, view?.MaxTargets ?? 1));
+        return new ChooseTargetsCommand(offered.Take(count).ToList());
     }
 
     // CR 700.2 — the first mode the engine offers that it says can be chosen.

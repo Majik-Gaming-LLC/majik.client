@@ -10,7 +10,7 @@ namespace Majik.Client.Game.Debug;
 
 /// <summary>
 /// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
-/// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
+/// [--bind=loopback with --host] [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
 /// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
 /// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
 /// a prompt or choice no control does is exit 2, naming them.
@@ -72,12 +72,14 @@ public partial class Autoplay : Node
     {
         Active = true;
         var a = SessionHost.Instance.Args;
+        // The seed also decides which "up to" targets prompts get no target (#116).
+        var seed = a.GetInt("seed", 1);
         _answerer = a.Get("policy") switch
         {
-            "passive" => new SimplePromptAnswerer(AnswerPolicy.Passive),
+            "passive" => new SimplePromptAnswerer(AnswerPolicy.Passive, seed: seed),
             // As Active, and also uses each non-mana ability once per step (fetches, the Cauldron, loyalty).
-            "thorough" => new SimplePromptAnswerer(AnswerPolicy.Thorough, new AnswerUsage()),
-            _ => new SimplePromptAnswerer(AnswerPolicy.Active),
+            "thorough" => new SimplePromptAnswerer(AnswerPolicy.Thorough, new AnswerUsage(), seed),
+            _ => new SimplePromptAnswerer(AnswerPolicy.Active, seed: seed),
         };
         _gamesWanted = a.GetInt("games", 1);
         _delay = a.GetInt("delay-ms", 40) / 1000.0;
@@ -358,7 +360,7 @@ public partial class Autoplay : Node
             if (!_announced)
             {
                 _announced = true;
-                if (hosting.Transport is Majik.Client.Session.Online.Transport.TcpHostTransport tcp) Log($"hosting on port {tcp.Port} code {hosting.Code}");
+                if (hosting.Transport is Majik.Client.Session.Online.Transport.TcpHostTransport tcp) Log($"hosting on port {tcp.Port} code {hosting.Code} bound {tcp.BoundAddress}");
                 else Log($"hosting a {_online} game");
             }
             if (host.Args.Has("reach")) { Log($"reached the lobby screen: hosting a {_online} game"); Succeed(); return; }

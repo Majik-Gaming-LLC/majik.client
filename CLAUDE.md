@@ -257,6 +257,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   its target in the bot's graveyard); `PickHomes.Unhomed` must stay empty. The layout audit's
   `answerable` counts a lit pile; the via-UI driver opens the pile before clicking a target in it.
   The engine offers no cancel at an ability's targets yet (bg9m9r/majik#4343): only Clear. Gallery 42l, 42m.
+- Target counts (#116, engine #4356 `PromptDto.TargetsView`): `TargetsPrompt.MinTargets` / `MaxTargets` /
+  `Step`; `TargetPick` confirms at any count from the minimum to the maximum (capped at the candidates
+  offered; 1..any without a view), and a pick beyond the maximum drops the oldest (one target: a new
+  pick replaces it). With nothing chosen and a minimum of 0 the primary reads "No target" (one "up to
+  one" target) or "Choose none" (CR 115.1b; #115's wording, never Cancel). The heading states the
+  requirement from the label ("Choose up to one target creature"; a label naming its source keeps it
+  first: "Yawgmoth, Thran Physician: choose up to one target creature"), else the view's count words, and
+  "Target 1 of 2 · " with several requirements. `PromptReach` counts "No target" as an action. The
+  scripted player answers every other "up to" prompt with no target (the first when the seed is even;
+  `SimplePromptAnswerer(seed:)`, autoplay passes `--seed`), else the minimum (at least one); the
+  via-UI driver counts it as `Targets(no target)` and prints `[via-ui] no target: ...`. Guard:
+  `UpToTargetTests` (FullGame: Yawgmoth's ability with no target draws). Gallery 42n, 42o.
 - Picking cards in your own hand (`HandPickController`, `HandPick.Applies`: a PickN/PickOne choice whose
   options are all cards in your hand, e.g. the cleanup discard, CR 514.1, engine #3714) happens on the
   board, not in a modal: picked cards glow brighter and rise, the primary reads "Discard N". Gallery 59.
@@ -531,8 +543,18 @@ tools/export-windows.ps1                               # needs export templates 
 ## Releasing
 
 - Bump `application/file_version` and `product_version` in `game/export_presets.cfg`, export with
-  `tools/export-windows.ps1`, zip `dist/windows/` (README.txt, LICENSE, NOTICE, Majik.exe, Majik.pck
-  and the data folder; no card images), then publish only with `tools/release/publish-release.ps1`.
+  `tools/export-windows.ps1`, zip with `tools/release/pack-zip.ps1 -Version <v>` (README.txt, LICENSE,
+  NOTICE, Majik.exe, Majik.pck and the data folder; no card images), then publish only with
+  `tools/release/publish-release.ps1` (`-DryRun` runs the zip and notes checks without `gh`).
+- A release with Epic lobbies: `export-windows.ps1 -Eos` (the single place a release gets
+  `EOSSDK-Win64-Shipping.dll`; it needs `EOS_SDK_DIR` and `EOS_CREDENTIALS` set to the RELEASE
+  credentials file, never the dev one). `pack-zip.ps1` then adds `EPIC-TERMS.txt` and `PRIVACY.txt`
+  (from `release/`; legal text, owner-approved before the first Epic release) and the SDK's
+  `ThirdPartyNotices` as `ThirdPartyNotices/EOS/`. `tools/release/Test-ReleaseZip.ps1` (run by
+  `publish-release.ps1`) refuses a zip with the DLL but without any of those, and any zip containing
+  an `eos-*.json` or `EosCredentials*` file. Checks: `tools/release/tests/Test-ReleaseZip.Tests.ps1`;
+  `tools/release/tests/Check-NoCredentials.ps1 -Zip <zip> -Log <log>` confirms no credential value is
+  in a zip or log (it prints file names only). Never commit SDK files or credentials.
 - Every release carries the trademark notice (owner rule, 2026-12-04), both in `README.txt` inside the
   zip and on the GitHub release page: "Magic: The Gathering is a trademark of Wizards of the Coast.
   Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast." The script refuses
@@ -579,10 +601,21 @@ tools/export-windows.ps1                               # needs export templates 
   `LobbyGuestTransport` is disposed after its session. Scripted runs never write the OS clipboard
   (`Lobby.Copied`). Autoplay: `--online=public|private|direct`, `--fake-lobbies`, `--reach`,
   `--invite-file`, `--eos-fresh-device` (README).
-- Tests (`Category=Eos`, real Dev sandbox, about 90 s):
-  `EOS_SDK_DIR=<sdk folder> dotnet test tests/Majik.Client.Online.Eos.Tests`.
+- Tests (`Category=Eos`, real Dev sandbox, about 90 s) are opt-in because they open Epic's P2P sockets
+  (Windows Firewall prompt, #124): without `MAJIK_EOS_TESTS=1` they skip with that reason
+  (`EosOptIn`):
+  `EOS_SDK_DIR=<sdk folder> MAJIK_EOS_TESTS=1 dotnet test tests/Majik.Client.Online.Eos.Tests`.
 
 ## Tests
+
+Tests never listen on a public interface (#124): `TcpHostTransport.Listen(port, ListenScope)` and
+`HostSettings.Scope` default to all interfaces (real hosting), and every test hosts through
+`TestHost.Listen` (loopback: IPv6 `::1` where available, else `127.0.0.1`; connect to
+`host.TcpAddress()`, not a literal). `LoopbackHostGuardTests` fails a test that calls
+`OnlineHost.Listen` / `TcpHostTransport.Listen` or binds `IPAddress.Any` itself. The debug switch
+`--autoplay --host --bind=loopback` does the same for `tools/online-smoke.ps1`. Denying a Windows
+Firewall prompt for `testhost`, `dotnet` or `Majik` during tests or the smoke is safe: nothing
+needs a non-loopback connection. (An old prompt that was allowed can be removed in Windows Security.)
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the

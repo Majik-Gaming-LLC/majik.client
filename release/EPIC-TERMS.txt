@@ -1,0 +1,24 @@
+Majik end-user terms (builds with online matchmaking through Epic)
+
+DRAFT FOR THE OWNER'S REVIEW BEFORE THE FIRST RELEASE WITH EPIC. This is legal text and not
+legal advice. Remove this paragraph when it has been approved.
+
+Majik is free software. Its source code is licensed under the Apache License 2.0 (see LICENSE and
+NOTICE). This build also includes software components provided by Epic Games, Inc. or its
+affiliates ("Epic Materials"), used under licence from Epic to provide online matchmaking and
+connectivity. The Epic Materials are not covered by the Apache License and may not be extracted
+from Majik or used separately. Epic's notices for them are in ThirdPartyNotices/EOS/.
+
+THE EPIC MATERIALS ARE PROVIDED "AS IS" AND "AS AVAILABLE". TO THE MAXIMUM EXTENT PERMITTED BY
+APPLICABLE LAW, THE MAJIK AUTHORS AND EPIC GAMES, INC., ITS AFFILIATES AND LICENSORS DISCLAIM ALL
+REPRESENTATIONS, WARRANTIES AND CONDITIONS RELATED TO THE EPIC MATERIALS, WHETHER EXPRESS,
+IMPLIED OR STATUTORY, INCLUDING ANY WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, TITLE AND NON-INFRINGEMENT. NEITHER THE MAJIK AUTHORS NOR EPIC GAMES, INC., ITS
+AFFILIATES OR LICENSORS SHALL HAVE ANY LIABILITY TO YOU FOR ANY CLAIM, DAMAGE OR LOSS ARISING FROM
+OR RELATED TO THE EPIC MATERIALS OR THE ONLINE SERVICES THEY PROVIDE.
+
+Online services may change or end at any time. Playing a friend by direct connection does not
+use Epic.
+
+Majik is unofficial fan software. Magic: The Gathering is a trademark of Wizards of the Coast.
+Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast.

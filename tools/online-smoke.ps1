@@ -21,9 +21,9 @@ Remove-Item $hostLog, $guestLog, "$hostLog.err", "$guestLog.err" -ErrorAction Si
 
 $project = if ($Exe) { @() } else { @('--path', (Join-Path $root 'game')) }
 $common = @('--headless', '--audio-driver', 'Dummy') + $project + @('--', '--autoplay', "--seed=$Seed", '--timeout-s=120')
-$hostArgs = $common + @('--host', "--port=$Port", "--code=$code", "--deck=$HostDeck")
-$guestArgs = $common + @("--join=127.0.0.1:$Port#$code", "--deck=$GuestDeck")
-if ($DropAtTurn -gt 0) { $guestArgs += "--drop-at-turn=$DropAtTurn" }
+# The host binds loopback only (no Windows Firewall prompt) and says which address it took;
+# the guest joins that one (::1 where IPv6 works, else 127.0.0.1).
+$hostArgs = $common + @('--host', '--bind=loopback', "--port=$Port", "--code=$code", "--deck=$HostDeck")
 
 $h = Start-Process $godot -ArgumentList $hostArgs -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
 $deadline = (Get-Date).AddSeconds(60)
@@ -31,6 +31,12 @@ while (-not (Select-String -Path $hostLog -Pattern 'hosting on port' -Quiet -Err
     if ($h.HasExited -or (Get-Date) -gt $deadline) { Get-Content $hostLog -ErrorAction SilentlyContinue | Select-Object -Last 20; throw 'The host never started listening.' }
     Start-Sleep -Milliseconds 250
 }
+$bound = (Select-String -Path $hostLog -Pattern 'hosting on port \d+ code \w+ bound (\S+)' | Select-Object -First 1).Matches.Groups[1].Value
+if (-not $bound) { throw 'The host did not say which address it bound.' }
+if ($bound -notmatch '^(::1|127\.0\.0\.1)$') { throw "The smoke host bound $bound, not loopback." }
+$joinHost = if ($bound.Contains(':')) { "[$bound]" } else { $bound }
+$guestArgs = $common + @("--join=${joinHost}:$Port#$code", "--deck=$GuestDeck")
+if ($DropAtTurn -gt 0) { $guestArgs += "--drop-at-turn=$DropAtTurn" }
 $g = Start-Process $godot -ArgumentList $guestArgs -NoNewWindow -PassThru -RedirectStandardOutput $guestLog -RedirectStandardError "$guestLog.err"
 
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
