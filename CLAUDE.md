@@ -605,7 +605,7 @@ tools/export-windows.ps1                               # needs export templates 
   time (`game/Majik.Client.Game.csproj`). `autoload/OnlineServices.GetBackendAsync()` signs in on
   first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy`
   line naming Direct connect), without `MAJIK_EOS`, without credentials or when sign-in fails; it
-  remakes the backend when the name or Hide my IP changed. Settings > "Forget my online id" (Epic builds only,
+  remakes the backend when the name changed. Every Epic runtime forces relays (`ForceRelays`, #142; no setting, no direct path). Settings > "Forget my online id" (Epic builds only,
   `OnlineServices.ForgetOnlineIdAsync` > `Ui.Online.ForgetOnlineId`) leaves the lobbies, has Epic delete the
   device id (`EosRuntime.ForgetDeviceIdAsync`; the id is in Epic's per-OS-user store, not in `user://eos`) and
   deletes `user://eos`; the next sign-in is a new user. Godot loads game assemblies from memory,

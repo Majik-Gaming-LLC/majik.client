@@ -23,7 +23,6 @@ public partial class SettingsModal : ModalShell
             s.DownloadImages = v;
             CardImages.Instance?.SetOnline(v);
         }));
-        Body.AddChild(Toggle(Majik.Client.Ui.Online.OnlineCopy.HideIp, s.HideIp, v => s.HideIp = v));
         var status = Label("", V.Muted);
         var clear = Button("Clear image cache", V.Secondary, () =>
         {

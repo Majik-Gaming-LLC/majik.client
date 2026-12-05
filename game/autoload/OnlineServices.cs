@@ -13,7 +13,7 @@ namespace Majik.Client.Game.Autoload;
 /// (<c>MAJIK_EOS</c>) and credentials signs in with this OS user's device id the first time it is
 /// asked; any other build, or a failed sign-in, has none, and <see cref="UnavailableReason"/> says
 /// why in a line that points at Direct connect. One backend is kept for the app's life and made
-/// again when the player's name or Hide my IP address changed (only between games) or after a
+/// again when the player's name changed (only between games) or after a
 /// failed attempt. Main thread only.
 /// Debug: <c>--fake-lobbies=N</c> (with <c>--autoplay</c> or <c>--gallery</c>) uses an in-memory
 /// service with N public games by other players, <c>--fake-lobbies=unavailable</c> one that cannot
@@ -24,7 +24,7 @@ public static class OnlineServices
 {
     private static Task<ILobbyBackend?>? _backend;
     private static IAsyncDisposable? _owner;
-    private static (string Name, bool HideIp)? _key;
+    private static string? _key;
     private static volatile string? _reason;
     private static volatile bool _retry;
 
@@ -46,7 +46,7 @@ public static class OnlineServices
     {
         var host = SessionHost.Instance;
         var name = Handshake.CleanName(host.Settings.OnlineName) ?? "Player";
-        var key = (name, host.Settings.HideIp);
+        var key = name;
         if (_backend != null)
         {
             if (!_backend.IsCompleted) return _backend;
@@ -60,11 +60,11 @@ public static class OnlineServices
         // Godot paths are resolved here, on the main thread.
         var fresh = host.Args.Has("eos-fresh-device");
         var cache = ProjectSettings.GlobalizePath(fresh ? "user://eos-fresh" : "user://eos");
-        _backend = fake != null ? FakeAsync(fake) : StartAsync(new SignIn(cache, name, key.HideIp, fresh));
+        _backend = fake != null ? FakeAsync(fake) : StartAsync(new SignIn(cache, name, fresh));
         return _backend;
     }
 
-    private sealed record SignIn(string CacheDirectory, string Name, bool HideIp, bool FreshDevice);
+    private sealed record SignIn(string CacheDirectory, string Name, bool FreshDevice);
 
     private static Task<ILobbyBackend?> StartAsync(SignIn signIn)
     {
@@ -76,7 +76,7 @@ public static class OnlineServices
             try
             {
                 using var timeout = new CancellationTokenSource(SignInTimeout);
-                var runtime = await EosRuntime.StartAsync(new EosOptions(signIn.CacheDirectory, signIn.Name, signIn.HideIp, signIn.FreshDevice), timeout.Token)
+                var runtime = await EosRuntime.StartAsync(new EosOptions(signIn.CacheDirectory, signIn.Name, signIn.FreshDevice), timeout.Token)
                     .ConfigureAwait(false);
                 var backend = EosLobbyBackend.Create(runtime);
                 _owner = new Owned(backend, runtime);

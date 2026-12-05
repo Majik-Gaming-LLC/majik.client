@@ -11,7 +11,7 @@ namespace Majik.Client.Online.Eos.Tests;
 /// Against Epic's Dev sandbox, two users in one process: login, public and private lobbies, the
 /// socket-name check, an 8 MiB transfer through the send queue, and whole scripted games through
 /// <see cref="LobbyHostTransport"/> / <see cref="LobbyGuestTransport"/> over
-/// <see cref="EosLobbyBackend"/>, direct and relay-forced. Nothing here prints a user or lobby id.
+/// <see cref="EosLobbyBackend"/>, always relayed. Nothing here prints a user or lobby id.
 /// </summary>
 [Trait("Category", "Eos")]
 [Collection(EosCollection.Name)]
@@ -174,21 +174,17 @@ public sealed class EosTests(EosPair pair, ITestOutputHelper output)
         listening.Cancel();
     }
 
-    [EosFact]
-    public async Task ScriptedGameOverEos()
+    [Fact]
+    public void OptionsHaveNoRelayControl()
     {
-        var relayed = await PlayScriptedGameAsync(pair.Host, pair.Guest, dropAt: null);
-        output.WriteLine($"Connection relayed: {relayed}");
+        typeof(EosOptions).GetConstructors().Single().GetParameters().Select(p => p.Name)
+            .Should().Equal("CacheDirectory", "DisplayName", "FreshDevice");
     }
 
     [EosFact]
-    public async Task ScriptedGameOverEosWithHideIp()
+    public async Task ScriptedGameOverEos()
     {
-        var (host, guest) = await EosPair.StartPairAsync(hideIp: true, freshHost: true);
-        await using var _h = host;
-        await using var _g = guest;
-        var relayed = await PlayScriptedGameAsync(host, guest, dropAt: null);
-        relayed.Should().BeTrue("Hide my IP forces Epic's relay");
+        await PlayScriptedGameAsync(pair.Host, pair.Guest, dropAt: null);
     }
 
     /// <summary>The spec's unverified point: does Epic keep a guest as a lobby member after its
@@ -210,8 +206,8 @@ public sealed class EosTests(EosPair pair, ITestOutputHelper output)
     }
 
     /// <summary>Hosts a public game through the lobby transports, the guest joins it from the
-    /// listing, and both seats play it to the end. Returns whether the link went through the relay.</summary>
-    private async Task<bool> PlayScriptedGameAsync(EosRuntime hostRuntime, EosRuntime guestRuntime, int? dropAt,
+    /// listing, and both seats play it to the end. Every game goes through Epic's relay (#142), so each caller gets that asserted.</summary>
+    private async Task PlayScriptedGameAsync(EosRuntime hostRuntime, EosRuntime guestRuntime, int? dropAt,
         Func<EosLobbyBackend, string, string, Task>? afterDrop = null)
     {
         await using var hostBackend = EosLobbyBackend.Create(hostRuntime);
@@ -249,6 +245,6 @@ public sealed class EosTests(EosPair pair, ITestOutputHelper output)
         if (dropAt != null) counting.Opened.Should().BeGreaterThanOrEqualTo(2, "the guest resumed over a new link");
         var relayed = guestRuntime.LastConnectionRelayed;
         await guest.DisposeAsync();
-        return relayed == true;
+        relayed.Should().BeTrue("Play online always goes through Epic's relay");
     }
 }

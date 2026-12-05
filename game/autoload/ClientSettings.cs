@@ -36,10 +36,6 @@ public sealed class ClientSettings
     /// <summary>The port this computer hosts on.</summary>
     public int OnlinePort { get; set; } = Majik.Client.Session.Online.WireConstants.DefaultPort;
 
-    /// <summary>Send every online-lobby game through the online service's relay, so the other
-    /// player never sees this computer's address (slower). Direct connect is not affected.</summary>
-    public bool HideIp { get; set; }
-
     public static ClientSettings Load()
     {
         var s = new ClientSettings();
@@ -56,7 +52,6 @@ public sealed class ClientSettings
         s.WindowSize = ww > 0 && wh > 0 ? (ww, wh) : null;
         s.OnlineName = (string)cfg.GetValue("online", "name", "");
         s.OnlinePort = (int)cfg.GetValue("online", "port", Majik.Client.Session.Online.WireConstants.DefaultPort);
-        s.HideIp = (bool)cfg.GetValue("online", "hide_ip", false);
         s.PhaseStops.Clear();
         foreach (var stop in stops.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             s.PhaseStops.Add(stop);
@@ -74,7 +69,6 @@ public sealed class ClientSettings
         cfg.SetValue("window", "mode", WindowMode);
         cfg.SetValue("online", "name", OnlineName);
         cfg.SetValue("online", "port", OnlinePort);
-        cfg.SetValue("online", "hide_ip", HideIp);
         if (WindowSize is { } ws) { cfg.SetValue("window", "width", ws.W); cfg.SetValue("window", "height", ws.H); }
         var err = cfg.Save(Path);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");

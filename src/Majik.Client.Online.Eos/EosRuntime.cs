@@ -14,10 +14,9 @@ namespace Majik.Client.Online.Eos;
 /// <summary>How a runtime logs in and connects.</summary>
 /// <param name="CacheDirectory">Absolute path Epic may cache in (under Godot's user folder in the game).</param>
 /// <param name="DisplayName">The player's name, cleaned as the handshake cleans it.</param>
-/// <param name="HideIp">Send every link through Epic's relay, so peers never see this address.</param>
 /// <param name="FreshDevice">Delete this OS user's device id first, for a new Epic user (only for
 /// testing two users on one PC: every use burns a user).</param>
-public sealed record EosOptions(string CacheDirectory, string DisplayName, bool HideIp, bool FreshDevice);
+public sealed record EosOptions(string CacheDirectory, string DisplayName, bool FreshDevice);
 
 /// <summary>An Epic call failed for a reason other than the lobby being gone.</summary>
 public sealed class EosException(string message, Result result) : Exception(message)
@@ -102,7 +101,7 @@ public sealed class EosRuntime : IAsyncDisposable
         if (!Path.IsPathFullyQualified(cacheDirectory))
             throw new ArgumentException("The cache directory must be an absolute path.", nameof(cacheDirectory));
         Directory.CreateDirectory(cacheDirectory);
-        var runtime = new EosRuntime(new EosOptions(cacheDirectory, "Player", HideIp: false, FreshDevice: false));
+        var runtime = new EosRuntime(new EosOptions(cacheDirectory, "Player", FreshDevice: false));
         try
         {
             await runtime.RunAsync(runtime.CreatePlatform).WaitAsync(ct).ConfigureAwait(false);
@@ -237,7 +236,8 @@ public sealed class EosRuntime : IAsyncDisposable
     private void OpenP2P()
     {
         var p2p = Platform.GetP2PInterface();
-        var relay = new SetRelayControlOptions { RelayControl = _options.HideIp ? RelayControl.ForceRelays : RelayControl.AllowRelays };
+        // Every link goes through Epic's relay, so a player never sees another's address (#142).
+        var relay = new SetRelayControlOptions { RelayControl = RelayControl.ForceRelays };
         var r = p2p.SetRelayControl(ref relay);
         if (r != Result.Success) throw new EosException("Could not set the relay mode.", r);
         Hub = new EosP2PHub(p2p, User);
