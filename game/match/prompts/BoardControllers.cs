@@ -61,7 +61,8 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
             return;
         }
         // A permanent (#114): every ability it has, offered ones live and the rest greyed with the
-        // engine's reason; a single offered one (or one mana ability) still acts on the click.
+        // engine's reason; a lone offered ability, or a permanent with only mana abilities, still acts on
+        // the click (#135: any other ability, offered or greyed, opens the menu).
         var rows = AbilityMenu.For(prompt, card, Vm.Cards.Get(card.Name)?.OracleText);
         if (AbilityMenu.ActsAtOnce(rows))
         {

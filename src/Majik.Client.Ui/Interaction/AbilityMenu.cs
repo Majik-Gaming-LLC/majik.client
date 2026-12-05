@@ -89,13 +89,15 @@ public static partial class AbilityMenu
             : new AbilityMenuRow(cost, text, from, false, string.IsNullOrWhiteSpace(off?.Reason) ? CantNow : off!.Reason,
                 $"ability-off:{id}", null, IsLoyalty: loyalty);
 
-    /// <summary>One enabled row and nothing greyed, or a single mana row: it happens on the click
-    /// (tapping a land for mana stays one click), and no menu opens.</summary>
+    /// <summary>The click happens at once, no menu: a permanent with only mana abilities and one enabled
+    /// mana row (tapping a land for mana stays one click), or one enabled row that is its only row.
+    /// A permanent with any other activated ability, offered or greyed, opens the menu so you see
+    /// every ability and why a greyed one can't be used (#135).</summary>
     public static bool ActsAtOnce(IReadOnlyList<AbilityMenuRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var enabled = rows.Where(r => r.Enabled).ToList();
-        return enabled.Count == 1 && (rows.Count == 1 || (enabled[0].IsMana && rows.Count(r => r.IsMana) == 1));
+        return enabled.Count == 1 && (rows.Count == 1 || rows.All(r => r.IsMana));
     }
 
     /// <summary>The click opens the menu: there are rows and they do not act at once (greyed rows
