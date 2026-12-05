@@ -5,7 +5,7 @@ using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Ui;
 
-/// <summary>Settings: motion, mana payment, card images, hiding your address online. Saved when closed.</summary>
+/// <summary>Settings: motion, mana payment, card images, forgetting your online id. Saved when closed.</summary>
 public partial class SettingsModal : ModalShell
 {
     /// <param name="epicBuild">Whether to show the Epic-only controls; null means this build's own

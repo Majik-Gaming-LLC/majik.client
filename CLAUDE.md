@@ -633,7 +633,9 @@ the TCP transports (`TcpHostTransport`, `TcpGuestTransport`, the address `Invite
 hosts through `TestHost.Listen` (loopback: IPv6 `::1` where available, else `127.0.0.1`; connect to
 `host.TcpAddress()`, not a literal) and joins through `TestHost.Join`. `LoopbackHostGuardTests` fails a
 test that calls `TcpHostTransport.Listen` or binds `IPAddress.Any` itself, and fails if `game/` or
-`src/` mention a TCP transport or Direct connect. Denying a Windows Firewall prompt for `testhost`,
+`src/` mention a TCP transport, a raw socket or listener (`TcpClient`, `UdpClient`, `HttpListener`,
+`.Bind(`, `IPAddress.Any`), a relay mode other than `ForceRelays`, or Direct connect (the debug-only
+`ScenarioHost` is exempt). Denying a Windows Firewall prompt for `testhost`,
 `dotnet` or `Majik` during tests is safe: nothing needs a non-loopback connection.
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the

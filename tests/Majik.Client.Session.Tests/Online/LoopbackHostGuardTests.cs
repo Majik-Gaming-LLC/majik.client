@@ -58,7 +58,11 @@ public sealed class LoopbackHostGuardTests
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (root != null && !Directory.Exists(Path.Combine(root.FullName, "game"))) root = root.Parent;
         root.Should().NotBeNull();
-        string[] banned = ["TcpHostTransport", "TcpGuestTransport", "OnlineHost.Listen", "ListenScope", "TcpListener", "Direct connect", "\"direct\""];
+        // Any raw socket or listener, and any relay mode but ForceRelays, could show a player's
+        // address to another (#141). Outbound HTTP (card images) uses HttpClient, which is allowed.
+        string[] banned = ["TcpHostTransport", "TcpGuestTransport", "OnlineHost.Listen", "ListenScope", "TcpListener", "TcpClient",
+            "UdpClient", "HttpListener", "new Socket(", ".Bind(", "IPAddress.Any", "IPAddress.IPv6Any",
+            "RelayControl.AllowRelays", "RelayControl.NoRelays", "Direct connect", "\"direct\""];
         var offenders = new[] { "game", "src" }
             .SelectMany(d => Directory.EnumerateFiles(Path.Combine(root!.FullName, d), "*.cs", SearchOption.AllDirectories))
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
