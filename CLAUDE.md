@@ -603,8 +603,7 @@ tools/export-windows.ps1                               # needs export templates 
   no member list: its owner is the one known member).
 - The game references the project and defines `MAJIK_EOS` only when `EOS_SDK_DIR` is set at build
   time (`game/Majik.Client.Game.csproj`). `autoload/OnlineServices.GetBackendAsync()` signs in on
-  first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy`
-  line naming Direct connect), without `MAJIK_EOS`, without credentials or when sign-in fails; it
+  first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy` line: online play is not available), without `MAJIK_EOS`, without credentials or when sign-in fails; it
   remakes the backend when the name changed. Every Epic runtime forces relays (`ForceRelays`, #142; no setting, no direct path). Settings > "Forget my online id" (Epic builds only,
   `OnlineServices.ForgetOnlineIdAsync` > `Ui.Online.ForgetOnlineId`) leaves the lobbies, has Epic delete the
   device id (`EosRuntime.ForgetDeviceIdAsync`; the id is in Epic's per-OS-user store, not in `user://eos`) and
@@ -613,27 +612,29 @@ tools/export-windows.ps1                               # needs export templates 
   in a project run's `.godot/mono/temp/bin/<config>`).
 - Screens: Main menu > Play online (name) > deck select (`DeckSelectMode.Online`) > `scenes/PlayOnline`
   (public list from `Ui.Online.PublicGames`: oldest first, 5 s refresh plus Refresh, one search at a
-  time; Host a public / private game; Join with an invite of either kind, `PastedInvite`; Direct
-  connect modal) > `scenes/Lobby` (waiting and joining for both transports). `SessionHost`:
+  time; Host a public / private game; Join with an invite, `majik://eos/...` only: an address gets a plain refusal) >
+  `scenes/Lobby` (waiting and joining). There is no play by address (#143): the game has no TCP transport. `SessionHost`:
   `StartHostingLobby`, `StartJoiningLobby`, `StartJoining(string)`; a joined game's
   `LobbyGuestTransport` is disposed after its session. Scripted runs never write the OS clipboard
-  (`Lobby.Copied`). Autoplay: `--online=public|private|direct`, `--fake-lobbies`, `--reach`,
+  (`Lobby.Copied`). Autoplay: `--online=public|private`, `--fake-lobbies`, `--reach`,
   `--invite-file`, `--eos-fresh-device` (README).
 - Tests (`Category=Eos`, real Dev sandbox, about 90 s) are opt-in because they open Epic's P2P sockets
   (Windows Firewall prompt, #124): without `MAJIK_EOS_TESTS=1` they skip with that reason
   (`EosOptIn`):
   `EOS_SDK_DIR=<sdk folder> MAJIK_EOS_TESTS=1 dotnet test tests/Majik.Client.Online.Eos.Tests`.
+- Online smoke (`tools/online-smoke.ps1 -Exe <export>`): two copies of the export play one Epic private
+  game (relay forced, guest as a second Epic user). Run it on the release export before publishing.
 
 ## Tests
 
-Tests never listen on a public interface (#124): `TcpHostTransport.Listen(port, ListenScope)` and
-`HostSettings.Scope` default to all interfaces (real hosting), and every test hosts through
-`TestHost.Listen` (loopback: IPv6 `::1` where available, else `127.0.0.1`; connect to
-`host.TcpAddress()`, not a literal). `LoopbackHostGuardTests` fails a test that calls
-`OnlineHost.Listen` / `TcpHostTransport.Listen` or binds `IPAddress.Any` itself. The debug switch
-`--autoplay --host --bind=loopback` does the same for `tools/online-smoke.ps1`. Denying a Windows
-Firewall prompt for `testhost`, `dotnet` or `Majik` during tests or the smoke is safe: nothing
-needs a non-loopback connection. (An old prompt that was allowed can be removed in Windows Security.)
+Tests never listen on a public interface (#124), and the shipped game has no TCP play at all (#143):
+the TCP transports (`TcpHostTransport`, `TcpGuestTransport`, the address `Invite`) live only in
+`tests/Majik.Client.Session.Tests/Online/Tcp/`, next to the in-process `LoopbackTransport`. Every test
+hosts through `TestHost.Listen` (loopback: IPv6 `::1` where available, else `127.0.0.1`; connect to
+`host.TcpAddress()`, not a literal) and joins through `TestHost.Join`. `LoopbackHostGuardTests` fails a
+test that calls `TcpHostTransport.Listen` or binds `IPAddress.Any` itself, and fails if `game/` or
+`src/` mention a TCP transport or Direct connect. Denying a Windows Firewall prompt for `testhost`,
+`dotnet` or `Majik` during tests is safe: nothing needs a non-loopback connection.
 
 xUnit + FluentAssertions. Session tests start real engine games, so they share the
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the

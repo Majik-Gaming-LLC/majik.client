@@ -9,9 +9,6 @@ public static class WireConstants
     /// <summary>Bumped on any change to the wire; a different version is refused at the handshake.</summary>
     public const int ProtocolVersion = 1;
 
-    /// <summary>The default TCP port (a setting; the invite carries the real one).</summary>
-    public const int DefaultPort = 42420;
-
     /// <summary>The largest frame either side accepts. At least four times the largest batch
     /// measured in real games (WireFidelityTests prints it).</summary>
     public const int MaxFrameBytes = 8 * 1024 * 1024;

@@ -12,7 +12,7 @@ public sealed class LoopbackHostGuardTests
     [Fact]
     public async Task TestHelperBindsLoopbackOnly()
     {
-        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn"));
         host.TcpAddress().Should().Match<IPAddress>(a => IPAddress.IsLoopback(a));
     }
 
@@ -34,14 +34,6 @@ public sealed class LoopbackHostGuardTests
     }
 
     [Fact]
-    public async Task DefaultScopeListensOnAllInterfaces()
-    {
-        await using var transport = TcpHostTransport.Listen(0);
-        transport.BoundAddress.Should().Match<IPAddress>(a => a.Equals(IPAddress.IPv6Any) || a.Equals(IPAddress.Any));
-        new HostSettings("a", "b").Scope.Should().Be(ListenScope.AllInterfaces);
-    }
-
-    [Fact]
     public void NoTestListensOnAllInterfacesDirectly()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -49,14 +41,31 @@ public sealed class LoopbackHostGuardTests
         dir.Should().NotBeNull("the tests folder is found from the test output");
         var offenders = Directory.EnumerateFiles(Path.Combine(dir!.FullName, "tests"), "*.cs", SearchOption.AllDirectories)
             .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
-            .Where(f => Path.GetFileName(f) is not ("TestHost.cs" or "LoopbackHostGuardTests.cs"))
+            .Where(f => Path.GetFileName(f) is not ("TestHost.cs" or "LoopbackHostGuardTests.cs" or "TcpHostTransport.cs"))
             .Where(f =>
             {
                 var text = File.ReadAllText(f);
-                return text.Contains("OnlineHost.Listen(") || text.Contains("TcpHostTransport.Listen(")
+                return text.Contains("TcpHostTransport.Listen(")
                     || text.Contains("IPAddress.Any") || text.Contains("IPAddress.IPv6Any");
             })
             .Select(Path.GetFileName).ToList();
         offenders.Should().BeEmpty("tests host through TestHost.Listen, which binds loopback only");
+    }
+
+    [Fact]
+    public void TheShippedGameAndEngineSessionHaveNoTcpPlay()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (root != null && !Directory.Exists(Path.Combine(root.FullName, "game"))) root = root.Parent;
+        root.Should().NotBeNull();
+        string[] banned = ["TcpHostTransport", "TcpGuestTransport", "OnlineHost.Listen", "ListenScope", "TcpListener", "Direct connect", "\"direct\""];
+        var offenders = new[] { "game", "src" }
+            .SelectMany(d => Directory.EnumerateFiles(Path.Combine(root!.FullName, d), "*.cs", SearchOption.AllDirectories))
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            // ScenarioHost is the UI-scenario test driver's own debug channel (--scenario-host), not game play.
+            .Where(f => Path.GetFileName(f) != "ScenarioHost.cs")
+            .Where(f => { var t = File.ReadAllText(f); return banned.Any(t.Contains); })
+            .Select(Path.GetFileName).ToList();
+        offenders.Should().BeEmpty("playing a friend goes only through Epic's lobbies (#143)");
     }
 }

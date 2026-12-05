@@ -18,7 +18,7 @@ public sealed record LobbyInvite(string LobbyId, string Code)
         var s = (text ?? "").Trim();
         if (!s.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
         {
-            error = "That is not an online game invite. It looks like majik://eos/...#K7FQ2M.";
+            error = "That is not an online game invite. Invites look like majik://eos/...#K7FQ2M; playing by address is not supported.";
             return false;
         }
         s = s[Prefix.Length..];

@@ -40,7 +40,7 @@ public partial class MainMenu : Control
 }
 
 /// <summary>"Play online": the name the other player will see, then deck select, then the Play
-/// online screen (public games, private invites, Direct connect).</summary>
+/// online screen (public games and private invites).</summary>
 public partial class PlayOnlineModal : ModalShell
 {
     public PlayOnlineModal()

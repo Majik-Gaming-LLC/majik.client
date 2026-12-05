@@ -16,7 +16,6 @@ public sealed class TcpHostTransport : IHostTransport
         var local = (IPEndPoint)listener.LocalEndPoint!;
         Port = local.Port;
         BoundAddress = local.Address;
-        Addresses = LocalAddresses.Find();
     }
 
     /// <summary>Starts listening on <paramref name="port"/> (0 picks a free port): on every
@@ -45,11 +44,6 @@ public sealed class TcpHostTransport : IHostTransport
     public IPAddress BoundAddress { get; }
 
     public int Port { get; }
-
-    /// <summary>This computer's addresses a friend might reach, best first.</summary>
-    public IReadOnlyList<HostAddress> Addresses { get; }
-
-    public Invite InviteFor(HostAddress address, string code) => new(address.Address, Port, code);
 
     public async IAsyncEnumerable<IncomingPeer> AcceptAsync([EnumeratorCancellation] CancellationToken ct)
     {

@@ -3,14 +3,10 @@ using Majik.Client.Session.Online.Transport;
 
 namespace Majik.Client.Session.Online;
 
-/// <summary>Joins a friend's game, over a transport or from a direct (TCP) invite.</summary>
+/// <summary>Joins a friend's game over a transport.</summary>
 public static class OnlineGuest
 {
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
-
-    /// <summary>Joins the game a direct invite names, over TCP.</summary>
-    public static Task<RemoteGameSession> JoinAsync(Invite invite, string name, string deck, TimeProvider? time = null, CancellationToken ct = default) =>
-        JoinAsync(new TcpGuestTransport(invite), invite.Code, name, deck, time, ct);
 
     /// <summary>Connects, says hello with <paramref name="code"/> and returns the guest's session.
     /// A refusal is an <see cref="OnlineRefusedException"/>; an unreachable host an

@@ -1,41 +1,37 @@
 <#
 .SYNOPSIS
-  Two headless clients play one online game over loopback: one hosts, one joins.
+  Two headless clients play one Epic private game: one hosts, one joins with its invite.
 .DESCRIPTION
-  Passes when both exit 0 and one won while the other lost. -DropAtTurn N makes the guest drop
-  its link at that turn, so the game must resume. Run `dotnet build Majik.Client.sln` first.
+  Both copies sign in to Epic's Dev sandbox (a private lobby; every link goes through Epic's relay),
+  the guest as a second Epic user (--eos-fresh-device). Needs a build with Epic's SDK: project runs
+  need EOS_SDK_DIR set when building, and -Exe dist/windows/Majik.exe tests an export made with
+  tools/export-windows.ps1 -Eos (two copies of the same export). Passes when both exit 0 and one won
+  while the other lost. -DropAtTurn N makes the guest drop its link at that turn, so the game must
+  resume. Run `dotnet build Majik.Client.sln` first. Never prints an id: the invite goes through a file.
 #>
-param([int]$Seed = 1, [int]$DropAtTurn = 0, [int]$Port = 0, [string]$HostDeck = 'Burn', [string]$GuestDeck = 'Prowess', [int]$TimeoutSeconds = 600,
-      [string]$Exe = '')  # -Exe dist/windows/Majik.exe tests an exported build instead of the project
+param([int]$Seed = 1, [int]$DropAtTurn = 0, [string]$HostDeck = 'Burn', [string]$GuestDeck = 'Prowess', [int]$TimeoutSeconds = 600,
+      [string]$Exe = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $godot = Join-Path $root 'tools/godot/Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe'
 if ($Exe) { $godot = (Resolve-Path $Exe).Path }
 if (-not (Test-Path $godot)) { throw "Godot not found: run tools/get-godot.ps1" }
-if ($Port -eq 0) { $Port = Get-Random -Minimum 43000 -Maximum 48000 }
-$code = 'SM0KE1'
 $out = Join-Path $root 'artifacts/online-smoke'
 New-Item -ItemType Directory -Force $out | Out-Null
-$hostLog = Join-Path $out 'host.log'; $guestLog = Join-Path $out 'guest.log'
-Remove-Item $hostLog, $guestLog, "$hostLog.err", "$guestLog.err" -ErrorAction SilentlyContinue
+$hostLog = Join-Path $out 'host.log'; $guestLog = Join-Path $out 'guest.log'; $inviteFile = Join-Path $out 'invite.txt'
+Remove-Item $hostLog, $guestLog, "$hostLog.err", "$guestLog.err", $inviteFile -ErrorAction SilentlyContinue
 
 $project = if ($Exe) { @() } else { @('--path', (Join-Path $root 'game')) }
-$common = @('--headless', '--audio-driver', 'Dummy') + $project + @('--', '--autoplay', "--seed=$Seed", '--timeout-s=120')
-# The host binds loopback only (no Windows Firewall prompt) and says which address it took;
-# the guest joins that one (::1 where IPv6 works, else 127.0.0.1).
-$hostArgs = $common + @('--host', '--bind=loopback', "--port=$Port", "--code=$code", "--deck=$HostDeck")
+$common = @('--headless', '--audio-driver', 'Dummy') + $project + @('--', '--autoplay', '--online=private', "--seed=$Seed", '--timeout-s=180', "--invite-file=$inviteFile")
+$hostArgs = $common + @('--host', "--deck=$HostDeck")
 
 $h = Start-Process $godot -ArgumentList $hostArgs -NoNewWindow -PassThru -RedirectStandardOutput $hostLog -RedirectStandardError "$hostLog.err"
-$deadline = (Get-Date).AddSeconds(60)
-while (-not (Select-String -Path $hostLog -Pattern 'hosting on port' -Quiet -ErrorAction SilentlyContinue)) {
-    if ($h.HasExited -or (Get-Date) -gt $deadline) { Get-Content $hostLog -ErrorAction SilentlyContinue | Select-Object -Last 20; throw 'The host never started listening.' }
+$deadline = (Get-Date).AddSeconds(90)
+while (-not ((Test-Path $inviteFile) -and (Get-Item $inviteFile).Length -gt 0)) {
+    if ($h.HasExited -or (Get-Date) -gt $deadline) { Get-Content $hostLog -ErrorAction SilentlyContinue | Select-String '\[autoplay\]|error|ERROR' | Select-Object -Last 10; throw 'The host never wrote its private invite.' }
     Start-Sleep -Milliseconds 250
 }
-$bound = (Select-String -Path $hostLog -Pattern 'hosting on port \d+ code \w+ bound (\S+)' | Select-Object -First 1).Matches.Groups[1].Value
-if (-not $bound) { throw 'The host did not say which address it bound.' }
-if ($bound -notmatch '^(::1|127\.0\.0\.1)$') { throw "The smoke host bound $bound, not loopback." }
-$joinHost = if ($bound.Contains(':')) { "[$bound]" } else { $bound }
-$guestArgs = $common + @("--join=${joinHost}:$Port#$code", "--deck=$GuestDeck")
+$guestArgs = $common + @('--eos-fresh-device', "--deck=$GuestDeck")
 if ($DropAtTurn -gt 0) { $guestArgs += "--drop-at-turn=$DropAtTurn" }
 $g = Start-Process $godot -ArgumentList $guestArgs -NoNewWindow -PassThru -RedirectStandardOutput $guestLog -RedirectStandardError "$guestLog.err"
 

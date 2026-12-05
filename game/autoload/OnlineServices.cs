@@ -12,7 +12,7 @@ namespace Majik.Client.Game.Autoload;
 /// Finds the lobby service for public and private games. A build made with Epic's SDK
 /// (<c>MAJIK_EOS</c>) and credentials signs in with this OS user's device id the first time it is
 /// asked; any other build, or a failed sign-in, has none, and <see cref="UnavailableReason"/> says
-/// why in a line that points at Direct connect. One backend is kept for the app's life and made
+/// why. One backend is kept for the app's life and made
 /// again when the player's name changed (only between games) or after a
 /// failed attempt. Main thread only.
 /// Debug: <c>--fake-lobbies=N</c> (with <c>--autoplay</c> or <c>--gallery</c>) uses an in-memory

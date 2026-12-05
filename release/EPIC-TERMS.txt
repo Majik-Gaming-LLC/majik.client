@@ -14,8 +14,7 @@ PURPOSE, TITLE AND NON-INFRINGEMENT. NEITHER THE MAJIK AUTHORS NOR EPIC GAMES, I
 AFFILIATES OR LICENSORS SHALL HAVE ANY LIABILITY TO YOU FOR ANY CLAIM, DAMAGE OR LOSS ARISING FROM
 OR RELATED TO THE EPIC MATERIALS OR THE ONLINE SERVICES THEY PROVIDE.
 
-Online services may change or end at any time. Playing a friend by direct connection does not
-use Epic.
+Online services may change or end at any time.
 
 Majik is unofficial fan software. Magic: The Gathering is a trademark of Wizards of the Coast.
 Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast.

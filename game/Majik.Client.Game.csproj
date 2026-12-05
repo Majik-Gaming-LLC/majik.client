@@ -19,7 +19,7 @@
   </ItemGroup>
 
   <!-- Online lobbies through Epic: only when Epic's C# SDK is present (EOS_SDK_DIR). Without it
-       the game builds as before and offers Direct connect only (OnlineServices). The project's
+       the game builds as before and says online play is not available in this build (OnlineServices). The project's
        own build copies Epic's native library into this project's output; release exports put it
        next to Majik.exe (tools/export-windows.ps1 -Eos). -->
   <PropertyGroup Condition="'$(EOS_SDK_DIR)' != ''">
