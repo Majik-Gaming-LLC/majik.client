@@ -24,8 +24,9 @@ Who sees what
 
 How to reset
 - To forget your online id on this computer, open Settings and choose "Forget my online id" (shown
-  in builds with online play). Majik asks Epic to delete the id and deletes its online cache folder.
-  A new id is created next time you go online.
+  in builds with online play). Majik deletes the id from this computer
+  (Epic's record of the old id is no longer linked to this computer) and deletes its online cache
+  folder. A new id is created next time you go online.
 - To ask about data held by Epic for an id, or about anything in this notice, open an issue at
   https://github.com/bg9m9r/majik.client/issues (do not post your id or IP address there; say
   that you would like to be contacted and a private way will be arranged).

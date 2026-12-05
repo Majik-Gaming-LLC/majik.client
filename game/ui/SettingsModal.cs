@@ -41,6 +41,7 @@ public partial class SettingsModal : ModalShell
             forget = Button(Majik.Client.Ui.Online.OnlineCopy.ForgetOnlineId, V.Secondary, async () =>
             {
                 forget!.Disabled = true;
+                host.CancelOnline(); // no lobby may be live while its sign-in is deleted
                 forgetStatus.Text = "Working, please wait.";
                 var line = await OnlineServices.ForgetOnlineIdAsync();
                 if (!IsInstanceValid(this)) return;
