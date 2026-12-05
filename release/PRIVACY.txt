@@ -19,8 +19,7 @@ Who sees what
 - Majik has no server of its own and keeps no copy of this data. The Majik authors are
   responsible for this notice, and Epic acts as the processor of the data on their behalf.
 - Play online games always go through Epic's relay servers, so the player you are matched with does
-  not connect to your computer directly and does not see your IP address; the game may be slower
-  than a direct connection.
+  not connect to your computer directly and does not see your IP address.
 
 How to reset
 - To forget your online id on this computer, open Settings and choose "Forget my online id" (shown
