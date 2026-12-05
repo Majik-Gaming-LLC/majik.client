@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using Majik.Client.Session.Online;
+using Majik.Client.Session.Online.Transport;
 using Majik.Client.Session.Scripting;
 
 namespace Majik.Client.Session.Tests.Online;
@@ -7,7 +8,7 @@ namespace Majik.Client.Session.Tests.Online;
 [Collection(EngineSessionCollection.Name)]
 public sealed class OnlineHostTests
 {
-    private static Invite Loopback(OnlineHost host, string? code = null) => new("127.0.0.1", host.Port, code ?? host.Code);
+    private static Invite Loopback(OnlineHost host, string? code = null) => new("127.0.0.1", host.TcpPort(), code ?? host.Code);
 
     [Fact]
     public async Task HostAndGuest_OverLoopback_PlayAWholeGame()
@@ -32,7 +33,7 @@ public sealed class OnlineHostTests
     private static async Task<(Connection, System.Threading.Channels.ChannelReader<WireMessage>)> RawConnect(OnlineHost host)
     {
         var client = new TcpClient();
-        await client.ConnectAsync(System.Net.IPAddress.Loopback, host.Port);
+        await client.ConnectAsync(System.Net.IPAddress.Loopback, host.TcpPort());
         var c = new Connection(client.GetStream(), TimeProvider.System, guardFloods: false);
         return (c, c.StartInbox());
     }
@@ -117,7 +118,7 @@ public sealed class OnlineHostTests
     public async Task StopLingering_FreesThePortAtOnce()
     {
         var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 1));
-        var port = host.Port;
+        var port = host.TcpPort();
         var guest = await OnlineGuest.JoinAsync(Loopback(host), "Sam", "Prowess");
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         await Eventually.True(() => guest.GetState() != null);
@@ -127,7 +128,7 @@ public sealed class OnlineHostTests
         var leaving = game.HostSession.DisposeAsync().AsTask();
         host.StopLingering();
         await using var again = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: port));
-        again.Port.Should().Be(port);
+        again.TcpPort().Should().Be(port);
         await leaving.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
@@ -159,17 +160,17 @@ public sealed class OnlineHostTests
         using (var probe = new TcpListener(System.Net.IPAddress.Loopback, 0)) { probe.Start(); port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port; }
         var invite = new Invite("127.0.0.1", port, "K7FQ2M");
         var act = async () => await OnlineGuest.JoinAsync(invite, "Sam", "Burn").WaitAsync(TimeSpan.FromSeconds(15));
-        (await act.Should().ThrowAsync<OnlineConnectException>()).Which.Message.Should().Be(OnlineGuest.CannotReach(invite));
+        (await act.Should().ThrowAsync<OnlineConnectException>()).Which.Message.Should().Be(TcpGuestTransport.CannotReach(invite));
     }
 
     [Fact]
     public async Task Dispose_BeforeAnyoneJoins_FreesThePort()
     {
         var host = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
-        var port = host.Port;
+        var port = host.TcpPort();
         await host.DisposeAsync();
         await using var again = OnlineHost.Listen(new HostSettings("Brett", "Burn", Port: port));
-        again.Port.Should().Be(port);
+        again.TcpPort().Should().Be(port);
     }
 
     [Fact]
