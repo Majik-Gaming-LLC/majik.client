@@ -354,7 +354,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   at the right of the stack column, older objects fanning upward, all inside the column; the
   "On the stack" caption sits over the highest entry and the info line under the top card, or
   under the caption when it would run into the action cluster (it never pushes the card off
-  the line). An arrow to a player stops at the top of their life sphere.
+  the line). Stack-to-target arrows (#148, `Ui.Layout.ArrowRoute`, drawn by `match/ArrowLayer` from `Arrow.Between(fromRect, toRect)`)
+  start on the edge of their stack entry facing the target and end inside the target's rect (a card, a stack entry, the pile button
+  holding a card in a graveyard or exile; a player: the top of the life sphere), the whole arrow with its head kept `ArrowRoute.Margin`
+  inside the window (a curve that would leave bows the other way, then less; a target at the window's edge is aimed at its visible
+  part; an entry hidden under its source is aimed at the part showing). Audit rules `arrow-on-target` and `arrow-clipped` (hard);
+  gallery 45c-45j show each target kind.
   Hand cards are `Tokens.CardHand` (156x218, also the canonical card size); the hovered or
   focused one is raised, upright and `HandFanLayout.HoverScale` larger. A hand card shows a cost
   chip only when its own cost corner is under the next card (`HandTab.CostCovered`). Button
