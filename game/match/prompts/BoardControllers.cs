@@ -641,9 +641,10 @@ public sealed class HandPickController(MatchScreen screen, ChoicePrompt prompt) 
         var count = prompt.Min == prompt.Max ? $"{prompt.Min}" : $"{prompt.Min} to {prompt.Max}";
         var what = _verb == "Discard" ? "to discard" : "";
         Cluster.Set(prompt.Text, $"Click {count} card{(prompt.Max == 1 ? "" : "s")} in your hand {what}. {k} chosen.".Replace("  ", " "),
-            k == 0 ? null : "[b]Chosen:[/b] " + string.Join(", ", _picks.Picked.Select(NameOf)));
+            k == 0 ? (prompt.CanCancelCast ? null : OptionalChoice.Resolving(Vm.Resolving, View)) : "[b]Chosen:[/b] " + string.Join(", ", _picks.Picked.Select(NameOf)));
         if (_picks.CanConfirm)
-            Cluster.SetPrimary(_verb == "Discard" ? $"Discard {k}  ·  Space" : $"Confirm {k}  ·  Space", () => Submit(Intents.Choose(prompt, _picks.Picked)));
+            Cluster.SetPrimary((k == 0 ? OptionalChoice.None(prompt) : _verb == "Discard" ? $"Discard {k}" : $"Confirm {k}") + "  ·  Space",
+                () => Submit(Intents.Choose(prompt, _picks.Picked)));
         else
             Cluster.SetPrimary(k < prompt.Min ? $"Choose {prompt.Min - k} more" : $"Choose at most {prompt.Max}", null);
         var clear = new SecondaryAction("Clear  ·  Esc", Clear, k > 0);

@@ -79,15 +79,33 @@ public abstract class ModalController : PromptController
         Shell.ClearBody();
         Shell.ClearButtons();
         Build(Shell);
-        // CR 601.2: at a casting step the cast can be taken back (the card returns to hand).
-        if (Prompt.CanCancelCast)
-            Tagged(Shell.AddButton("Cancel cast  ·  Esc", V.Secondary, () => Submit(Intents.CancelCast())), "cancel-cast");
+        // #115: while a spell or ability resolves, say so above the choice: its answer cannot take
+        // the cast or activation back (the question modal says it in its own heading).
+        if (this is not QuestionController && ResolvingLine is { } resolving)
+        {
+            var line = Label(resolving, V.Muted, HorizontalAlignment.Center, wrap: true);
+            Shell.Body.AddChild(line);
+            Shell.Body.MoveChild(line, 0);
+        }
+        // CR 601.2: at a casting step the cast can be taken back (the card returns to hand). Only
+        // there: a choice during resolution has no Cancel and no Esc (#115).
+        if (OptionalChoice.CancelLabel(Prompt) is { } cancel)
+            Tagged(Shell.AddButton(cancel, V.Secondary, () => Submit(Intents.CancelCast())), "cancel-cast");
         // Next to the buttons the player just pressed; the selection is kept for a retry.
         if (Screen.Rejection is { } r) Shell.Body.AddChild(Label(r, V.Warning, HorizontalAlignment.Center, wrap: true));
         Shell.EnsureFocus(focus);
     }
 
     protected abstract void Build(ModalShell shell);
+
+    /// <summary>"Your Grist, the Hunger Tide ability is resolving. ..." while the engine resolves
+    /// something and this prompt cannot take a cast back; else null.</summary>
+    protected string? ResolvingLine => Prompt.CanCancelCast ? null : OptionalChoice.Resolving(Vm.Resolving, View);
+
+    /// <summary>The confirm button of a choice: "Choose none" / "Discard none" while nothing is
+    /// picked in an "up to" choice, else <paramref name="label"/>.</summary>
+    protected static string ConfirmLabel(ChoicePrompt c, int picked, string label = "Confirm") =>
+        picked == 0 && c.Min == 0 ? OptionalChoice.None(c) : label;
 
     /// <summary>Esc takes the cast back when the engine offers it.</summary>
     public override void Cancel()
@@ -208,7 +226,7 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
                 })));
                 shell.AddButton(_one is Guid g ? $"Take {shown.First(c => c.InstanceId == g).Name}" : "Choose a card", V.Primary,
                     () => Submit(Intents.LibraryPick(_one))).Disabled = _one == null;
-                shell.AddButton("Find nothing", V.Secondary, () => Submit(Intents.LibraryPick(null)));
+                shell.AddButton(OptionalChoice.FindNothing, V.Secondary, () => Submit(Intents.LibraryPick(null)));
                 break;
 
             case RevealPrompt r:
@@ -222,7 +240,7 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
                 })));
                 shell.AddButton(_one is Guid rg ? $"Take {r.Revealed.First(c => c.InstanceId == rg).Name}" : "Choose a card", V.Primary,
                     () => Submit(Intents.Reveal(_one))).Disabled = _one == null;
-                if (r.CanDecline) shell.AddButton("Take nothing", V.Secondary, () => Submit(Intents.Reveal(null)));
+                if (r.CanDecline) shell.AddButton(OptionalChoice.TakeNothing, V.Secondary, () => Submit(Intents.Reveal(null)));
                 break;
 
             case ChoicePrompt c:
@@ -235,7 +253,7 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
                     t.SetLook(_picks.IsPicked(o.Id) ? CardGlow.Chosen : CardGlow.Selectable, false);
                     return (Control)t;
                 })));
-                shell.AddButton("Confirm", V.Primary, () => Submit(Intents.Choose(c, _picks.Picked))).Disabled = !_picks.CanConfirm;
+                shell.AddButton(ConfirmLabel(c, _picks.Picked.Count), V.Primary, () => Submit(Intents.Choose(c, _picks.Picked))).Disabled = !_picks.CanConfirm;
                 break;
         }
     }
@@ -419,7 +437,7 @@ public sealed class ListController : ModalController
                     list.AddChild(b);
                 }
                 var ok = OrderedPick ? _ordered.Count >= c.Min && _ordered.Count <= c.Max : _picks!.CanConfirm;
-                shell.AddButton("Confirm", V.Primary, () => Submit(Intents.Choose(c, OrderedPick ? _ordered : _picks!.Picked))).Disabled = !ok;
+                shell.AddButton(ConfirmLabel(c, picked.Count), V.Primary, () => Submit(Intents.Choose(c, OrderedPick ? _ordered : _picks!.Picked))).Disabled = !ok;
                 break;
         }
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(660, Mathf.Min(460, 78 * Mathf.Max(1, list.GetChildCount()))) };
@@ -501,25 +519,30 @@ public sealed class NumberController : ModalController
     }
 }
 
-/// <summary>A yes/no question.</summary>
+/// <summary>A yes/no question. Each answer says what it does ("Sacrifice a creature" / "Don't
+/// sacrifice", <see cref="OptionalChoice.Answers"/>), and while a spell or ability resolves the
+/// eyebrow and the line under the question say so: answering no is not a cancel (#115, CR 608.2).</summary>
 public sealed class QuestionController(MatchScreen screen, PromptModel prompt) : ModalController(screen, prompt)
 {
     protected override void Build(ModalShell shell)
     {
         shell.PanelWidth = 620;
+        if (OptionalChoice.AnswersOf(Prompt) is not { } answers) return;
+        var (yes, no) = answers;
+        var resolving = Prompt.CanCancelCast ? null : Vm.Resolving;
         switch (Prompt)
         {
             case YesNoPrompt q:
-                shell.Set(q.SourceCardName ?? "Question", q.Question);
+                shell.Set(OptionalChoice.Eyebrow(q.SourceCardName, resolving), q.Question, ResolvingLine ?? "");
                 if (q.SourceCardName is { Length: > 0 } src)
                     shell.Body.AddChild(Centred(new CardTile(CardFace.FromName(src, Cards), Tokens.CardModal)));
-                shell.AddButton(q.YesLabel, V.Primary, () => Submit(Intents.YesNo(true)));
-                shell.AddButton(q.NoLabel, V.Secondary, () => Submit(Intents.YesNo(false)));
+                shell.AddButton(yes, V.Primary, () => Submit(Intents.YesNo(true)));
+                shell.AddButton(no, V.Secondary, () => Submit(Intents.YesNo(false)));
                 break;
             case ChoicePrompt c:
-                shell.Set("Question", c.Text);
-                shell.AddButton("Yes", V.Primary, () => Submit(Intents.ChooseYesNo(c, true)));
-                shell.AddButton("No", V.Secondary, () => Submit(Intents.ChooseYesNo(c, false)));
+                shell.Set(OptionalChoice.Eyebrow(null, resolving), c.Text, ResolvingLine ?? "");
+                shell.AddButton(yes, V.Primary, () => Submit(Intents.ChooseYesNo(c, true)));
+                shell.AddButton(no, V.Secondary, () => Submit(Intents.ChooseYesNo(c, false)));
                 break;
         }
     }

@@ -40,7 +40,7 @@ public sealed class RealGameScenarios(ClientProcess client, ITestOutputHelper ou
         app.Hand.Card(land.Id).Click();
         if (app.WaitForPrompt().PromptKind == "YesNo")
         {
-            app.Button("Yes").Click(); // a shock land: pay 2 life, enter untapped
+            app.Button("Pay 2 life").Click(); // a shock land: pay 2 life, enter untapped
             app.WaitForPrompt();
         }
 

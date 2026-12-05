@@ -57,7 +57,7 @@ public abstract class ScenarioTest(ClientProcess client, ITestOutputHelper outpu
                     break;
                 case "YesNo":
                     // Shock lands: pay 2 life to have it untapped (we want the mana).
-                    app.Button("Yes").Click();
+                    app.Button("Pay 2 life").Click();
                     break;
                 case "Priority":
                 case "Attackers":

@@ -218,20 +218,21 @@ public partial class UiDriver : Node
                 yield return modalPrimary;
                 break;
             case ChooseLibraryPickCommand:
-                yield return new Step("Find nothing", () => ModalButton("Find nothing"));
+                yield return new Step(OptionalChoice.FindNothing, () => ModalButton(OptionalChoice.FindNothing));
                 break;
             case ChooseFromRevealedCommand { InstanceId: Guid id }:
                 yield return CardOrTile(id);
                 yield return modalPrimary;
                 break;
             case ChooseFromRevealedCommand:
-                yield return new Step("Take nothing", () => ModalButton("Take nothing"));
+                yield return new Step(OptionalChoice.TakeNothing, () => ModalButton(OptionalChoice.TakeNothing));
                 break;
-            case ChooseYesNoCommand y when prompt is YesNoPrompt q:
-                yield return new Step(y.Answer ? q.YesLabel : q.NoLabel, () => ModalButton(y.Answer ? q.YesLabel : q.NoLabel));
+            // The words the question modal draws (#115: "Sacrifice a creature" / "Don't sacrifice").
+            case ChooseYesNoCommand y when OptionalChoice.AnswersOf(prompt) is { } q:
+                yield return new Step(y.Answer ? q.Yes : q.No, () => ModalButton(y.Answer ? q.Yes : q.No));
                 break;
-            case ChoiceCommand { YesNo: var yes } when prompt is ChoicePrompt { IsYesNo: true }:
-                yield return new Step(yes ? "Yes" : "No", () => ModalButtons().FirstOrDefault(b => !b.Disabled && (yes ? IsPrimary(b) : !IsPrimary(b))));
+            case ChoiceCommand { YesNo: var yes } when prompt is ChoicePrompt { IsYesNo: true } && OptionalChoice.AnswersOf(prompt) is { } a:
+                yield return new Step(yes ? a.Yes : a.No, () => ModalButton(yes ? a.Yes : a.No));
                 break;
             case ChoiceCommand c:
                 foreach (var id in c.SelectedInstanceIds) yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) ?? Card(id) };

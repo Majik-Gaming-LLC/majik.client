@@ -582,6 +582,21 @@ public static class DemoBoards
         {
             YesNoView = new YesNoViewDto("Pay 3 life for Soporific Springs to enter untapped?", "Pay 3 life", "Enter tapped", "Sink into Stupor"),
         });
+        // #115: a "you may" while your ability resolves (Grist's −2, the owner's game): its own
+        // answers, and the modal says the ability is resolving, so "no" never reads as Cancel.
+        Logs["41c-question-resolving"] = Events(
+            ("StackObjectAddedEvent", new
+            {
+                stackId = Guid.NewGuid(), controllerId = me, kind = "ActivatedAbility",
+                description = "Grist, the Hunger Tide: You may sacrifice a creature. When you do, destroy target creature or planeswalker.",
+            }),
+            ("AllPlayersPassedEvent", new { }));
+        // As the engine asks it: a yes / no choice with no card name.
+        yield return ("41c-question-resolving", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Sacrifice a creature? When you do, destroy target creature or planeswalker (Grist, the Hunger Tide)",
+            ChoiceView = new ChoiceViewDto("YesNo", 0, 0),
+        });
 
         // Targets while your spell is being cast (CR 601.2a): it is the top stack entry, marked
         // "Casting...", and the arrow runs from it to the hovered target.
