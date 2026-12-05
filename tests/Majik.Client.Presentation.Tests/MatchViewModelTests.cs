@@ -75,6 +75,20 @@ public class MatchViewModelTests
     }
 
     [Fact]
+    public void Pump_WithAPromptAndNoEvents_ClearsTheLastBatch()
+    {
+        _vm.Pump();
+        _session.Event("LifeChangedEvent", new { playerId = Bot, previous = 20, current = 17 });
+        _vm.Pump();
+        _vm.LastEvents.Should().HaveCount(1);
+
+        _session.Prompt(Priority());
+        _vm.Pump();
+
+        _vm.LastEvents.Should().BeEmpty("a prompt alone must not cue the last batch again");
+    }
+
+    [Fact]
     public void Pump_WithNothingQueued_RaisesNothing()
     {
         _vm.Pump(); // first pump takes the opening snapshot

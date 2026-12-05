@@ -149,7 +149,8 @@ public sealed class MatchViewModel
         }
         // The snapshot is exact at a prompt (and may lag the events between prompts).
         if (prompted) _resolution.Sync(View.Stack);
-        else if (changed)
+        // A change with no events (a prompt alone) must not leave the last batch to be cued again.
+        if (events == null && changed)
         {
             LastEvents = [];
         }
