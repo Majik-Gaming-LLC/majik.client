@@ -149,6 +149,8 @@ public static partial class AbilityMenu
     {
         ArgumentNullException.ThrowIfNull(cost);
         var name = Regex.Escape((cardName ?? "").Split(" // ")[0]);
+        // An ability word ("Threshold — ", CR 207.2c) has no rules meaning and is not a cost.
+        cost = AbilityWord().Replace(cost, "");
         var shorter = Regex.Replace(cost, @"\b(counters?) from (?:this (?:creature|artifact|permanent|land|planeswalker)|it" + (name.Length > 0 ? "|" + name : "") + @")\b", "$1");
         return shorter.Length > 0 ? char.ToUpperInvariant(shorter[0]) + shorter[1..] : shorter;
     }
@@ -212,6 +214,9 @@ public static partial class AbilityMenu
 
     [GeneratedRegex(@"^([+−-]?)(\d+):\s*(.+)$")]
     private static partial Regex LoyaltyLine();
+
+    [GeneratedRegex(@"^[A-Z][A-Za-z' ]* — ")]
+    private static partial Regex AbilityWord();
 
     [GeneratedRegex(@"\s*\([^)]*\)")]
     private static partial Regex Reminder();

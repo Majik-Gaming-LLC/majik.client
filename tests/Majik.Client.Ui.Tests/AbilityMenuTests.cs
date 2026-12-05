@@ -148,6 +148,13 @@ public sealed class AbilityMenuTests
     }
 
     [Fact]
+    public void AnAbilityWord_IsNotPartOfTheCost()
+    {
+        AbilityMenu.ShortCost("Threshold — {R}, {T}, Sacrifice this land", "Barbarian Ring").Should().Be("{R}, {T}, Sacrifice this land");
+        AbilityMenu.ShortCost("{1}, {T}, Sacrifice this land", "Horizon Canopy").Should().Be("{1}, {T}, Sacrifice this land");
+    }
+
+    [Fact]
     public void IdenticalRows_AreToldApart()
     {
         var id = Guid.NewGuid();
