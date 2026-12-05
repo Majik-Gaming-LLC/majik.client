@@ -125,7 +125,19 @@ public sealed class AbilityMenuTests
     }
 
     [Fact]
-    public void OneEnabledRow_ActsAtOnce_OnlyWhenNothingIsGreyed_OrItIsMana()
+    public void ManaOnlyPermanent_TapsOnOneClick_AndNoMenuOpens()
+    {
+        var id = Guid.NewGuid();
+        var mana = new AbilityRefDto(id, Guid.Empty, "Mana");
+        var forest = Make.Card("Forest", id: id) with { ProducedManaColors = "G", Abilities = [new AbilityDto("ManaAbility", "ManaAbility")] };
+        var rows = AbilityMenu.For(Prompt([mana], []), forest, "({T}: Add {G}.)");
+        rows.Should().ContainSingle().Which.IsMana.Should().BeTrue();
+        AbilityMenu.ActsAtOnce(rows).Should().BeTrue("tapping a plain land for mana stays one click");
+        AbilityMenu.Opens(rows).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnyNonManaAbility_OfferedOrGreyed_OpensTheMenuEvenWithOneEnabledManaRow()
     {
         var id = Guid.NewGuid();
         Guid draw = Guid.NewGuid();
@@ -135,16 +147,47 @@ public sealed class AbilityMenuTests
             Abilities = [new AbilityDto("ManaAbility", "ManaAbility"), new AbilityDto("Activated", "ActivatedAbility", draw)],
         };
         var text = "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.";
-        var manaOnly = AbilityMenu.For(Prompt([new AbilityRefDto(id, Guid.Empty, "Mana")], [new UnavailableAbilityDto(id, draw, "Activated", "Not enough mana")]), stone, text);
-        manaOnly.Should().HaveCount(2);
-        manaOnly[1].Cost.Should().Be("{1}, {T}, Sacrifice this artifact");
-        AbilityMenu.ActsAtOnce(manaOnly).Should().BeTrue("tapping for mana stays one click");
+        var mana = new AbilityRefDto(id, Guid.Empty, "Mana");
+        var greyedDraw = AbilityMenu.For(Prompt([mana], [new UnavailableAbilityDto(id, draw, "Activated", "Not enough mana")]), stone, text);
+        greyedDraw.Should().HaveCount(2);
+        greyedDraw[1].Cost.Should().Be("{1}, {T}, Sacrifice this artifact");
+        AbilityMenu.ActsAtOnce(greyedDraw).Should().BeFalse("the menu shows why the other ability can't be used");
+        AbilityMenu.Opens(greyedDraw).Should().BeTrue();
 
-        var greyedOnly = AbilityMenu.For(Prompt([], [new UnavailableAbilityDto(id, draw, "Activated", "Tapped")]), stone with { Tapped = true }, text);
-        greyedOnly.Should().ContainSingle().Which.Enabled.Should().BeFalse();
-        AbilityMenu.ActsAtOnce(greyedOnly).Should().BeFalse("the menu shows why");
-        AbilityMenu.Opens(greyedOnly).Should().BeTrue();
-        AbilityMenu.Opens([]).Should().BeFalse();
+        var offeredDraw = AbilityMenu.For(Prompt([mana, new AbilityRefDto(id, draw, "Activated")], []), stone, text);
+        AbilityMenu.ActsAtOnce(offeredDraw).Should().BeFalse();
+        AbilityMenu.Opens(offeredDraw).Should().BeTrue();
+    }
+
+    [Fact]
+    public void AnAnimatedLand_WithGreyedLentAbilities_OpensTheMenu_NotTapsForMana()
+    {
+        var id = Guid.NewGuid();
+        Guid pump = Guid.NewGuid(), ping = Guid.NewGuid();
+        var cauldron = Guid.NewGuid();
+        AbilityDto Lent(Guid a, string text) =>
+            new("Activated", text, a, text, text[..text.IndexOf(':')], "Walking Ballista", Guid.NewGuid(), cauldron);
+        var land = Make.Card("Stomping Ground", id: id) with
+        {
+            ProducedManaColors = "RG",
+            Abilities =
+            [
+                new AbilityDto("ManaAbility", "ManaAbility"),
+                Lent(pump, "{4}: Put a +1/+1 counter on Stomping Ground."),
+                Lent(ping, "Remove a +1/+1 counter from Stomping Ground: It deals 1 damage to any target."),
+            ],
+        };
+        var one = land with { ProducedManaColors = "R" };
+        var prompt = Prompt([new AbilityRefDto(id, Guid.Empty, "Mana")],
+            [new UnavailableAbilityDto(id, pump, "Activated", "Not enough mana"), new UnavailableAbilityDto(id, ping, "Activated", "No +1/+1 counter")]);
+
+        var rows = AbilityMenu.For(prompt, one, "({T}: Add {R} or {G}.)");
+
+        rows.Should().HaveCount(3);
+        rows.Count(r => r.IsMana && r.Enabled).Should().Be(1);
+        rows.Where(r => !r.IsMana).Should().OnlyContain(r => !r.Enabled && r.From == "Walking Ballista");
+        AbilityMenu.ActsAtOnce(rows).Should().BeFalse("greyed lent abilities still open the menu");
+        AbilityMenu.Opens(rows).Should().BeTrue();
     }
 
     [Fact]
