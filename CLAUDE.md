@@ -262,7 +262,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   offered; 1..any without a view), and a pick beyond the maximum drops the oldest (one target: a new
   pick replaces it). With nothing chosen and a minimum of 0 the primary reads "No target" (one "up to
   one" target) or "Choose none" (CR 115.1b; #115's wording, never Cancel). The heading states the
-  requirement ("Choose up to one target creature", from the label, else the view's count words) and
+  requirement from the label ("Choose up to one target creature"; a label naming its source keeps it
+  first: "Yawgmoth, Thran Physician: choose up to one target creature"), else the view's count words, and
   "Target 1 of 2 · " with several requirements. `PromptReach` counts "No target" as an action. The
   scripted player answers every other "up to" prompt with no target (the first when the seed is even;
   `SimplePromptAnswerer(seed:)`, autoplay passes `--seed`), else the minimum (at least one); the

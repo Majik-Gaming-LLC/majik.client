@@ -121,9 +121,14 @@ public sealed record TargetsPrompt(PromptDto Raw,
         get
         {
             if (Raw.TargetsView is null) return string.IsNullOrWhiteSpace(Label) ? "Choose targets" : $"Choose targets: {Label}";
-            var body = string.IsNullOrWhiteSpace(Label) ? CountWords
-                : Label.Contains("target", StringComparison.OrdinalIgnoreCase) ? "Choose " + Lower(Label.Trim())
-                : $"{CountWords}: {Label}";
+            var label = Label?.Trim() ?? "";
+            // "Yawgmoth, Thran Physician: up to one target creature": the source, then the requirement.
+            var colon = label.IndexOf(": ", StringComparison.Ordinal);
+            var (source, requirement) = colon > 0 ? (label[..colon], label[(colon + 2)..]) : ((string?)null, label);
+            var body = label.Length == 0 ? CountWords
+                : requirement.Contains("target", StringComparison.OrdinalIgnoreCase)
+                    ? source is null ? "Choose " + Lower(requirement) : $"{source}: choose {Lower(requirement)}"
+                : $"{CountWords}: {label}";
             return Step is { } step ? $"{step} · {body}" : body;
         }
     }

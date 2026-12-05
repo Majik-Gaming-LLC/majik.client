@@ -99,6 +99,16 @@ public class PromptClassifierTests
     }
 
     [Fact]
+    public void Targets_ALabelNamingItsSource_KeepsTheSourceFirst()
+    {
+        // As the engine labels an ability's requirement in a real game.
+        PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with
+        {
+            Candidates = [Card()], Label = "Yawgmoth, Thran Physician: up to one target creature", TargetsView = new TargetsViewDto(0, 1, 0, 1),
+        }).Text.Should().Be("Yawgmoth, Thran Physician: choose up to one target creature");
+    }
+
+    [Fact]
     public void Targets_WithNoCandidatesAndMinimumZero_AreNotARequiredPickWithNothingOffered() =>
         PromptClassifier.Classify(Prompt(nameof(ChooseTargetsCommand)) with { TargetsView = new TargetsViewDto(0, 1, 0, 1) })
             .IsEmptyRequired.Should().BeFalse();
