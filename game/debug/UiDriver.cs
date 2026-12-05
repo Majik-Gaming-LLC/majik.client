@@ -492,6 +492,7 @@ public partial class UiDriver : Node
                 return;
             }
             _point = 0;
+            MenuRowNote(target);
             UiInput.Click(at, MouseButton.Left);
             _phase = 3;
             _frames = 0;
@@ -503,6 +504,7 @@ public partial class UiDriver : Node
         var owner = target.GetViewport().GuiGetFocusOwner();
         if (owner == target)
         {
+            MenuRowNote(target);
             SendKey(Key.Enter);
             _phase = 3;
             _frames = 0;
@@ -524,6 +526,13 @@ public partial class UiDriver : Node
     }
 
     private static void SendKey(Key key) => UiInput.Key(key);
+
+    // #114: a row of a permanent's ability menu, answered on screen (the click-driven games list these).
+    private static void MenuRowNote(Control target)
+    {
+        if (target is Majik.Client.Game.Theme.AbilityRowButton row)
+            GD.Print($"[via-ui] ability menu row: [{row.Row.Cost}] {row.PlainText}{(row.Row.From is { } f ? $" (from {f})" : "")} of {row.GetParent()?.GetChildCount() ?? 0} rows");
+    }
 
     // ── Results ──────────────────────────────────────────────────────────
     private void Verify()
