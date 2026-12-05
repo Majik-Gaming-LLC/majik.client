@@ -88,9 +88,59 @@ public sealed record TargetsPrompt(PromptDto Raw,
     public IReadOnlyList<Guid> CandidateIds { get; } =
         Cards.Select(c => c.InstanceId).Concat(Players.Select(p => p.Id)).Concat(Spells.Select(s => s.Id)).ToList();
 
-    public override string Text => string.IsNullOrWhiteSpace(Label) ? "Choose targets" : $"Choose targets: {Label}";
+    /// <summary>Fewest targets a legal answer names (engine #4356, <c>TargetsView.MinTargets</c>): 0 for
+    /// "up to N" and "any number of" (CR 115.1b). 1 when the engine sends no view.</summary>
+    public int MinTargets => Raw.TargetsView?.MinTargets ?? 1;
 
-    public override bool IsEmptyRequired => CandidateIds.Count == 0;
+    /// <summary>Most targets a legal answer names, as the engine sends it (may be
+    /// <see cref="int.MaxValue"/> for "any number of"); null when it sends no view.</summary>
+    public int? MaxTargets => Raw.TargetsView?.MaxTargets;
+
+    /// <summary>"Target 2 of 2" when the spell or ability has several target requirements (asked one
+    /// at a time, in printed order, CR 601.2c), else null.</summary>
+    public string? Step => Raw.TargetsView is { RequirementCount: > 1 } v ? $"Target {v.RequirementIndex + 1} of {v.RequirementCount}" : null;
+
+    /// <summary>How many targets the view allows, in words: "Choose a target", "Choose up to one
+    /// target", "Choose 2 targets", "Choose 1 to 3 targets", "Choose any number of targets".</summary>
+    public string CountWords => Raw.TargetsView is not { } v ? "Choose targets"
+        : (v.MinTargets, v.MaxTargets) switch
+        {
+            (_, int.MaxValue) => v.MinTargets == 0 ? "Choose any number of targets" : $"Choose {v.MinTargets} or more targets",
+            (1, 1) => "Choose a target",
+            (0, 1) => "Choose up to one target",
+            (0, var max) => $"Choose up to {max} targets",
+            var (min, max) when min == max => $"Choose {min} targets",
+            var (min, max) => $"Choose {min} to {max} targets",
+        };
+
+    /// <summary>Without a view, the old words ("Choose targets: any target"). With one, the label when it
+    /// states the requirement ("Choose up to one target creature"), else the count words and the label;
+    /// prefixed by <see cref="Step"/> when there are several requirements.</summary>
+    public override string Text
+    {
+        get
+        {
+            if (Raw.TargetsView is null) return string.IsNullOrWhiteSpace(Label) ? "Choose targets" : $"Choose targets: {Label}";
+            var label = Label?.Trim() ?? "";
+            // "Yawgmoth, Thran Physician: up to one target creature": the source, then the requirement.
+            var colon = label.IndexOf(": ", StringComparison.Ordinal);
+            var (source, requirement) = colon > 0 ? (label[..colon], label[(colon + 2)..]) : ((string?)null, label);
+            var body = label.Length == 0 ? CountWords
+                : requirement.Contains("target", StringComparison.OrdinalIgnoreCase)
+                    ? source is null ? "Choose " + Lower(requirement) : $"{source}: choose {Lower(requirement)}"
+                : $"{CountWords}: {label}";
+            return Step is { } step ? $"{step} · {body}" : body;
+        }
+    }
+
+    // "Up to one target creature" → "up to one target creature"; a name ("Goblin Guide ...") keeps its capital.
+    private static string Lower(string s) =>
+        s.Length > 1 && char.IsUpper(s[0]) && char.IsLower(s[1]) && s.Split(' ')[0] is "Up" or "Any" or "Target" or "Another" or "One" or "Two" or "Three"
+            ? char.ToLowerInvariant(s[0]) + s[1..] : s;
+
+    /// <summary>A required pick with nothing offered; an "up to" requirement with no candidate is
+    /// answered with no target.</summary>
+    public override bool IsEmptyRequired => CandidateIds.Count == 0 && MinTargets > 0;
 }
 
 /// <summary>Announce X (CR 107.3). <paramref name="Max"/> is the engine's affordability hint and may be null.</summary>

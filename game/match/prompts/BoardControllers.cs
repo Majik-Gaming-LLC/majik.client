@@ -157,7 +157,9 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     private Vector2 GetMouse() => Screen.GetViewport().GetMousePosition() + Screen.GetWindow().Position;
 }
 
-/// <summary>Choose targets (CR 601.2c): click glowing cards, players or spells; confirm. A legal
+/// <summary>Choose targets (CR 601.2c): click glowing cards, players or spells; confirm at any count
+/// the requirement allows (<see cref="TargetPick"/>; "up to one" confirms with "No target", CR 115.1b,
+/// #116; the heading says "Target 1 of 2" when there are several requirements). A legal
 /// target in a graveyard or exile lights that pile (cyan, either player's); its viewer lists the
 /// card and a click there picks it like a click on the board (#92). While casting, Esc or Cancel
 /// takes the cast back; an ability's activation has no cancel at its targets yet (engine gap,
@@ -181,11 +183,8 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         var hovered = _hover is Guid h && !_pick.Selected.Contains(h) ? $"[color=#{Tokens.CyanBright.ToHtml(false)}]{NameOf(h)}[/color]" : null;
         var info = string.Join("\n", new[] { hovered, chosen }.Where(s => s != null));
         Cluster.Set(prompt.Text, hint, info.Length > 0 ? info : null);
-        if (_pick.CanConfirm)
-            Cluster.SetPrimary(_pick.Selected.Count == 1 ? $"Target {NameOf(_pick.Selected[0])}" : $"Confirm {_pick.Selected.Count} targets",
-                () => Submit(_pick.Command()));
-        else
-            Cluster.SetPrimary("Click a target", null);
+        // "No target" / "Choose none" with nothing chosen on an "up to" requirement (CR 115.1b, #116).
+        Cluster.SetPrimary(_pick.PrimaryLabel(NameOf), _pick.CanConfirm ? () => Submit(_pick.Command()) : null);
         // Esc clears a pick first; with nothing picked it takes the cast back (CR 601.2).
         var clear = new SecondaryAction(_pick.Selected.Count > 0 || !prompt.CanCancelCast ? "Clear  ·  Esc" : "Clear", Clear, _pick.Selected.Count > 0);
         if (prompt.CanCancelCast)

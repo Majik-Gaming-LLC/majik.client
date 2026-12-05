@@ -1023,6 +1023,25 @@ public static class DemoBoards
             Label = "target triggered ability or colorless spell",
             StackCandidates = [new StackCandidateDto(guideTrigger.Id, "Goblin Guide trigger", bot, "TriggeredAbility")],
         });
+        // #116, engine #4356: Yawgmoth's "-1/-1 counter on up to one target creature and draw a card"
+        // takes 0 or 1 target (CR 115.1b): with nothing chosen the primary reads "No target".
+        var yawgmoth = C("Yawgmoth, Thran Physician", "{2}{B}{B}", ["Legendary", "Creature"], 2, 4);
+        yield return ("42n-up-to-one-target", State(myField: [yawgmoth, swiftspear, .. myLands]) with { PriorityPlayerId = null }, P(me, "ChooseTargetsCommand") with
+        {
+            Label = "up to one target creature",
+            Candidates = [guide, eidolon, yawgmoth, swiftspear],
+            TargetsView = new TargetsViewDto(0, 1, 0, 1),
+        });
+        // A spell with two target requirements, asked one at a time (CR 601.2c): "Target 1 of 2".
+        var arcTrail = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Arc Trail") { Targets = [], IsBeingCast = true };
+        yield return ("42o-target-1-of-2", State(stack: [arcTrail]) with { PriorityPlayerId = null }, P(me, "ChooseTargetsCommand") with
+        {
+            ExpectedKinds = ["ChooseTargetsCommand", "CancelCastCommand"],
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, drc],
+            PlayerCandidates = [new PlayerCandidateDto(bot, "Bot", 14), new PlayerCandidateDto(me, "You", 17)],
+            TargetsView = new TargetsViewDto(1, 1, 0, 2),
+        });
         // The cleanup discard (CR 514.1, engine #3714): nine cards, discard two, picked in the hand.
         var nine = new[]
         {

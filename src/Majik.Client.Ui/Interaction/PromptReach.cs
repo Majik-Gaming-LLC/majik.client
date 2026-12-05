@@ -25,7 +25,7 @@ public sealed record Unreachable(string PromptKind, string? Card, string Choice,
 /// <see cref="PickHomes"/>, <see cref="HandPick"/>). Two rules: every legal choice the prompt
 /// identifies (target, card choice, option, revealed or searched card, priority action) has a
 /// clickable home (board, hand, stack, a lit pile and its viewer, or the prompt's panel), and there
-/// is always at least one available action (a choice, pass, done, decline or cancel). Choices the
+/// is always at least one available action (a choice, pass, done, decline, "No target" or cancel). Choices the
 /// prompt carries without ids (modes, X, piles, trigger order) live in the prompt's own panel,
 /// which every surface but <see cref="PromptSurface.Unknown"/> draws. Godot-free, so the
 /// full-game suite checks every prompt headless.
@@ -73,7 +73,8 @@ public static class PromptReach
             // Pass is always there.
             PriorityPrompt => true,
             // With no list the pick is free: any board card or player may be tried.
-            TargetsPrompt t => t.CandidateIds.Count == 0 || Homed(t.CandidateIds) > 0,
+            // "Up to" (CR 115.1b, engine #4356): the primary's "No target" / "Choose none" answers it.
+            TargetsPrompt t => t.CandidateIds.Count == 0 || t.MinTargets == 0 || Homed(t.CandidateIds) > 0,
             ChoicePrompt c => c.IsYesNo || c.Min == 0 || (c.IsOrderAll ? c.Options.Count > 0 : Homed(c.Options.Select(o => o.Id)) >= c.Min),
             RevealPrompt r => r.CanDecline || Homed(r.EligibleIds) > 0,
             // "Find nothing" is always offered (CR 701.19b).

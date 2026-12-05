@@ -79,6 +79,14 @@ public partial class UiDriver : Node
         if (prompt.Notice is { } notice && !ReferenceEquals(prompt, _prompt)) Notices.Add(notice);
         _prompt = prompt;
         _want = want;
+        if (want is ActivateAbilityCommand or ActivateLoyaltyAbilityCommand or CastSpellCommand)
+            _lastAction = $"{want.GetType().Name.Replace("Command", "")} {NameOf(want switch
+            {
+                ActivateAbilityCommand a => a.PermanentInstanceId,
+                ActivateLoyaltyAbilityCommand l => l.PermanentInstanceId,
+                CastSpellCommand c => c.CardInstanceId,
+                _ => Guid.Empty,
+            })}";
         _frame = frame;
         _sent = null;
         _steps.Clear();
@@ -92,6 +100,10 @@ public partial class UiDriver : Node
     }
 
     private void OnSubmitted(GameCommand c) => _sent ??= c;
+
+    // The last cast or activation asked for ("ActivateAbility Yawgmoth, Thran Physician"), to name
+    // what an "up to" targets prompt belongs to in the log (#116).
+    private string? _lastAction;
 
     private static string KindOf(PromptModel p) => p.GetType().Name.Replace("Prompt", "");
 
@@ -595,6 +607,12 @@ public partial class UiDriver : Node
     {
         var kind = _prompt is ChoicePrompt { IsModes: true } ? "Choice(modes)" : KindOf(_prompt!);
         if (_want is CancelCastCommand) kind += "(cancel)";
+        // #116: an "up to" targets prompt answered with no target (the primary's "No target").
+        if (_want is ChooseTargetsCommand { TargetInstanceIds.Count: 0 } && _prompt is TargetsPrompt { MinTargets: 0 } t)
+        {
+            kind += "(no target)";
+            if (ReferenceEquals(into, Exercised)) GD.Print($"[via-ui] no target: \"{t.Text}\" (turn {_vm!.View.TurnNumber}, after {_lastAction ?? "nothing"}, stack top {_vm.View.Stack.FirstOrDefault()?.Description ?? "none"})");
+        }
         into[kind] = into.GetValueOrDefault(kind) + 1;
     }
 }

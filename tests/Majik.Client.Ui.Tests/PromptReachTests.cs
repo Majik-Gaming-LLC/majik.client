@@ -57,6 +57,14 @@ public class PromptReachTests
     }
 
     [Fact]
+    public void AnUpToTargetWithNoHomedCandidate_StillHasAnAction_NoTarget()
+    {
+        // #116: "up to one target" (CR 115.1b) is answered with no target from the panel.
+        Check(Dto(nameof(ChooseTargetsCommand)) with { Candidates = [MyLibraryCard], TargetsView = new TargetsViewDto(0, 1, 0, 1) })
+            .Should().ContainSingle().Which.Choice.Should().Be("Thoughtseize");
+    }
+
+    [Fact]
     public void ACancellableCast_AlwaysHasAnAction()
     {
         Check(Dto(nameof(ChooseTargetsCommand), nameof(CancelCastCommand)) with { Candidates = [MyLibraryCard] })
