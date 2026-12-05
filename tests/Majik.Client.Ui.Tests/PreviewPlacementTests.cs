@@ -175,4 +175,19 @@ public class PreviewPlacementTests
     [InlineData(0f, 665f)]
     public void NonsenseSizes_ShowNoPreview(float width, float height) =>
         PreviewPlacement.Place(Window, new Box(400, 300, 140, 196), Clear, width, height, Min).Should().BeNull();
+
+    [Fact]
+    public void InAModal_NeitherTheHoveredCardNorTheModalsButtonsAreCovered()
+    {
+        // #149: a library search at 1440x900: a card in the middle of the row, the modal's two buttons just below the row.
+        var window = new Box(0, 0, 1440, 900);
+        var card = new Box(400, 240, 112, 153);
+        Box[] buttons = [new Box(300, 440, 160, 56), new Box(470, 440, 140, 52)];
+
+        var spot = PreviewPlacement.Place(window, card, buttons, 340, 475, 280)!.Value;
+
+        new[] { card }.Concat(buttons).Should().OnlyContain(b => !PreviewPlacement.Overlaps(spot.Card, b));
+        spot.Card.X.Should().BeGreaterThanOrEqualTo(PreviewPlacement.Margin);
+        spot.Card.Bottom.Should().BeLessThanOrEqualTo(window.Height - PreviewPlacement.Margin);
+    }
 }

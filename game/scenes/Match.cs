@@ -650,7 +650,7 @@ public partial class Match : Control
 
     // The hovered card where it settles (a hand card rises and grows on hover), as drawn: its
     // layout target turned by its rotation, in global coordinates, with its glow ring.
-    private static Rect2 AnchorRect(Control c)
+    public static Rect2 AnchorRect(Control c)
     {
         if (c is not CardNode { Target: { } target } card || card.GetParent() is not CanvasItem parent) return Drawn(c);
         var r = target.Rect;
@@ -677,7 +677,25 @@ public partial class Match : Control
     /// <summary>The action cluster, global (layout audit, #77).</summary>
     public Rect2 ClusterRect => Cluster.GetGlobalRect();
 
-    public string? AreaName(Control c) => c == _preview.Card ? "preview" : c == _log ? "log" : null;
+    public string? AreaName(Control c) => c == _preview.Card || ModalShells().Any(m => m.Preview.Card == c) ? "preview" : c == _log ? "log" : null;
+
+    /// <summary>The open modals (not those fading out).</summary>
+    public IEnumerable<ModalShell> ModalShells() => ModalLayer.GetChildren().OfType<ModalShell>().Where(m => !m.HasMeta(ModalShell.ClosingMeta));
+
+    // A rebuilt modal frees its old tiles at the end of the frame: they are still in the tree until then.
+    private static bool Freed(Node n)
+    {
+        for (var x = n; x != null; x = x.GetParent())
+            if (x.IsQueuedForDeletion()) return true;
+        return false;
+    }
+
+    /// <summary>Gallery (#149): hover the <paramref name="index"/>th card of the open modal.</summary>
+    public void DebugModalHover(int index)
+    {
+        var tiles = ModalShells().SelectMany(m => m.FindChildren("*", "", true, false).OfType<Majik.Client.Game.Table.Prompts.CardTile>()).Where(t => !Freed(t)).ToList();
+        if (tiles.Count > 0) tiles[Math.Clamp(index, 0, tiles.Count - 1)].DebugHover();
+    }
 
     // "On the stack" just above the top card, the info line just under it (inside the column).
     private void PlaceStackLabels()

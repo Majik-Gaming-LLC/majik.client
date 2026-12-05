@@ -1,5 +1,7 @@
 using Godot;
+using Majik.Client.Game.Table;
 using Majik.Client.Game.Theme;
+using Majik.Client.Ui.Board;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
@@ -42,6 +44,7 @@ public partial class ModalShell : Control
             return;
         }
         SetMeta(ClosingMeta, true);
+        _preview.Show(null);
         foreach (var n in FindChildren("*", "", true, false).Append(this))
         {
             n.SetProcessInput(false);
@@ -88,7 +91,41 @@ public partial class ModalShell : Control
         var center = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
         center.AddChild(_panel);
         AddChild(center);
+        // #149: the same floating preview as on the board, over the modal's panel: beside the hovered
+        // card, never over it or the modal's buttons (PreviewPlacement).
+        _preview = new PreviewPanel { KeepClear = ButtonRects, AnchorRect = Majik.Client.Game.Scenes.Match.AnchorRect }.Full();
+        AddChild(_preview);
     }
+
+    private readonly PreviewPanel _preview;
+
+    /// <summary>The modal's floating card preview (#149).</summary>
+    public PreviewPanel Preview => _preview;
+
+    /// <summary>Show the large preview of <paramref name="face"/> beside <paramref name="anchor"/> (the hovered or
+    /// focused card), or hide it (null).</summary>
+    public void ShowPreview(CardFace? face, Control? anchor, string? key = null, bool pinned = false)
+    {
+        _preview.Show(face, anchor);
+        _hoverKey = face != null ? key : null;
+        _pinned = pinned && face != null;
+    }
+
+    // The tile hovered (its key) when the body was last rebuilt: the rebuilt tile with that key shows the
+    // preview again when the pointer is still on it (a click that toggles a pick rebuilds the tiles).
+    private string? _hoverKey, _restoreKey;
+    private bool _pinned;
+
+    /// <summary>The key of the tile whose preview a rebuild of the body took away.</summary>
+    public string? RestoreKey => _restoreKey;
+
+    /// <summary>Gallery: the preview stays for its tile through a rebuild, with no pointer there.</summary>
+    public bool PreviewPinned => _pinned;
+
+    /// <summary>Every visible button of the modal, global: what the preview never covers.</summary>
+    public IEnumerable<Rect2> ButtonRects() =>
+        FindChildren("*", nameof(BaseButton), true, false).OfType<BaseButton>()
+            .Where(b => b.IsVisibleInTree() && !b.IsQueuedForDeletion()).Select(b => b.GetGlobalRect());
 
     private readonly ColorRect _scrim;
 
@@ -137,6 +174,7 @@ public partial class ModalShell : Control
 
     public void ClearBody()
     {
+        _restoreKey = _hoverKey;
         foreach (var child in Body.GetChildren()) child.QueueFree();
     }
 

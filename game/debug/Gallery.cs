@@ -64,6 +64,7 @@ public partial class Gallery : Node
                 match.DebugStage();
                 if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
                 if (DemoBoards.Clicks.TryGetValue(_scenes[_index].Name, out var click)) match.DebugClick(click);
+                if (DemoBoards.ModalHovers.TryGetValue(_scenes[_index].Name, out var tile)) match.DebugModalHover(tile);
                 if (DemoBoards.Cues.TryGetValue(_scenes[_index].Name, out var cue))
                 {
                     // An event arrives with the next state; the cue is captured mid-animation
@@ -392,6 +393,9 @@ public static class DemoBoards
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
 
+    /// <summary>Scenes that hover the nth card of the open modal (#149): its large preview shows beside it.</summary>
+    public static Dictionary<string, int> ModalHovers { get; } = new();
+
     /// <summary>Events seeded before a scene's prompt (the log the mockup shows at that moment).</summary>
     public static Dictionary<string, IReadOnlyList<EventDto>> Logs { get; } = new();
 
@@ -555,6 +559,49 @@ public static class DemoBoards
         // Modal pattern 2 again: split into piles (Fact or Fiction style).
         var pile = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Consider", "{U}", ["Instant"]), C("Lava Dart", "{R}", ["Instant"]), Land("Steam Vents", "UR") };
         yield return ("38-modal-piles-split", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Separate these cards into two piles",
+            ChoiceView = new ChoiceViewDto("SplitIntoPiles", 0, pile.Length),
+            ChoiceOptions = pile.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            Candidates = pile,
+        });
+
+        // #149: the large preview beside the hovered card in every card-picking modal.
+        var manyNames = new[] { "Lightning Bolt", "Lava Dart", "Consider", "Expressive Iteration", "Mishra's Bauble", "Fiery Impulse", "Manamorphose", "Opt",
+            "Shock", "Burst Lightning", "Chain Lightning", "Rift Bolt", "Skewer the Critics", "Light Up the Stage", "Unholy Heat", "Fireblast", "Sleight of Hand" };
+        var manyLib = fetchable.Concat(manyNames.Select(n => C(n, "{R}", ["Instant"])))
+            .Concat(Enumerable.Range(0, 12).Select(_ => Land("Mountain", "R"))).Concat(Enumerable.Range(0, 6).Select(_ => Land("Steam Vents", "UR"))).ToList();
+        ModalHovers["35e-library-search-many-preview"] = 9;
+        yield return ("35e-library-search-many-preview", board, P(me, "ChooseLibraryPickCommand") with
+        {
+            Label = "Search for a Mountain or Island card",
+            Candidates = fetchable.Concat(manyLib.Where(c => c.Name is "Mountain" or "Steam Vents")).ToList(),
+            LibraryView = manyLib,
+        });
+        ModalHovers["35f-library-search-first-preview"] = 0;
+        yield return ("35f-library-search-first-preview", board, P(me, "ChooseLibraryPickCommand") with
+        {
+            Label = "Search for a Mountain or Island card",
+            Candidates = fetchable,
+            LibraryView = lib,
+        });
+        ModalHovers["30b-modal-piles-scry-preview"] = 1;
+        yield return ("30b-modal-piles-scry-preview", board, P(me, "ChooseScryCommand") with
+        {
+            ScryView = [C("Lightning Bolt", "{R}", ["Instant"]), C("Mountain", "", ["Land"]), C("Fiery Impulse", "{R}", ["Instant"])],
+        });
+        ModalHovers["31b-modal-piles-surveil-preview"] = 0;
+        yield return ("31b-modal-piles-surveil-preview", board, P(me, "ChooseSurveilCommand") with
+        {
+            SurveilView = [C("Manamorphose", "{1}{R/G}", ["Instant"]), C("Mountain", "", ["Land"])],
+        });
+        ModalHovers["36e-modal-row-reveal-preview"] = 2;
+        yield return ("36e-modal-row-reveal-preview", board, P(me, "ChooseFromRevealedCommand") with
+        {
+            RevealView = new RevealView(revealed, new HashSet<Guid> { revealed[0].InstanceId, revealed[2].InstanceId }, true, "Put a revealed card into your hand"),
+        });
+        ModalHovers["38b-modal-piles-split-preview"] = 3;
+        yield return ("38b-modal-piles-split-preview", board, P(me, "ChoiceCommand") with
         {
             Label = "Separate these cards into two piles",
             ChoiceView = new ChoiceViewDto("SplitIntoPiles", 0, pile.Length),
