@@ -1,7 +1,6 @@
 using Godot;
 using Majik.Client.Game.Autoload;
 using Majik.Client.Game.Theme;
-using Majik.Client.Game.Ui;
 using Majik.Client.Session.Online.Lobbies;
 using Majik.Client.Ui.Online;
 using static Majik.Client.Game.Theme.UiKit;
@@ -13,9 +12,8 @@ namespace Majik.Client.Game.Scenes;
 /// Play online (spec "Screens"): the public games of players on this version (host name, how long
 /// they have waited, Join; refreshed every 5 s and by Refresh, one search at a time, never the
 /// player's own game), Host a public game, Host a private game (the lobby screen shows its invite),
-/// Join with an invite (either kind) and Direct connect (advanced: today's host-by-address and
-/// paste-an-invite views). Without the lobby service only Direct connect shows, under a line
-/// saying why (<see cref="OnlineServices.UnavailableReason"/>).
+/// and Join with an invite (<c>majik://eos/...</c> only). Without the lobby service nothing but Back
+/// shows, under a line saying why (<see cref="OnlineServices.UnavailableReason"/>).
 /// </summary>
 public partial class PlayOnline : Control
 {
@@ -33,7 +31,7 @@ public partial class PlayOnline : Control
     private Control _lobbies = null!;
     private LineEdit _invite = null!;
     private Label _inviteError = null!;
-    private Button _direct = null!;
+    private Button _back = null!;
     private bool _resolved;
     private double _sinceRedraw;
 
@@ -42,7 +40,6 @@ public partial class PlayOnline : Control
     public Button HostPrivate { get; private set; } = null!;
     public Button Refresh { get; private set; } = null!;
     public Button JoinInvite { get; private set; } = null!;
-    public Button DirectConnect => _direct;
     public LineEdit InviteBox => _invite;
 
     /// <summary>The Join button of each listed game, oldest first.</summary>
@@ -94,21 +91,19 @@ public partial class PlayOnline : Control
             _inviteError);
         _lobbies.Visible = false;
 
-        _direct = Button("Direct connect (advanced)", V.Secondary, () => AddChild(new DirectConnectModal()), 44)
-            .Tip("Play over an address: on the same network, or when the online service is down.");
-        var back = Button("Back", V.Secondary, Leave, 44);
+        _back = Button("Back", V.Secondary, Leave, 44);
         var column = VBox(14,
             Label($"Play online · {Host.OnlineDeck}", V.Eyebrow),
             Label("Play online", V.Title),
             _reason,
             _lobbies,
-            HBox(10, _direct, back));
+            _back);
         var centre = new CenterContainer().Full();
         centre.AddChild(Panel(V.Glass, Margin(column, 32, 28, 32, 28)).MinSize(720, 0));
         AddChild(centre);
 
         _backend = OnlineServices.GetBackendAsync();
-        _direct.CallDeferred(Control.MethodName.GrabFocus);
+        _back.CallDeferred(Control.MethodName.GrabFocus);
     }
 
     public override void _Process(double delta)
@@ -120,8 +115,8 @@ public partial class PlayOnline : Control
             if (backend == null)
             {
                 _reason.Text = OnlineServices.UnavailableReason ?? OnlineCopy.EpicUnreachable;
-                _direct.ThemeTypeVariation = V.Primary;
-                _direct.GrabFocus();
+                _back.ThemeTypeVariation = V.Primary;
+                _back.GrabFocus();
             }
             else
             {
@@ -190,21 +185,5 @@ public partial class PlayOnline : Control
     {
         Host.CancelOnline();
         Host.GoTo(Screens.DeckSelect);
-    }
-}
-
-/// <summary>Direct connect (advanced): host on this computer's address, or join with an
-/// address invite (today's views on the lobby screen).</summary>
-public partial class DirectConnectModal : ModalShell
-{
-    public DirectConnectModal()
-    {
-        var host = SessionHost.Instance;
-        Set("Direct connect", "Play over an address",
-            "For two computers on the same network, or when the online service is down. The other player must be able to reach the host's address.");
-        AddButton("Host on this computer", V.Primary, () => { Close(); host.StartHosting(host.OnlineDeck!); });
-        AddButton("Join with an address", V.Secondary, () => { Close(); host.PrepareJoining(host.OnlineDeck!); });
-        AddButton("Cancel", V.Secondary, Close);
-        FocusFirstButton();
     }
 }

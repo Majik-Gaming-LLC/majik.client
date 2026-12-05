@@ -21,7 +21,7 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
 - **Decks**: the built-in decks only (25 archetypes, for example Burn, Prowess, Yawgmoth, Boros
   Energy, Affinity, Azorius Control). There is no deck builder yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
-  image cache. Window mode, full control, phase stops, your online name and the online port are
+  image cache. Window mode, full control, phase stops and your online name are
   kept as well. They live in `settings.cfg` in the Godot user folder.
 - **Keys**: Space is the big button (pass, attack, confirm), Esc cancels or closes, L hides or
   shows the log. Tab or an arrow key moves focus between cards you can act on, Enter acts on the
@@ -36,23 +36,14 @@ its own seat of it, so the host's computer holds the whole game: play with peopl
   engine and card pool, and refuses a mismatch with a readable reason.
 - **Play online** (main menu) > your name > pick a deck > the Play online screen: the public games
   of players on the same version (Join), Host a public game, Host a private game (shows an invite to
-  copy, `majik://eos/...#CODE`), Join with an invite (either kind) and Direct connect (advanced).
-  Public and private games need a build made with Epic's SDK (`EOS_SDK_DIR`, see CLAUDE.md); other
-  builds show Direct connect only. These games always go through Epic's relay servers, so the
+  copy, `majik://eos/...#CODE`), and Join with an invite (`majik://eos/...` only).
+  Online play needs a build made with Epic's SDK (`EOS_SDK_DIR`, see CLAUDE.md); other
+  builds say online play is not available. Games always go through Epic's relay servers, so the
   other player never sees your IP address.
-- **Direct connect, host:** Direct connect > Host on this computer. The lobby shows an invite per address of
-  that computer, `address:port#code` (for example `100.101.1.2:42420#K7FQ2M`: a six-character
-  random code), Tailscale and ZeroTier addresses first. Send one to your friend.
-- **Direct connect, join:** Direct connect > Join with an address > paste the invite (or paste it
-  in Join with an invite).
-- **Reaching each other:** the easiest way is Tailscale (or ZeroTier) on both computers, using the
-  host's Tailscale address. Otherwise the host forwards TCP port 42420 (setting `online.port`) on
-  their router and shares their public address. Windows may ask the host to allow Majik on the
-  network: allow it for private networks.
 - **Drops:** a lost link waits 90 seconds for the player to reconnect (a banner counts down); after
   that the missing player loses. A player who quits ends the game at once.
-- `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N]` plays a host and a guest over loopback as a
-  check.
+- `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N] [-Exe path]` plays one Epic private game between two
+  copies of the build (a host and a guest signed in as a second Epic user) as a check.
 
 ### Card images
 
@@ -125,8 +116,7 @@ Command-line switches (after `--`):
 | `--offline` | Never contact Scryfall; cached images only. |
 | `--resolution=WxH` | Window size, e.g. `1280x720`. |
 | `--autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active\|passive] [--games=N] [--delay-ms=40] [--timeout-s=90] [--shots=dir]` | Smoke run: walks menu, deck select, match and game over, answering every prompt with `SimplePromptAnswerer` through the real view model and scenes. Exit 0 on success; 1 exception, 2 unanswerable prompt, 3 engine fault, 4 no progress, 5 refused answers. |
-| `--autoplay --online=public\|private\|direct --host` / `--join[=invite]` `[--invite-file=path] [--fake-lobbies=N\|unavailable] [--reach] [--eos-fresh-device]` | Online through the Play online screen, every online control pressed by an injected click and the invite typed as keys. Public: the guest joins the oldest listed game. Private: the host writes its copied invite to `--invite-file` (never printed: it names a lobby id), which the guest reads. `--fake-lobbies` uses an in-memory lobby service with N games by others (or one that cannot be reached); `--reach` exits 0 once the clicked control reached the lobby screen. `--eos-fresh-device` signs in as a new Epic user with its own cache, for a second client on one PC. |
-| `--autoplay --host [--port=N] [--code=X] [--deck=D]` / `--autoplay --join=host:port#CODE [--deck=D] [--drop-at-turn=N]` | Online smoke (Direct connect, as `--online=direct`): one process hosts (a fixed code only with `--autoplay`), another joins; each plays its seat with the scripted player. `--drop-at-turn` drops the guest's link once to exercise the resume. Exit 7: the connection never came up or the game ended on a lost link. `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N]` runs both over loopback and passes when one won and the other lost. |
+| `--autoplay --online=public\|private --host` / `--join[=invite]` `[--invite-file=path] [--fake-lobbies=N\|unavailable] [--reach] [--eos-fresh-device]` | Online through the Play online screen, every online control pressed by an injected click and the invite typed as keys. Public: the guest joins the oldest listed game. Private: the host writes its copied invite to `--invite-file` (never printed: it names a lobby id), which the guest reads. `--fake-lobbies` uses an in-memory lobby service with N games by others (or one that cannot be reached); `--reach` exits 0 once the clicked control reached the lobby screen. `--eos-fresh-device` signs in as a new Epic user with its own cache, for a second client on one PC. |
 | `--gallery --shots=dir [--only=name]` | Scripted boards for every modal and a stress board, captured as PNGs. |
 | `--autoplay --live[=dir] --turns=N` | Renders a scripted game for N turns and saves the first screen of each prompt kind (not staged) into `docs/screenshots/live/` (never commit them: they show card art). |
 | `--freeze-cues` | Holds every event cue (countered flash, trigger pulse, casting glow) at its peak, for screenshots. |

@@ -23,9 +23,10 @@ public sealed class OnlineCopyTests
     }
 
     [Fact]
-    public void Notes_NameThePort()
+    public void NoLineOffersPlayByAddress()
     {
-        OnlineCopy.ReachNote(42420).Should().Contain("forward port 42420").And.Contain("Tailscale");
-        OnlineCopy.PortInUse(5000).Should().StartWith("Port 5000 is already in use");
+        var lines = typeof(OnlineCopy).GetFields().Where(f => f.IsLiteral && f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue()!);
+        lines.Should().NotBeEmpty().And.NotContain(l => l.Contains("Direct connect") || l.Contains("Tailscale") || l.Contains("port "));
+        OnlineCopy.NoLobbiesInThisBuild.Should().Be("Online play is not available in this build.");
     }
 }

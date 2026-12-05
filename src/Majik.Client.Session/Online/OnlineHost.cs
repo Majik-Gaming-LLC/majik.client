@@ -6,17 +6,16 @@ using Majik.Core.Api.Dtos;
 
 namespace Majik.Client.Session.Online;
 
-/// <summary>What the host chose: their name, their deck and the port (TCP hosting only).</summary>
-/// <param name="Code">A fixed join code (a lobby publishes it before hosting starts; debug smoke
-/// runs); null makes a random one.</param>
-public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null, string? Code = null, ListenScope Scope = ListenScope.AllInterfaces);
+/// <summary>What the host chose: their name and their deck.</summary>
+/// <param name="Code">A fixed join code (a lobby publishes it before hosting starts); null makes a random one.</param>
+public sealed record HostSettings(string Name, string Deck, int? Seed = null, string? Code = null);
 
 /// <summary>A hosted game once a friend has joined: the host plays <see cref="HostSession"/>.</summary>
 public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck);
 
 /// <summary>
-/// Hosts one online game over an <see cref="IHostTransport"/> (TCP, IPv6 and IPv4, for
-/// <see cref="Listen"/>): admits the one friend whose hello passes <see cref="Handshake.Check"/>,
+/// Hosts one online game over an <see cref="IHostTransport"/> (Epic's lobby transport in the game,
+/// loopback or test TCP in tests): admits the one friend whose hello passes <see cref="Handshake.Check"/>,
 /// then runs the engine with both seats human (the host is Alice, the friend Bob, relayed by a
 /// <see cref="HostForwarder"/>). After that it only answers resumes (refusing anyone else).
 /// Disposing it before a friend joins stops the transport; after, it tells the friend the host
@@ -47,13 +46,7 @@ public sealed class OnlineHost : IAsyncDisposable
     public static OnlineHost Start(HostSettings settings, IHostTransport transport, TimeProvider? time = null) =>
         new(settings, transport, time ?? TimeProvider.System);
 
-    /// <summary>Hosts over TCP on <see cref="HostSettings.Port"/> (0 picks a free port).
-    /// Throws <see cref="System.Net.Sockets.SocketException"/> when the port is taken.</summary>
-    public static OnlineHost Listen(HostSettings settings, TimeProvider? time = null) =>
-        Start(settings, TcpHostTransport.Listen(settings.Port, settings.Scope), time);
-
-    /// <summary>What peers connect through (for TCP, a <see cref="TcpHostTransport"/> with the
-    /// port, the addresses and the invites).</summary>
+    /// <summary>What peers connect through.</summary>
     public IHostTransport Transport { get; }
 
     public string Code { get; }

@@ -1,6 +1,6 @@
 Majik privacy notice (builds with online play through Epic)
 
-Playing against the bot, and playing a friend by direct connection, send nothing to Epic.
+Playing against the bot sends nothing to Epic.
 This notice is about "Play online" (public and private games), which uses Epic Online Services (EOS),
 run by Epic Games, Inc.
 

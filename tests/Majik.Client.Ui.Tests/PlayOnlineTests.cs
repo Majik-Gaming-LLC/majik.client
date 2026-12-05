@@ -159,41 +159,6 @@ public sealed class PublicGamesTests
     }
 }
 
-public sealed class PastedInviteTests
-{
-    [Fact]
-    public void LobbyInviteGoesToTheLobby()
-    {
-        var p = PastedInvite.Read("majik://eos/abc123#k7fq2m", out var error);
-        error.Should().BeNull();
-        p!.Kind.Should().Be(InviteKind.Lobby);
-        p.Lobby.Should().Be(new LobbyInvite("abc123", "K7FQ2M"));
-        p.Direct.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("majik://100.101.1.2:42420#K7FQ2M")]
-    [InlineData("100.101.1.2:42420#K7FQ2M")]
-    public void DirectInviteGoesOverTheAddress(string text)
-    {
-        var p = PastedInvite.Read(text, out var error);
-        error.Should().BeNull();
-        p!.Kind.Should().Be(InviteKind.Direct);
-        p.Direct.Should().Be(new Invite("100.101.1.2", 42420, "K7FQ2M"));
-        p.Lobby.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("majik://eos/abc123")]
-    [InlineData("hello")]
-    public void BadInviteSaysWhy(string text)
-    {
-        PastedInvite.Read(text, out var error).Should().BeNull();
-        error.Should().NotBeNullOrWhiteSpace();
-    }
-}
-
 public sealed class PlayOnlineCopyTests
 {
     [Theory]
@@ -207,10 +172,10 @@ public sealed class PlayOnlineCopyTests
     public void WaitingFor(int seconds, string text) => OnlineCopy.WaitingFor(TimeSpan.FromSeconds(seconds)).Should().Be(text);
 
     [Fact]
-    public void EveryUnavailableReasonPointsAtDirectConnect()
+    public void NoUnavailableReasonOffersAnotherWayToPlay()
     {
         foreach (var reason in new[] { OnlineCopy.NoLobbiesInThisBuild, OnlineCopy.EpicUnreachable, OnlineCopy.EpicSignInFailed })
-            reason.Should().Contain("Direct connect");
+            reason.Should().NotContain("Direct connect").And.NotContain("address");
     }
 
     [Fact]

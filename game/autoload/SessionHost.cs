@@ -283,15 +283,11 @@ public partial class SessionHost : Node
     /// <summary>Why hosting or joining failed, for the lobby.</summary>
     public string? OnlineError { get; private set; }
 
-    /// <summary>The game is public or private through the lobby service (null: Direct connect).</summary>
+    /// <summary>The game is public or private through the lobby service (set while hosting one).</summary>
     public LobbyVisibility? HostingVisibility { get; private set; }
 
     /// <summary>A lobby is being opened for the game (the lobby screen says so).</summary>
     public bool OpeningLobby => _opening != null;
-
-    /// <summary>The lobby screen shows Direct connect's paste-an-invite form (else a join in
-    /// progress or its result).</summary>
-    public bool DirectJoinForm { get; private set; }
 
     /// <summary>Whose game is being joined, when known (a public game's host).</summary>
     public string? JoiningHostName { get; private set; }
@@ -319,67 +315,14 @@ public partial class SessionHost : Node
         GoTo(Screens.PlayOnline);
     }
 
-    /// <summary>Direct connect: host a game on this computer's address with
-    /// <paramref name="deck"/>; shows the lobby with the invite.</summary>
-    public void StartHosting(string deck)
-    {
-        EndMatch();
-        CancelOnline();
-        _lastHost?.StopLingering();
-        _onlineDeck = deck;
-        HostingVisibility = null;
-        try
-        {
-            // Debug smoke runs (--autoplay --host) may fix the port and the code.
-            var debug = Args.Has("autoplay");
-            var port = debug && Args.Get("port") is { } p && int.TryParse(p, out var n) ? n : Settings.OnlinePort;
-            Hosting = OnlineHost.Listen(new HostSettings(Settings.OnlineName, deck, port, Code: debug ? Args.Get("code") : null,
-                Scope: debug && Args.Get("bind") == "loopback" ? Majik.Client.Session.Online.Transport.ListenScope.Loopback : Majik.Client.Session.Online.Transport.ListenScope.AllInterfaces));
-        }
-        catch (System.Net.Sockets.SocketException)
-        {
-            OnlineError = Majik.Client.Ui.Online.OnlineCopy.PortInUse(Settings.OnlinePort);
-        }
-        IsOnlineHost = true;
-        GoTo(Screens.Lobby);
-    }
-
-    /// <summary>Direct connect: show the paste-an-invite form with <paramref name="deck"/> chosen.</summary>
-    public void PrepareJoining(string deck)
-    {
-        EndMatch();
-        CancelOnline();
-        _onlineDeck = deck;
-        IsOnlineHost = false;
-        DirectJoinForm = true;
-        GoTo(Screens.Lobby);
-    }
-
-    /// <summary>Join the game a direct invite names.</summary>
-    public void StartJoining(Invite invite)
-    {
-        OnlineError = null;
-        Joining = OnlineGuest.JoinAsync(invite, Settings.OnlineName, _onlineDeck!);
-    }
-
-    /// <summary>Join the game a pasted invite of either kind names (a lobby invite through the
-    /// lobby service, a direct one over its address) and show the lobby screen. Returns why the
-    /// text is not an invite, or null when the join started.</summary>
+    /// <summary>Join the game a pasted online invite (<c>majik://eos/...</c>) names, through the
+    /// lobby service, and show the lobby screen. Returns why the text is not an invite (an address
+    /// included), or null when the join started.</summary>
     public string? StartJoining(string inviteText)
     {
-        var pasted = PastedInvite.Read(inviteText, out var error);
-        if (pasted == null) return error;
+        if (!LobbyInvite.TryParse(inviteText, out var invite, out var error)) return error;
         if (Joining != null) return null;
-        if (pasted.Kind == InviteKind.Lobby)
-        {
-            JoinLobby(pasted.Lobby!.LobbyId, pasted.Lobby.Code, hostName: null);
-            return null;
-        }
-        OnlineError = null;
-        IsOnlineHost = false;
-        JoiningHostName = null;
-        StartJoining(pasted.Direct!);
-        ShowLobby();
+        JoinLobby(invite!.LobbyId, invite.Code, hostName: null);
         return null;
     }
 
@@ -428,8 +371,7 @@ public partial class SessionHost : Node
         var backend = OnlineServices.GetBackendAsync();
         var name = Settings.OnlineName;
         var deck = _onlineDeck!;
-        // Debug runs (--autoplay) may fix the code.
-        var code = Args.Has("autoplay") && Args.Get("code") is { Length: > 0 } fixedCode ? fixedCode : JoinCode.New();
+        var code = JoinCode.New();
         var stop = new CancellationTokenSource();
         _openingStop = stop;
         _opening = Task.Run(async () =>
@@ -455,7 +397,6 @@ public partial class SessionHost : Node
     public void CancelOnline()
     {
         OnlineError = null;
-        DirectJoinForm = false;
         if (Hosting is { } h) Track(h.DisposeAsync().AsTask());
         Hosting = null;
         if (_opening is { } opening)

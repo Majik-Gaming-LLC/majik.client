@@ -109,29 +109,32 @@ public sealed class LobbyTests
     [Fact]
     public async Task PrivateInviteRoundTrips()
     {
-        InviteText.TryParse("majik://eos/abc#K7FQ2M", out var direct, out var lobby, out var error).Should().BeTrue(error);
-        direct.Should().BeNull();
+        LobbyInvite.TryParse("majik://eos/abc#K7FQ2M", out var lobby, out var error).Should().BeTrue(error);
         lobby.Should().Be(new LobbyInvite("abc", "K7FQ2M"));
         lobby!.ToString().Should().Be("majik://eos/abc#K7FQ2M");
 
-        InviteText.TryParse("  MAJIK://EOS/abc#k7fq-2m ", out _, out lobby, out _).Should().BeTrue("case, spaces and dashes are forgiven as for direct invites");
+        LobbyInvite.TryParse("  MAJIK://EOS/abc#k7fq-2m ", out lobby, out _).Should().BeTrue("case, spaces and dashes are forgiven");
         lobby!.Code.Should().Be("K7FQ2M");
 
-        InviteText.TryParse("majik://100.101.1.2:42420#K7FQ2M", out direct, out lobby, out error).Should().BeTrue(error);
-        lobby.Should().BeNull();
-        direct.Should().Be(new Invite("100.101.1.2", 42420, "K7FQ2M"));
-        InviteText.TryParse("[::1]:42420#K7FQ2M", out direct, out _, out _).Should().BeTrue();
-        direct!.Host.Should().Be("::1");
+        LobbyInvite.TryParse("majik://eos/abc", out _, out error).Should().BeFalse();
+        error.Should().NotBeNullOrWhiteSpace();
+        LobbyInvite.TryParse("majik://eos/#K7FQ2M", out _, out error).Should().BeFalse();
+        error.Should().NotBeNullOrWhiteSpace();
+        LobbyInvite.TryParse("majik://eos/a b#K7FQ2M", out _, out _).Should().BeFalse();
+        LobbyInvite.TryParse("majik://eos/abc#K7F", out _, out error).Should().BeFalse();
+        error.Should().NotBeNullOrWhiteSpace();
+        LobbyInvite.TryParse(null, out _, out _).Should().BeFalse();
+    }
 
-        InviteText.TryParse("majik://eos/abc", out _, out _, out error).Should().BeFalse();
-        error.Should().NotBeNullOrWhiteSpace();
-        InviteText.TryParse("majik://eos/#K7FQ2M", out _, out _, out error).Should().BeFalse();
-        error.Should().NotBeNullOrWhiteSpace();
-        InviteText.TryParse("majik://eos/a b#K7FQ2M", out _, out _, out _).Should().BeFalse();
-        InviteText.TryParse("majik://eos/abc#K7F", out _, out _, out error).Should().BeFalse();
-        error.Should().NotBeNullOrWhiteSpace();
-        InviteText.TryParse("100.101.1.2:42420", out _, out _, out error).Should().BeFalse("direct invites still need a code");
-        InviteText.TryParse(null, out _, out _, out _).Should().BeFalse();
+    [Theory]
+    [InlineData("majik://100.101.1.2:42420#K7FQ2M")]
+    [InlineData("100.101.1.2:42420#K7FQ2M")]
+    [InlineData("[::1]:42420#K7FQ2M")]
+    public void AddressInviteIsRefusedWithAPlainLine(string text)
+    {
+        LobbyInvite.TryParse(text, out var lobby, out var error).Should().BeFalse();
+        lobby.Should().BeNull();
+        error.Should().Contain("playing by address is not supported");
     }
 
     [Fact]
@@ -140,7 +143,7 @@ public sealed class LobbyTests
         var network = new FakeLobbyNetwork();
         var (transport, host) = await HostAsync(network.NewUser(), LobbyVisibility.Private);
         await using var _h = host;
-        InviteText.TryParse(transport.Invite.ToString(), out _, out var invite, out _).Should().BeTrue();
+        LobbyInvite.TryParse(transport.Invite.ToString(), out var invite, out _).Should().BeTrue();
 
         await using var guestTransport = GuestTransport(network.NewUser(), invite!.LobbyId);
         var guest = await OnlineGuest.JoinAsync(guestTransport, invite.Code, "Sam", "Prowess").WaitAsync(Wait);
@@ -456,7 +459,6 @@ public sealed class LobbyTests
         await using var guestTransport = GuestTransport(network.NewUser(), transport.Invite.LobbyId);
         var act = async () => await OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Prowess").WaitAsync(Wait);
         (await act.Should().ThrowAsync<OnlineConnectException>()).Which.Message.Should().Be(OnlineCopy.EpicUnreachable);
-        OnlineCopy.EpicUnreachable.Should().Contain("Direct connect");
     }
 
     [Fact]

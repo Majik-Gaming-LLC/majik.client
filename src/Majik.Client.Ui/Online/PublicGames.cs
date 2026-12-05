@@ -89,16 +89,3 @@ public sealed class PublicGames(Func<CancellationToken, Task<IReadOnlyList<Lobby
         _ = _search.ContinueWith(t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
     }
 }
-
-public enum InviteKind { Direct, Lobby }
-
-/// <summary>A pasted invite of either kind: a lobby invite ("majik://eos/&lt;id&gt;#CODE") joins
-/// through the lobby service; a direct one ("majik://host:port#CODE") over the address.</summary>
-public sealed record PastedInvite(InviteKind Kind, Invite? Direct, LobbyInvite? Lobby)
-{
-    public static PastedInvite? Read(string? text, out string? error)
-    {
-        if (!InviteText.TryParse(text, out var direct, out var lobby, out error)) return null;
-        return lobby != null ? new PastedInvite(InviteKind.Lobby, null, lobby) : new PastedInvite(InviteKind.Direct, direct, null);
-    }
-}

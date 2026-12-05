@@ -183,8 +183,8 @@ public sealed class ReconnectTests
     [Fact]
     public async Task BadToken_IsRefused()
     {
-        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0));
-        var guest = await OnlineGuest.JoinAsync(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Prowess");
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn"));
+        var guest = await TestHost.Join(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Prowess");
         var socket = new System.Net.Sockets.TcpClient(host.TcpAddress().AddressFamily);
         await socket.ConnectAsync(host.TcpAddress(), host.TcpPort());
         var c = new Connection(socket.GetStream(), TimeProvider.System, guardFloods: false);
@@ -196,8 +196,8 @@ public sealed class ReconnectTests
     [Fact]
     public async Task Resume_OverRealLoopbackTcp_GameCompletes()
     {
-        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Port: 0, Seed: 5));
-        var guest = await OnlineGuest.JoinAsync(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Prowess");
+        await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Seed: 5));
+        var guest = await TestHost.Join(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Prowess");
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         var a = TwoSeatGame.PlaySeatAsync(game.HostSession, new SimplePromptAnswerer(AnswerPolicy.Active));
         var b = await TwoSeatGame.PlaySeatAsync(guest, new SimplePromptAnswerer(AnswerPolicy.Active), afterAnswer: async n =>

@@ -10,7 +10,7 @@ namespace Majik.Client.Game.Debug;
 
 /// <summary>
 /// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
-/// [--bind=loopback with --host] [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
+/// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
 /// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
 /// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
 /// a prompt or choice no control does is exit 2, naming them.
@@ -22,10 +22,9 @@ namespace Majik.Client.Game.Debug;
 /// scenes render, and exits 0. Exit codes: 1 exception, 2 unanswerable or unknown prompt,
 /// 3 engine fault, 4 no progress, 5 refused too often, 7 the online game never came up or ended
 /// on a lost link.
-/// Online (<c>--online=public|private|direct</c> with <c>--host</c> or <c>--join[=invite]</c>; a bare
-/// <c>--host</c> or <c>--join=host:port#CODE</c> is direct): deck select goes to the Play online
+/// Online (<c>--online=public|private</c> with <c>--host</c> or <c>--join[=invite]</c>): deck select goes to the Play online
 /// screen, and every online control (Host a public game, Host a private game, a listed game's
-/// Join, Copy invite, Join with an invite, Direct connect and its choices, the paste form's Join)
+/// Join, Copy invite, Join with an invite)
 /// is pressed only by an injected click (<see cref="UiInput"/>), the invite typed in as key
 /// events. A public guest joins the oldest listed game; a private host writes its copied invite to
 /// <c>--invite-file=path</c>, which a private guest reads (the invite names a lobby id, so it is
@@ -57,7 +56,7 @@ public partial class Autoplay : Node
 
     public static bool Active { get; private set; }
 
-    /// <summary>The online game asked for: "public", "private", "direct", or null for the bot.</summary>
+    /// <summary>The online game asked for: "public", "private", or null for the bot.</summary>
     private string? _online;
     private bool _onlineHost;
     private Control? _clicking;
@@ -66,7 +65,6 @@ public partial class Autoplay : Node
     private Action? _afterClick;
     private bool _pressed;
     private bool _copied;
-    private int _typed = -1;
 
     public override void _Ready()
     {
@@ -117,9 +115,8 @@ public partial class Autoplay : Node
             AddChild(_every);
             _turns = a.GetInt("turns", 0);
         }
-        _online = a.Get("online") is { Length: > 0 } mode ? mode.ToLowerInvariant()
-            : a.Has("host") || a.Get("join") != null ? "direct" : null;
-        if (_online is not (null or "public" or "private" or "direct")) { Fail(7, $"bad --online={_online}: public, private or direct"); return; }
+        _online = a.Get("online") is { Length: > 0 } mode ? mode.ToLowerInvariant() : null;
+        if (_online is not (null or "public" or "private")) { Fail(7, $"bad --online={_online}: public or private"); return; }
         _onlineHost = a.Has("host");
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(1, $"unhandled exception: {e.ExceptionObject}");
         Log($"autoplay: policy={_answerer.Policy} games={_gamesWanted} seed={a.GetInt("seed", 1)}");
@@ -278,7 +275,8 @@ public partial class Autoplay : Node
         if (play.Unavailable)
         {
             if (Shot("04-play-online-unavailable")) return;
-            if (_online != "direct") { Fail(7, $"online: {host.Args.Get("online")} needs the online service: {OnlineServices.UnavailableReason}"); return; }
+            Fail(7, $"online: {host.Args.Get("online")} needs the online service: {OnlineServices.UnavailableReason}");
+            return;
         }
         else
         {
@@ -288,17 +286,6 @@ public partial class Autoplay : Node
         Progress();
         switch (_online, _onlineHost)
         {
-            case ("direct", _):
-                Click(play.DirectConnect, "Direct connect", () =>
-                {
-                    var modal = GetTree().Root.FindChildren("*", "", true, false).OfType<DirectConnectModal>().FirstOrDefault();
-                    var choice = modal?.FindChildren("*", "", true, false).OfType<Button>()
-                        .FirstOrDefault(b => b.Text == (_onlineHost ? "Host on this computer" : "Join with an address"));
-                    if (choice == null) { Fail(2, "Direct connect opened no choice to host or join"); return; }
-                    Click(choice, choice.Text, () => _pressed = true);
-                });
-                _pressed = true;
-                break;
             case ("public", true):
                 Click(play.HostPublic, "Host a public game", () => _pressed = true);
                 _pressed = true;
@@ -330,8 +317,7 @@ public partial class Autoplay : Node
         return null;
     }
 
-    /// <summary>The lobby screen: waiting (hosting), the paste form (Direct connect's join) or a
-    /// join in progress.</summary>
+    /// <summary>The lobby screen: waiting (hosting) or a join in progress.</summary>
     private void DriveLobby(SessionHost host, Lobby lobby)
     {
         _pressed = false;
@@ -343,8 +329,8 @@ public partial class Autoplay : Node
         }
         if (host.IsOnlineHost)
         {
-            if (host.OpeningLobby || host.Hosting is not { } hosting) return;
-            if (Shot(_online == "direct" ? "03-lobby-host" : $"05-lobby-host-{_online}")) return;
+            if (host.OpeningLobby || host.Hosting == null) return;
+            if (Shot($"05-lobby-host-{_online}")) return;
             if (_online == "private" && !_copied)
             {
                 if (lobby.Copy == null) return;
@@ -360,21 +346,10 @@ public partial class Autoplay : Node
             if (!_announced)
             {
                 _announced = true;
-                if (hosting.Transport is Majik.Client.Session.Online.Transport.TcpHostTransport tcp) Log($"hosting on port {tcp.Port} code {hosting.Code} bound {tcp.BoundAddress}");
-                else Log($"hosting a {_online} game");
+                Log($"hosting a {_online} game");
             }
             if (host.Args.Has("reach")) { Log($"reached the lobby screen: hosting a {_online} game"); Succeed(); return; }
             Progress(); // waiting for the guest is not a stall
-            return;
-        }
-        if (host.DirectJoinForm && host.Joining == null && _typed < 0)
-        {
-            if (Shot("03-lobby-join")) return;
-            if (!Majik.Client.Session.Online.Invite.TryParse(host.Args.Get("join"), out _, out var bad)) { Fail(7, $"bad --join: {bad}"); return; }
-            var box = lobby.FindChildren("*", "", true, false).OfType<LineEdit>().First();
-            var join = lobby.FindChildren("*", "", true, false).OfType<Button>().First(b => b.Text == "Join");
-            _typed = 0;
-            Type(box, host.Args.Get("join")!, "the invite box", () => Click(join, "Join", () => { }));
             return;
         }
         if (host.Joining != null)

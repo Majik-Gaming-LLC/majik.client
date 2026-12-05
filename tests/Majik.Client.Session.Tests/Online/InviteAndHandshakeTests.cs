@@ -10,8 +10,8 @@ public sealed class InviteTests
     [InlineData("100.101.1.2:42420#K7FQ2M", "100.101.1.2", 42420, "K7FQ2M")]
     [InlineData("  majik://100.101.1.2:5000#k7fq-2m/ ", "100.101.1.2", 5000, "K7FQ2M")]
     [InlineData("[fd7a:115c::1]:42420#K7FQ2M", "fd7a:115c::1", 42420, "K7FQ2M")]
-    [InlineData("fd7a:115c::1#K7FQ2M", "fd7a:115c::1", WireConstants.DefaultPort, "K7FQ2M")]
-    [InlineData("friend.example.net#K7FQ2M", "friend.example.net", WireConstants.DefaultPort, "K7FQ2M")]
+    [InlineData("fd7a:115c::1#K7FQ2M", "fd7a:115c::1", Invite.DefaultPort, "K7FQ2M")]
+    [InlineData("friend.example.net#K7FQ2M", "friend.example.net", Invite.DefaultPort, "K7FQ2M")]
     [InlineData("10.0.0.5:42420#K7FQ2O", "10.0.0.5", 42420, "K7FQ20")]
     public void Parses(string text, string host, int port, string code)
     {
@@ -58,25 +58,6 @@ public sealed class InviteTests
     [InlineData("K7FQ2M", "K7FQ2N", false)]
     [InlineData("K7FQ2M", "K7FQ2", false)]
     public void CodesMatch(string expected, string given, bool match) => JoinCode.Matches(expected, given).Should().Be(match);
-
-    [Fact]
-    public void Addresses_PutTailscaleFirst_AndDropLoopbackAndLinkLocal()
-    {
-        var found = LocalAddresses.Order([
-            (IPAddress.Parse("192.168.1.20"), "Ethernet", "Intel"),
-            (IPAddress.Parse("fe80::1"), "Ethernet", "Intel"),
-            (IPAddress.Loopback, "Loopback", "Loopback"),
-            (IPAddress.Parse("169.254.3.4"), "Ethernet 2", "Intel"),
-            (IPAddress.Parse("10.147.17.5"), "Ethernet 3", "ZeroTier Virtual Port"),
-            (IPAddress.Parse("100.101.1.2"), "Tailscale", "Tailscale Tunnel"),
-            (IPAddress.Parse("fd7a:115c:a1e0::1"), "Tailscale", "Tailscale Tunnel"),
-        ]);
-        found.Should().Equal(
-            new HostAddress("100.101.1.2", LocalAddresses.Tailscale),
-            new HostAddress("fd7a:115c:a1e0::1", LocalAddresses.Tailscale),
-            new HostAddress("10.147.17.5", LocalAddresses.ZeroTier),
-            new HostAddress("192.168.1.20", LocalAddresses.LocalNetwork));
-    }
 
     [Fact]
     public void BuildIdentity_IsStableAndNonEmpty()
