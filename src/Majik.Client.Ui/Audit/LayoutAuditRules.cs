@@ -180,6 +180,10 @@ public static class LayoutAuditRules
     /// prompt's words, the phase stops and the buttons) (#77).</summary>
     public const string PreviewOverlayArea = "preview-overlay", PreviewAnchorArea = "preview-anchor", ActionClusterArea = "action-cluster";
 
+    /// <summary><see cref="AuditNode.Area"/> of a modal's own floating preview (#149), the card it previews
+    /// and each of the modal's buttons: the preview stays on the window and never covers the card or a button.</summary>
+    public const string ModalPreviewOverlayArea = "modal-preview-overlay", ModalPreviewAnchorArea = "modal-preview-anchor", ModalButtonArea = "modal-button", ModalHeadingArea = "modal-heading";
+
     public static readonly string[] All =
         [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, ArrowOnTarget, ArrowClipped, PreviewClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
 
@@ -261,6 +265,16 @@ public static class LayoutAuditRules
         foreach (var kept in f.Nodes.Where(n => n.Area is ActionClusterArea or PreviewAnchorArea || n.Column == "log"))
             if (OverlapArea(overlay.Rect, kept.Rect, Tolerance) > 0)
                 o.Add(Hard(f, PreviewClear, overlay, $"the floating preview covers {(kept.Area == PreviewAnchorArea ? "the card it previews" : kept.Column == "log" ? "the log column" : "the action cluster")}"));
+        // #149: a card-picking modal's preview is on the window and clear of the card it previews and the modal's buttons.
+        foreach (var overlay in f.Nodes.Where(n => n.Area == ModalPreviewOverlayArea))
+        {
+            var r = overlay.Rect;
+            if (r.X < f.Viewport.X - Tolerance || r.Y < f.Viewport.Y - Tolerance || r.Right > f.Viewport.Right + Tolerance || r.Bottom > f.Viewport.Bottom + Tolerance)
+                o.Add(Hard(f, PreviewClear, overlay, "the modal's floating preview runs off the window"));
+            foreach (var kept in f.Nodes.Where(n => n.Area is ModalPreviewAnchorArea or ModalButtonArea or ModalHeadingArea))
+                if (OverlapArea(overlay.Rect, kept.Rect, Tolerance) > 0)
+                    o.Add(Hard(f, PreviewClear, overlay, $"the modal's floating preview covers {(kept.Area == ModalPreviewAnchorArea ? "the card it previews" : kept.Area == ModalHeadingArea ? "the modal's heading or instruction" : "one of the modal's buttons")}"));
+        }
         foreach (var backs in f.Nodes.Where(n => n.Area == "hidden-hand"))
         foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.Zone == BoardZone.Battlefield))
             if (OverlapArea(card.Rect, backs.Rect, Tolerance) > 0)

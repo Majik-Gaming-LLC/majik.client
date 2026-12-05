@@ -60,6 +60,19 @@ public static class LayoutAudit
                 if (shown.Anchor is { } anchor)
                     nodes.Add(new AuditNode("Preview#anchor", AuditRole.Other, B(anchor)) { Area = LayoutAuditRules.PreviewAnchorArea });
             }
+            // #149: each open modal's floating preview, the card it previews and the modal's buttons.
+            foreach (var modal in match.ModalShells())
+            {
+                if (modal.Preview.Shown is not { } shownInModal) continue;
+                nodes.Add(new AuditNode(PathOf(modal.Preview), AuditRole.Other, B(shownInModal.Overlay)) { Area = LayoutAuditRules.ModalPreviewOverlayArea });
+                if (shownInModal.Anchor is { } modalAnchor)
+                    nodes.Add(new AuditNode("ModalPreview#anchor", AuditRole.Other, B(modalAnchor)) { Area = LayoutAuditRules.ModalPreviewAnchorArea });
+                var b = 0;
+                foreach (var button in modal.ButtonRects())
+                    nodes.Add(new AuditNode($"ModalButton{b++}", AuditRole.Other, B(button)) { Area = LayoutAuditRules.ModalButtonArea });
+                foreach (var words in modal.HeadingRects())
+                    nodes.Add(new AuditNode($"ModalHeading{b++}", AuditRole.Other, B(words)) { Area = LayoutAuditRules.ModalHeadingArea });
+            }
             var i = 0;
             foreach (var (from, to) in match.Arrows.GlobalSegments())
                 nodes.Add(new AuditNode($"Arrow{i++}", AuditRole.Other, new Box(0, 0, 0, 0)) { Segment = (from.X, from.Y, to.X, to.Y) });
