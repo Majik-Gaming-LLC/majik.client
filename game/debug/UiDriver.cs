@@ -57,6 +57,12 @@ public partial class UiDriver : Node
 
     /// <summary>Strict mode: called once with what could not be done (the prompt, the choice, why).</summary>
     public Action<string>? Unanswerable { get; init; }
+
+    /// <summary>#150 (<c>--yield</c>): once per game, from turn 2 at a plain priority window, press F6 (the yield until
+    /// your next turn) through <see cref="UiInput"/> before answering as usual.</summary>
+    public bool YieldOnce { get; init; }
+
+    private bool _yielded;
     public List<DriverFailure> Failures { get; } = new();
 
     /// <summary>Prompt kind → answers driven through the screen.</summary>
@@ -88,6 +94,13 @@ public partial class UiDriver : Node
                 _ => Guid.Empty,
             })}";
         _frame = frame;
+        if (YieldOnce && !_yielded && want is PassPriorityCommand && vm.View.TurnNumber >= 2 && !match.Yield.On)
+        {
+            _yielded = true;
+            Exercised["Yield(F6)"] = Exercised.GetValueOrDefault("Yield(F6)") + 1;
+            GD.Print($"[via-ui] F6: yield until my next turn, from turn {vm.View.TurnNumber}");
+            UiInput.Key(Key.F6);
+        }
         _sent = null;
         _steps.Clear();
         _current = null;

@@ -64,6 +64,7 @@ public partial class Gallery : Node
                 match.DebugStage();
                 if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
                 if (DemoBoards.Clicks.TryGetValue(_scenes[_index].Name, out var click)) match.DebugClick(click);
+                if (DemoBoards.Yields.Contains(_scenes[_index].Name)) match.DebugYield();
                 if (DemoBoards.Cues.TryGetValue(_scenes[_index].Name, out var cue))
                 {
                     // An event arrives with the next state; the cue is captured mid-animation
@@ -392,6 +393,9 @@ public static class DemoBoards
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
 
+    /// <summary>Scenes shown with the F6 yield on (#150).</summary>
+    public static HashSet<string> Yields { get; } = new();
+
     /// <summary>Events seeded before a scene's prompt (the log the mockup shows at that moment).</summary>
     public static Dictionary<string, IReadOnlyList<EventDto>> Logs { get; } = new();
 
@@ -698,6 +702,9 @@ public static class DemoBoards
             new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]),
         ]) with { PriorityPlayerId = bot };
         yield return ("45-stack-targets-bot-deciding", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
+        // #150: F6 yield on while the bot acts: the cluster shows "Yielding" with its key.
+        DemoBoards.Yields.Add("45k-yield-on-bot-turn");
+        yield return ("45k-yield-on-bot-turn", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
         // The bot's Lightning Bolt aimed at you: the arrow stops at your life sphere, clear of your name.
         var boltAtYou = State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")])]);
         yield return ("45b-stack-targets-you", boltAtYou, P(me, "PassPriorityCommand"));

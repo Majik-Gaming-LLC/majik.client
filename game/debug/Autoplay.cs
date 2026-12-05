@@ -99,7 +99,7 @@ public partial class Autoplay : Node
             // with exit 2; nothing is submitted behind the screen's back.
             var input = a.Get("clicks") == "keyboard" ? DriveInput.Keyboard : DriveInput.Mouse;
             _reportDir = a.Get("audit") is { Length: > 0 } rd ? rd : ProjectSettings.GlobalizePath("user://clicks");
-            _driver = new UiDriver(input, CaptureNow) { Strict = true, Unanswerable = why => Fail(2, $"unanswerable via the screen: {why}") };
+            _driver = new UiDriver(input, CaptureNow) { Strict = true, YieldOnce = a.Has("yield"), Unanswerable = why => Fail(2, $"unanswerable via the screen: {why}") };
             AddChild(_driver);
         }
         else if (a.Has("via-ui"))

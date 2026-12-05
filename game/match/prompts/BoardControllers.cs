@@ -19,6 +19,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 
     public override void Enter()
     {
+        if (YieldNow()) return;
         if (!Debug.Autoplay.Active && AutoPass.ShouldPass(prompt, View, Screen.Settings.FullControl, Screen.Settings.PhaseStops))
         {
             Cluster.Set("Passing", "Nothing to play here.");
@@ -29,13 +30,25 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         Show();
     }
 
+    /// <summary>F6 (#150): with the yield on, pass this plain priority window; false when it is off or
+    /// this is your next turn's first priority (the yield ends there and the window is shown).</summary>
+    public bool YieldNow()
+    {
+        if (Screen.Yield.Decide(prompt, View) != YieldDecision.Pass) return false;
+        Cluster.Set("Yielding", "Passing until your next turn.");
+        Cluster.SetPrimary(PriorityCopy.Primary(View), null);
+        Cluster.SetSecondary(FullControlToggle(Screen), YieldToggle(Screen));
+        Submit(Intents.Pass());
+        return true;
+    }
+
     public override void Refresh() => Show();
 
     private void Show()
     {
         Cluster.Set(PriorityCopy.Heading(prompt, View), PriorityCopy.Hint(prompt, View));
         Cluster.SetPrimary(PriorityCopy.Primary(View) + "  ·  Space", () => Submit(Intents.Pass()));
-        Cluster.SetSecondary(FullControlToggle(Screen));
+        Cluster.SetSecondary(FullControlToggle(Screen), YieldToggle(Screen));
         Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
     }
 

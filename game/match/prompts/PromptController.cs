@@ -136,6 +136,11 @@ public abstract class PromptController : IBoardOverlay
         ?? View.Stack.FirstOrDefault(s => s.Id == id)?.Description
         ?? "?";
 
+    /// <summary>F6 (#150): pass every priority window until your next turn; clicking it again turns it off.</summary>
+    protected static SecondaryAction YieldToggle(MatchScreen screen) =>
+        new(screen.Yield.On ? "Yielding  ·  F6" : "Yield  ·  F6", screen.ToggleYield, Toggled: screen.Yield.On,
+            Tooltip: "Pass every priority window until your next turn. Blockers, targets and choices still ask.");
+
     protected static SecondaryAction FullControlToggle(MatchScreen screen) =>
         new(screen.Settings.FullControl ? "Full control: on" : "Full control", () =>
         {
@@ -162,7 +167,7 @@ public sealed class WaitingController(MatchScreen screen) : PromptController(scr
             Cluster.Set(EngineActivity.Waiting(v, null, Vm.Activity) is { } s ? s.Title : "Working…",
                 EngineActivity.Waiting(v, null, Vm.Activity) is { } d ? d.Detail : "");
         Cluster.SetPrimary("Waiting", null);
-        Cluster.SetSecondary(FullControlToggle(Screen));
+        Cluster.SetSecondary(FullControlToggle(Screen), YieldToggle(Screen));
     }
 
     public override void Refresh() => Enter();
