@@ -39,12 +39,16 @@ public abstract record PromptModel(PromptDto Raw)
 /// <param name="CastOptions">CR 601.2b / 118.9: every way the engine lets each castable card be
 /// cast now (printed cost, flashback, a pitch cost, a cast from exile), in the engine's order,
 /// with the engine's labels. Empty from an engine that sends none (then a cast is from hand).</param>
+/// <param name="Unavailable">#114 (engine <c>LegalActionsDto.UnavailableAbilities</c>): the activated
+/// and loyalty abilities of your permanents the engine does not offer now, each with its reason, for
+/// the ability menu to grey out. Null from an engine that sends none. Display only.</param>
 public sealed record PriorityPrompt(PromptDto Raw,
     IReadOnlyList<Guid> PlayableLandIds,
     IReadOnlyList<Guid> CastableCardIds,
     IReadOnlyList<AbilityRefDto> Abilities,
     bool HasActionList,
-    IReadOnlyList<CastOptionDto>? CastOptions = null) : PromptModel(Raw)
+    IReadOnlyList<CastOptionDto>? CastOptions = null,
+    IReadOnlyList<UnavailableAbilityDto>? Unavailable = null) : PromptModel(Raw)
 {
     /// <summary>The ways to cast one card, in the engine's order.</summary>
     public IReadOnlyList<CastOptionDto> OptionsFor(Guid cardInstanceId) =>
@@ -63,6 +67,11 @@ public sealed record PriorityPrompt(PromptDto Raw,
     /// <summary>The activatable abilities of one permanent, in the engine's order.</summary>
     public IReadOnlyList<AbilityRefDto> AbilitiesOf(Guid permanentInstanceId) =>
         Abilities.Where(a => a.PermanentInstanceId == permanentInstanceId).ToList();
+
+    /// <summary>The abilities of one permanent the engine says can't be activated now, with reasons
+    /// (null from an engine that sends no such list).</summary>
+    public IReadOnlyList<UnavailableAbilityDto>? UnavailableOf(Guid permanentInstanceId) =>
+        Unavailable?.Where(a => a.PermanentInstanceId == permanentInstanceId).ToList();
 }
 
 /// <summary>Keep or mulligan the opening hand (CR 103.5).</summary>

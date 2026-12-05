@@ -955,6 +955,68 @@ public static class DemoBoards
         Clicks["58-hand-ability-cast-or-cycle"] = censor.InstanceId;
         yield return ("58-hand-ability-cast-or-cycle", abilityBoard, P(me, "PassPriorityCommand") with { LegalActions = handAbilities });
         yield return ("58b-graveyard-ability-pile", abilityBoard, P(me, "PassPriorityCommand") with { LegalActions = handAbilities });
+        // #114: a permanent's ability menu, beside the card, every ability with its cost and text,
+        // lent ones with their source, unavailable ones greyed with the engine's reason.
+        // Lent: an earthbended Forest (a 0/0 creature land with +1/+1 counters) that has the four
+        // abilities Agatha's Soul Cauldron lends from Yawgmoth and Walking Ballista (CR 613.1f).
+        var cauldronLends = C("Agatha's Soul Cauldron", "{2}", ["Legendary", "Artifact"], tapped: true);
+        var cub = C("Badgermole Cub", "{1}{G}", ["Creature"], 2, 2);
+        Guid lentSac = Guid.NewGuid(), lentPro = Guid.NewGuid(), lentPump = Guid.NewGuid(), lentPing = Guid.NewGuid();
+        AbilityDto Lent(Guid id, string text, string from) =>
+            new("Activated", $"{text} (from {from})", id, text, text[..text.IndexOf(':', StringComparison.Ordinal)], from, Guid.NewGuid(), cauldronLends.InstanceId);
+        var forest = C("Forest", "", ["Land", "Creature"], 2, 2, mana: "G", counters: new() { ["+1/+1"] = 2 }) with
+        {
+            Abilities =
+            [
+                Lent(lentSac, "Pay 1 life, Sacrifice another creature: Put a -1/-1 counter on up to one target creature and draw a card.", "Yawgmoth, Thran Physician"),
+                Lent(lentPro, "{B}{B}, Discard a card: Proliferate.", "Yawgmoth, Thran Physician"),
+                Lent(lentPump, "{4}: Put a +1/+1 counter on Forest.", "Walking Ballista"),
+                Lent(lentPing, "Remove a +1/+1 counter from Forest: It deals 1 damage to any target.", "Walking Ballista"),
+            ],
+        };
+        var swampsTapped = new[] { Land("Swamp", "B", tapped: true), Land("Swamp", "B", tapped: true), Land("Overgrown Tomb", "BG", tapped: true) };
+        Clicks["58c-ability-menu-lent"] = forest.InstanceId;
+        yield return ("58c-ability-menu-lent", State(myField: [cub, forest, cauldronLends, .. swampsTapped]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [], [
+                    new AbilityRefDto(forest.InstanceId, Guid.Empty, "Mana"),
+                    new AbilityRefDto(forest.InstanceId, lentSac, "Activated"),
+                    new AbilityRefDto(forest.InstanceId, lentPing, "Activated")],
+                [],
+                [
+                    new UnavailableAbilityDto(forest.InstanceId, lentPro, "Activated", "Not enough mana"),
+                    new UnavailableAbilityDto(forest.InstanceId, lentPump, "Activated", "Not enough mana"),
+                ]),
+        });
+        // Loyalty: Grist at 3 loyalty, its −5 greyed (CR 606.5). Grist stands at the left end of the front rank.
+        Guid gristPlus = Guid.NewGuid(), gristMinus2 = Guid.NewGuid(), gristMinus5 = Guid.NewGuid();
+        var gristMenu = C("Grist, the Hunger Tide", "{1}{B}{G}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 3 }) with
+        {
+            Abilities = [new AbilityDto("Loyalty", "+1", gristPlus), new AbilityDto("Loyalty", "-2", gristMinus2), new AbilityDto("Loyalty", "-5", gristMinus5)],
+        };
+        Clicks["58d-ability-menu-loyalty"] = gristMenu.InstanceId;
+        yield return ("58d-ability-menu-loyalty", State(myField: [gristMenu, cub, .. myLands]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [], [
+                    new AbilityRefDto(gristMenu.InstanceId, gristPlus, "Loyalty"),
+                    new AbilityRefDto(gristMenu.InstanceId, gristMinus2, "Loyalty")],
+                [],
+                [new UnavailableAbilityDto(gristMenu.InstanceId, gristMinus5, "Loyalty", "Not enough loyalty")]),
+        });
+        // Near the edge: Walking Ballista at the right end of a full creature row; the menu flips or
+        // moves to stay on screen.
+        Guid ballistaPump = Guid.NewGuid(), ballistaPing = Guid.NewGuid();
+        var ballista = C("Walking Ballista", "{X}{X}", ["Artifact", "Creature"], 2, 2, counters: new() { ["+1/+1"] = 2 }) with
+        {
+            Abilities = [new AbilityDto("Activated", "ActivatedAbility", ballistaPump), new AbilityDto("Activated", "ActivatedAbility", ballistaPing)],
+        };
+        Clicks["58e-ability-menu-edge"] = ballista.InstanceId;
+        yield return ("58e-ability-menu-edge", State(myField: [swiftspear, drc, slickshot, cub, C("Young Wolf", "{G}", ["Creature"], 1, 1), ballista, .. myLands]),
+            P(me, "PassPriorityCommand") with
+            {
+                LegalActions = new LegalActionsDto([], [], [new AbilityRefDto(ballista.InstanceId, ballistaPing, "Activated")], [],
+                    [new UnavailableAbilityDto(ballista.InstanceId, ballistaPump, "Activated", "Not enough mana")]),
+            });
         // A split card (engine #3732): no Normal option, the halves and fuse with the engine's labels.
         var wearTear = C("Wear // Tear", "{1}{R} // {W}", ["Instant"]);
         Clicks["42j-cast-options-split"] = wearTear.InstanceId;
