@@ -25,6 +25,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: majik.client
+      # Epic Online Services credentials never go in this public repo (Epic Developer Agreement
+      # 3.3.2): fail on a credentials file, the class generated from one, or a ClientSecret key.
+      - name: Refuse committed credentials
+        working-directory: majik.client
+        run: |
+          files=$(git ls-files | grep -E '(^|/)eos-[^/]*\.json$|(^|/)EosCredentials\.g\.cs$' || true)
+          secrets=$(git grep -lE '"ClientSecret"[[:space:]]*:' || true)
+          if [ -n "$files$secrets" ]; then
+            echo "::error::Credentials must not be committed:"
+            for f in $files $secrets; do echo "  $f"; done
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
         with:
           repository: bg9m9r/majik

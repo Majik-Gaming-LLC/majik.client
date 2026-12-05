@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Online lobbies through Epic Online Services. Builds only where Epic's C# SDK is present:
+       the SDK's source and native library come from $(EOS_SDK_DIR) and are never committed (Epic
+       Developer Agreement 3.1(c)). Not in Majik.Client.sln, so CI and contributors build without it.
+       Credentials are generated into obj/ by EosCredentials.targets. -->
+  <PropertyGroup>
+    <RootNamespace>Majik.Client.Online.Eos</RootNamespace>
+    <!-- The SDK source has about 680 nullable warnings: off for the project, on (#nullable enable)
+         in each of our files. -->
+    <Nullable>disable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <DefineConstants>$(DefineConstants);EOS_PLATFORM_WINDOWS_64</DefineConstants>
+    <EosSdkDir>$(EOS_SDK_DIR)</EosSdkDir>
+  </PropertyGroup>
+
+  <Target Name="RequireEosSdk" BeforeTargets="CollectPackageReferences;BeforeBuild">
+    <Error Condition="'$(EosSdkDir)' == '' Or !Exists('$(EosSdkDir)/SDK/Source/Generated')"
+           Text="Majik.Client.Online.Eos needs Epic's C# SDK: set EOS_SDK_DIR to the folder holding SDK/Source and SDK/Bin." />
+  </Target>
+
+  <ItemGroup Condition="'$(EosSdkDir)' != ''">
+    <Compile Include="$(EosSdkDir)/SDK/Source/Core/**/*.cs" Link="EosSdk/Core/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(EosSdkDir)/SDK/Source/Generated/**/*.cs" Link="EosSdk/Generated/%(RecursiveDir)%(Filename)%(Extension)" />
+    <None Include="$(EosSdkDir)/SDK/Bin/EOSSDK-Win64-Shipping.dll" Link="EOSSDK-Win64-Shipping.dll" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Majik.Client.Session\Majik.Client.Session.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Majik.Client.Online.Eos.Tests" />
+  </ItemGroup>
+
+  <Import Project="EosCredentials.targets" />
+
+</Project>
