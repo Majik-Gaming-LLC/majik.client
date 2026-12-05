@@ -278,12 +278,9 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         // on the stack (an ability being activated is not shown on the stack: no arrow then).
         var mine = View.Stack.FirstOrDefault(s => s.IsBeingCast && s.ControllerId == View.ViewerId)
             ?? View.Stack.FirstOrDefault(s => s.ControllerId == View.ViewerId);
-        if (mine == null || CentreOf(mine.Id) is not Vector2 from) yield break;
+        if (mine == null || Screen.Board.RectOf(mine.Id) is not Rect2 from) yield break;
         foreach (var id in _pick.Selected.Concat(_hover is Guid h ? [h] : []).Distinct())
-        {
-            var to = id == View.You.Id ? PlateCentre(true) : id == View.Opponent.Id ? PlateCentre(false) : CentreOf(id) ?? Screen.PileCentre(id);
-            if (to is Vector2 t) yield return new Arrow(from, t, Tokens.Cyan);
-        }
+            if (Screen.TargetRect(id, View) is var (rect, depth, aim)) yield return Arrow.Between(from, rect, Tokens.Cyan, depth, aim);
     }
 
     public override void DebugStage()

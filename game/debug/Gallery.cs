@@ -748,6 +748,22 @@ public static class DemoBoards
         // The bot's Lightning Bolt aimed at you: the arrow stops at your life sphere, clear of your name.
         var boltAtYou = State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")])]);
         yield return ("45b-stack-targets-you", boltAtYou, P(me, "PassPriorityCommand"));
+        // #148: one scene per kind of target a stack entry can point at. Each arrow starts at its stack
+        // entry and ends on the exact target (audit rule arrow-on-target).
+        yield return ("45c-stack-target-opponent-player", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart", [new TargetRefDto(bot, "Player")])]), P(me, "PassPriorityCommand"));
+        yield return ("45d-stack-target-opponent-creature", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(guide.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45e-stack-target-opponent-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(oppLands[0].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45f-stack-target-your-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(myLands[3].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        var pileCard = C("Lightning Bolt", "{R}", ["Instant"]);
+        yield return ("45g-stack-target-card-in-pile", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(pileCard.InstanceId, "Card")])],
+            myGrave: [pileCard]), P(me, "PassPriorityCommand"));
+        var counterTarget = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")]);
+        yield return ("45h-stack-target-stack-entry", State(stack:
+            [counterTarget, new StackObjectDto(Guid.NewGuid(), "Spell", me, "Counterspell", [new TargetRefDto(counterTarget.Id, "StackObject")])]), P(me, "PassPriorityCommand"));
+        var oppHeld = C("Searing Blaze", "{R}{R}", ["Instant"]);
+        yield return ("45i-stack-target-card-in-opponent-hand", State(oppHandCards: [Hidden(), Hidden(), oppHeld, Hidden(), Hidden()],
+            stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(oppHeld.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45j-stack-target-hand-edge", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(slickshot.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
 
         // The bot mid-cast: its spell is the top entry with the target chosen so far; nobody
         // holds priority (the engine waits on the bot's target choice).

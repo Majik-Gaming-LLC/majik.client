@@ -102,6 +102,14 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
 
     /// <summary>A drawn line or arrow, from (X1, Y1) to (X2, Y2).</summary>
     public (float X1, float Y1, float X2, float Y2)? Segment { get; init; }
+
+    /// <summary>An arrow (#148): its curve from start to tip, and the corners of its head (also drawn).</summary>
+    public IReadOnlyList<(float X, float Y)>? ArrowPath { get; init; }
+    public IReadOnlyList<(float X, float Y)>? ArrowHead { get; init; }
+
+    /// <summary>The stack entry the arrow starts on, and what it points at (null: not a stack-to-target arrow).</summary>
+    public Box? ArrowSource { get; init; }
+    public Box? ArrowTarget { get; init; }
 }
 
 /// <summary>The prompt side of a frame: what the screen must let the player answer.</summary>
@@ -136,6 +144,8 @@ public static class LayoutAuditRules
     public const string NoDefectText = "no-defect-text";
     public const string ColumnsApart = "columns-apart";
     public const string ArrowsClear = "arrows-clear-preview";
+    public const string ArrowOnTarget = "arrow-on-target";
+    public const string ArrowClipped = "arrow-clipped";
     public const string PreviewClear = "preview-clear";
     public const string HiddenHandClear = "hidden-hand-clear";
     public const string NoTruncatedTab = "no-truncated-hand-tab";
@@ -175,7 +185,7 @@ public static class LayoutAuditRules
     public const string ModalPreviewOverlayArea = "modal-preview-overlay", ModalPreviewAnchorArea = "modal-preview-anchor", ModalButtonArea = "modal-button";
 
     public static readonly string[] All =
-        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, PreviewClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
+        [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, ArrowOnTarget, ArrowClipped, PreviewClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
 
     /// <summary>The one gallery scene that exists to show an unanswerable prompt (and its defect line).</summary>
     public const string DefectScene = "unknown-prompt";
@@ -204,6 +214,7 @@ public static class LayoutAuditRules
         CheckDefectText(frame, findings);
         CheckColumns(frame, findings);
         CheckRealGame(frame, findings);
+        CheckArrows(frame, findings);
         CheckTextApart(frame, findings);
         CheckKeycapsAndPlaques(frame, findings);
         CheckBoardBadges(frame, findings);
@@ -213,6 +224,30 @@ public static class LayoutAuditRules
 
     private static AuditFinding Hard(AuditFrame f, string rule, AuditNode n, string detail) =>
         new(f.Scene, rule, Severity.Hard, n.Path, n.Rect, detail);
+
+    // ── Arrows (#148) ─────────────────────────────────────────────────────
+    // A stack-to-target arrow starts on its stack entry and ends on its target (a card on either
+    // battlefield, a player's life sphere, a stack entry, a pile, a revealed card); any arrow stays
+    // wholly inside the window: head and curve are never cut off by its edge.
+    private static void CheckArrows(AuditFrame f, List<AuditFinding> o)
+    {
+        const float slack = 1.5f;
+        foreach (var arrow in f.Nodes.Where(n => n.ArrowPath is { Count: > 0 }))
+        {
+            var path = arrow.ArrowPath!;
+            var off = path.Concat(arrow.ArrowHead ?? []).Cast<(float X, float Y)?>().FirstOrDefault(p => p!.Value.X < f.Viewport.X - 0.01f || p.Value.X > f.Viewport.Right + 0.01f
+                || p.Value.Y < f.Viewport.Y - 0.01f || p.Value.Y > f.Viewport.Bottom + 0.01f);
+            if (off is { } outside)
+                o.Add(Hard(f, ArrowClipped, arrow, $"an arrow runs off the window at ({outside.X:0}, {outside.Y:0})"));
+            if (arrow.ArrowTarget is { } target && !Inside(target, path[^1], slack))
+                o.Add(Hard(f, ArrowOnTarget, arrow, $"an arrow ends at ({path[^1].X:0}, {path[^1].Y:0}), off its target"));
+            if (arrow.ArrowSource is { } source && !Inside(source, path[0], slack))
+                o.Add(Hard(f, ArrowOnTarget, arrow, $"an arrow starts at ({path[0].X:0}, {path[0].Y:0}), off its stack entry"));
+        }
+    }
+
+    private static bool Inside(Box b, (float X, float Y) p, float slack) =>
+        p.X >= b.X - slack && p.X <= b.Right + slack && p.Y >= b.Y - slack && p.Y <= b.Bottom + slack;
 
     // ── Rules a real game broke while the scripted scenes passed ────────
     // No arrow or line crosses the preview panel (one drawn over the board, #77, has the arrows

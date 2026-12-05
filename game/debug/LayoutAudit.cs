@@ -74,6 +74,15 @@ public static class LayoutAudit
             var i = 0;
             foreach (var (from, to) in match.Arrows.GlobalSegments())
                 nodes.Add(new AuditNode($"Arrow{i++}", AuditRole.Other, new Box(0, 0, 0, 0)) { Segment = (from.X, from.Y, to.X, to.Y) });
+            // #148: where each stack-to-target arrow starts, ends and runs (arrow-on-target, arrow-clipped).
+            foreach (var (path, head, source, target) in match.Arrows.GlobalRoutes())
+            {
+                static Box R(Rect2 r) => new(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
+                nodes.Add(new AuditNode($"Arrow{i++}", AuditRole.Other, new Box(0, 0, 0, 0))
+                {
+                    ArrowPath = path.Select(p => (p.X, p.Y)).ToList(), ArrowHead = head.Select(p => (p.X, p.Y)).ToList(), ArrowSource = R(source), ArrowTarget = R(target),
+                });
+            }
         }
 
         AuditPrompt? prompt = null;
