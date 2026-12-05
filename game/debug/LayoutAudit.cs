@@ -70,6 +70,8 @@ public static class LayoutAudit
                 var b = 0;
                 foreach (var button in modal.ButtonRects())
                     nodes.Add(new AuditNode($"ModalButton{b++}", AuditRole.Other, B(button)) { Area = LayoutAuditRules.ModalButtonArea });
+                foreach (var words in modal.HeadingRects())
+                    nodes.Add(new AuditNode($"ModalHeading{b++}", AuditRole.Other, B(words)) { Area = LayoutAuditRules.ModalHeadingArea });
             }
             var i = 0;
             foreach (var (from, to) in match.Arrows.GlobalSegments())

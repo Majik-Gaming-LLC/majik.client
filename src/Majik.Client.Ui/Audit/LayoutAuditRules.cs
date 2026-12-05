@@ -182,7 +182,7 @@ public static class LayoutAuditRules
 
     /// <summary><see cref="AuditNode.Area"/> of a modal's own floating preview (#149), the card it previews
     /// and each of the modal's buttons: the preview stays on the window and never covers the card or a button.</summary>
-    public const string ModalPreviewOverlayArea = "modal-preview-overlay", ModalPreviewAnchorArea = "modal-preview-anchor", ModalButtonArea = "modal-button";
+    public const string ModalPreviewOverlayArea = "modal-preview-overlay", ModalPreviewAnchorArea = "modal-preview-anchor", ModalButtonArea = "modal-button", ModalHeadingArea = "modal-heading";
 
     public static readonly string[] All =
         [OnScreen, NotClipped, NoOverlap, FontFloor, TextContrast, Answerable, Highlights, GlowColour, DimClickable, Orphaned, NoDefectText, ColumnsApart, ArrowsClear, ArrowOnTarget, ArrowClipped, PreviewClear, HiddenHandClear, NoTruncatedTab, NoCutCardName, NoRotatedText, Ellipsis, TextApart, KeycapClear, BadgeClear, BadgeApart, OutlineFlush, ButtonTextClear, LabelCentred, ButtonHit];
@@ -271,9 +271,9 @@ public static class LayoutAuditRules
             var r = overlay.Rect;
             if (r.X < f.Viewport.X - Tolerance || r.Y < f.Viewport.Y - Tolerance || r.Right > f.Viewport.Right + Tolerance || r.Bottom > f.Viewport.Bottom + Tolerance)
                 o.Add(Hard(f, PreviewClear, overlay, "the modal's floating preview runs off the window"));
-            foreach (var kept in f.Nodes.Where(n => n.Area is ModalPreviewAnchorArea or ModalButtonArea))
+            foreach (var kept in f.Nodes.Where(n => n.Area is ModalPreviewAnchorArea or ModalButtonArea or ModalHeadingArea))
                 if (OverlapArea(overlay.Rect, kept.Rect, Tolerance) > 0)
-                    o.Add(Hard(f, PreviewClear, overlay, $"the modal's floating preview covers {(kept.Area == ModalPreviewAnchorArea ? "the card it previews" : "one of the modal's buttons")}"));
+                    o.Add(Hard(f, PreviewClear, overlay, $"the modal's floating preview covers {(kept.Area == ModalPreviewAnchorArea ? "the card it previews" : kept.Area == ModalHeadingArea ? "the modal's heading or instruction" : "one of the modal's buttons")}"));
         }
         foreach (var backs in f.Nodes.Where(n => n.Area == "hidden-hand"))
         foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.Zone == BoardZone.Battlefield))

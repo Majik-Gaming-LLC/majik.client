@@ -93,6 +93,12 @@ public class LayoutAuditRulesTests
     }
 
     [Fact]
+    public void ModalPreview_CoveringTheHeadingOrInstruction_IsAHardFinding() =>
+        Check(ModalArea(LayoutAuditRules.ModalPreviewOverlayArea, new Box(500, 60, 340, 475)),
+                ModalArea(LayoutAuditRules.ModalHeadingArea, new Box(100, 60, 700, 40)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Severity == Severity.Hard && f.Detail.Contains("heading"));
+
+    [Fact]
     public void ModalPreview_RunningOffTheWindow_IsAHardFinding() =>
         Check(ModalArea(LayoutAuditRules.ModalPreviewOverlayArea, new Box(1200, 600, 340, 475)))
             .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Detail.Contains("off the window"));

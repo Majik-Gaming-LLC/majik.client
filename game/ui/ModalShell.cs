@@ -93,7 +93,7 @@ public partial class ModalShell : Control
         AddChild(center);
         // #149: the same floating preview as on the board, over the modal's panel: beside the hovered
         // card, never over it or the modal's buttons (PreviewPlacement).
-        _preview = new PreviewPanel { KeepClear = ButtonRects, AnchorRect = Majik.Client.Game.Scenes.Match.AnchorRect }.Full();
+        _preview = new PreviewPanel { KeepClear = () => ButtonRects().Concat(HeadingRects()), AnchorRect = Majik.Client.Game.Scenes.Match.AnchorRect }.Full();
         AddChild(_preview);
     }
 
@@ -126,6 +126,11 @@ public partial class ModalShell : Control
     public IEnumerable<Rect2> ButtonRects() =>
         FindChildren("*", nameof(BaseButton), true, false).OfType<BaseButton>()
             .Where(b => b.IsVisibleInTree() && !b.IsQueuedForDeletion()).Select(b => b.GetGlobalRect());
+
+    /// <summary>The modal's visible words above its body (eyebrow, title, instruction), global: the player reads
+    /// them to answer, so the preview never covers them either (#149).</summary>
+    public IEnumerable<Rect2> HeadingRects() =>
+        new[] { _eyebrow, _title, _sub }.Where(l => l.IsVisibleInTree() && l.Text.Length > 0).Select(l => l.GetGlobalRect());
 
     private readonly ColorRect _scrim;
 
