@@ -5,14 +5,16 @@ using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Session;
 using Majik.Client.Session.Online;
+using Majik.Client.Session.Online.Lobbies;
 using Majik.Client.Ui.Layout;
+using Majik.Client.Ui.Online;
 
 namespace Majik.Client.Game.Autoload;
 
-/// <summary>Screen scene paths.</summary>
-/// <summary>What deck select starts.</summary>
-public enum DeckSelectMode { Bot, Host, Join }
+/// <summary>What deck select starts: a game against the bot, or the Play online screen.</summary>
+public enum DeckSelectMode { Bot, Online }
 
+/// <summary>Screen scene paths.</summary>
 public static class Screens
 {
     public const string MainMenu = "res://scenes/MainMenu.tscn";
@@ -21,6 +23,7 @@ public static class Screens
     public const string Match = "res://scenes/Match.tscn";
     public const string GameOver = "res://scenes/GameOver.tscn";
     public const string Lobby = "res://scenes/Lobby.tscn";
+    public const string PlayOnline = "res://scenes/PlayOnline.tscn";
 }
 
 /// <summary>How a game ended, kept for the game-over screen after the session is gone.</summary>
@@ -196,7 +199,7 @@ public partial class SessionHost : Node
 
     private void Golden()
     {
-        if (Args.Has("online"))
+        if (Args.Get("online") == "")
         {
             GD.PrintErr("[golden] refused: golden captures run offline only (baselines must never contain card art).");
             CallDeferred(MethodName.Quit, 2);
@@ -280,19 +283,51 @@ public partial class SessionHost : Node
     /// <summary>Why hosting or joining failed, for the lobby.</summary>
     public string? OnlineError { get; private set; }
 
+    /// <summary>The game is public or private through the lobby service (null: Direct connect).</summary>
+    public LobbyVisibility? HostingVisibility { get; private set; }
+
+    /// <summary>A lobby is being opened for the game (the lobby screen says so).</summary>
+    public bool OpeningLobby => _opening != null;
+
+    /// <summary>The lobby screen shows Direct connect's paste-an-invite form (else a join in
+    /// progress or its result).</summary>
+    public bool DirectJoinForm { get; private set; }
+
+    /// <summary>Whose game is being joined, when known (a public game's host).</summary>
+    public string? JoiningHostName { get; private set; }
+
+    /// <summary>The deck chosen for online play.</summary>
+    public string? OnlineDeck => _onlineDeck;
+
     private string? _onlineDeck;
+    private Task<OnlineHost>? _opening;
+    private CancellationTokenSource? _openingStop;
+    private CancellationTokenSource? _joiningStop;
+    // The live game's lobby link when it was joined through a lobby (left when the game ends).
+    private LobbyGuestTransport? _gameLink;
 
     // The host of the last online game: after the game it may still be waiting for a guest who was
     // away at the end (it stops by itself). A new hosted game or quitting stops it at once.
     private OnlineHost? _lastHost;
 
-    /// <summary>Host a game for a friend with <paramref name="deck"/>; shows the lobby.</summary>
+    /// <summary>Show the Play online screen with <paramref name="deck"/> chosen.</summary>
+    public void PrepareOnline(string deck)
+    {
+        EndMatch();
+        CancelOnline();
+        _onlineDeck = deck;
+        GoTo(Screens.PlayOnline);
+    }
+
+    /// <summary>Direct connect: host a game on this computer's address with
+    /// <paramref name="deck"/>; shows the lobby with the invite.</summary>
     public void StartHosting(string deck)
     {
         EndMatch();
         CancelOnline();
         _lastHost?.StopLingering();
         _onlineDeck = deck;
+        HostingVisibility = null;
         try
         {
             // Debug smoke runs (--autoplay --host) may fix the port and the code.
@@ -309,35 +344,152 @@ public partial class SessionHost : Node
         GoTo(Screens.Lobby);
     }
 
-    /// <summary>Show the join form with <paramref name="deck"/> chosen.</summary>
+    /// <summary>Direct connect: show the paste-an-invite form with <paramref name="deck"/> chosen.</summary>
     public void PrepareJoining(string deck)
     {
         EndMatch();
         CancelOnline();
         _onlineDeck = deck;
         IsOnlineHost = false;
+        DirectJoinForm = true;
         GoTo(Screens.Lobby);
     }
 
-    /// <summary>Join the game an invite names.</summary>
+    /// <summary>Join the game a direct invite names.</summary>
     public void StartJoining(Invite invite)
     {
         OnlineError = null;
         Joining = OnlineGuest.JoinAsync(invite, Settings.OnlineName, _onlineDeck!);
     }
 
+    /// <summary>Join the game a pasted invite of either kind names (a lobby invite through the
+    /// lobby service, a direct one over its address) and show the lobby screen. Returns why the
+    /// text is not an invite, or null when the join started.</summary>
+    public string? StartJoining(string inviteText)
+    {
+        var pasted = PastedInvite.Read(inviteText, out var error);
+        if (pasted == null) return error;
+        if (Joining != null) return null;
+        if (pasted.Kind == InviteKind.Lobby)
+        {
+            JoinLobby(pasted.Lobby!.LobbyId, pasted.Lobby.Code, hostName: null);
+            return null;
+        }
+        OnlineError = null;
+        IsOnlineHost = false;
+        JoiningHostName = null;
+        StartJoining(pasted.Direct!);
+        ShowLobby();
+        return null;
+    }
+
+    /// <summary>Join a public game from the list.</summary>
+    public void StartJoiningLobby(LobbyListing listing) => JoinLobby(listing.LobbyId, listing.Code, listing.HostName);
+
+    private void JoinLobby(string lobbyId, string code, string? hostName)
+    {
+        EndMatch();
+        CancelOnline();
+        IsOnlineHost = false;
+        JoiningHostName = hostName;
+        var backend = OnlineServices.GetBackendAsync();
+        var name = Settings.OnlineName;
+        var deck = _onlineDeck!;
+        var stop = new CancellationTokenSource();
+        _joiningStop = stop;
+        var link = new TaskCompletionSource<LobbyGuestTransport>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Joining = Task.Run(async () =>
+        {
+            var b = await backend.ConfigureAwait(false);
+            if (b == null)
+            {
+                link.TrySetCanceled();
+                throw new OnlineConnectException(OnlineServices.UnavailableReason ?? OnlineCopy.LobbyInviteNeedsLobbies);
+            }
+            var transport = new LobbyGuestTransport(b, lobbyId, TimeProvider.System, OnlineCopy.NoLongerAvailable, OnlineCopy.EpicUnreachable);
+            link.TrySetResult(transport);
+            return await OnlineGuest.JoinAsync(transport, code, name, deck, ct: stop.Token).ConfigureAwait(false);
+        });
+        _joiningLinkTask = link.Task;
+        ShowLobby();
+    }
+
+    private Task<LobbyGuestTransport>? _joiningLinkTask;
+
+    /// <summary>Host a public or private game through the lobby service; the lobby screen says
+    /// "Opening your game…" until the lobby is up, then shows the wait (and a private game's invite).</summary>
+    public void StartHostingLobby(LobbyVisibility v)
+    {
+        EndMatch();
+        CancelOnline();
+        _lastHost?.StopLingering();
+        IsOnlineHost = true;
+        HostingVisibility = v;
+        var backend = OnlineServices.GetBackendAsync();
+        var name = Settings.OnlineName;
+        var deck = _onlineDeck!;
+        // Debug runs (--autoplay) may fix the code.
+        var code = Args.Has("autoplay") && Args.Get("code") is { Length: > 0 } fixedCode ? fixedCode : JoinCode.New();
+        var stop = new CancellationTokenSource();
+        _openingStop = stop;
+        _opening = Task.Run(async () =>
+        {
+            var b = await backend.ConfigureAwait(false)
+                ?? throw new OnlineConnectException(OnlineServices.UnavailableReason ?? OnlineCopy.EpicUnreachable);
+            LobbyHostTransport transport;
+            try { transport = await LobbyHostTransport.CreateAsync(b, v, name, code, TimeProvider.System, stop.Token).ConfigureAwait(false); }
+            catch (ArgumentException ex) { throw new OnlineConnectException(OnlineCopy.NameNeeded, ex); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { throw new OnlineConnectException(OnlineCopy.EpicUnreachable, ex); }
+            return OnlineHost.Start(new HostSettings(name, deck, Code: transport.Invite.Code), transport);
+        });
+        GoTo(Screens.Lobby);
+    }
+
+    /// <summary>Shows the lobby screen unless it is showing.</summary>
+    private void ShowLobby()
+    {
+        if (GetTree().CurrentScene?.SceneFilePath != Screens.Lobby) GoTo(Screens.Lobby);
+    }
+
     /// <summary>Stop hosting or joining (before a game started).</summary>
     public void CancelOnline()
     {
         OnlineError = null;
+        DirectJoinForm = false;
         if (Hosting is { } h) Track(h.DisposeAsync().AsTask());
         Hosting = null;
-        if (Joining is { } j) Track(j.ContinueWith(t => t.IsCompletedSuccessfully ? t.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
+        if (_opening is { } opening)
+        {
+            _openingStop?.Cancel();
+            Track(opening.ContinueWith(t => t.IsCompletedSuccessfully ? t.Result.DisposeAsync().AsTask() : Task.CompletedTask, TaskScheduler.Default).Unwrap());
+        }
+        _opening = null;
+        _openingStop = null;
+        _joiningStop?.Cancel();
+        _joiningStop = null;
+        if (Joining is { } j)
+        {
+            var link = _joiningLinkTask;
+            Track(j.ContinueWith(async t =>
+            {
+                if (t.IsCompletedSuccessfully) await t.Result.DisposeAsync().ConfigureAwait(false);
+                if (link is { IsCompletedSuccessfully: true }) await link.Result.DisposeAsync().ConfigureAwait(false);
+            }, TaskScheduler.Default).Unwrap());
+        }
+        else if (_joiningLinkTask is { IsCompletedSuccessfully: true } done) Track(done.Result.DisposeAsync().AsTask());
         Joining = null;
+        _joiningLinkTask = null;
     }
 
     private void PumpOnline()
     {
+        if (_opening is { IsCompleted: true } opened)
+        {
+            _opening = null;
+            _openingStop = null;
+            if (opened.IsCompletedSuccessfully) Hosting = opened.Result;
+            else OnlineError = opened.Exception?.GetBaseException() is OnlineConnectException oce ? oce.Message : OnlineCopy.EpicUnreachable;
+        }
         if (Hosting?.GameStarted is { IsCompleted: true } started && Session == null && _ready == null)
         {
             _lastHost = Hosting;
@@ -351,13 +503,22 @@ public partial class SessionHost : Node
         if (Joining is { IsCompleted: true } joining)
         {
             Joining = null;
+            var link = _joiningLinkTask is { IsCompletedSuccessfully: true } l ? l.Result : null;
+            _joiningLinkTask = null;
+            _joiningStop = null;
             if (joining.IsCompletedSuccessfully)
             {
                 var s = joining.Result;
+                _gameLink = link;
                 BeginOnline(s, s, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, s.HostDeck, 0));
             }
-            else OnlineError = joining.Exception?.GetBaseException() is { } ex && ex is OnlineRefusedException or OnlineConnectException
-                ? ex.Message : "Could not join the game.";
+            else
+            {
+                // A refused or failed join leaves the lobby it joined.
+                if (link != null) Track(link.DisposeAsync().AsTask());
+                OnlineError = joining.Exception?.GetBaseException() is { } ex && ex is OnlineRefusedException or OnlineConnectException
+                    ? ex.Message : "Could not join the game.";
+            }
         }
     }
 
@@ -432,7 +593,11 @@ public partial class SessionHost : Node
         {
             var ready = _ready;
             _ready = null;
-            if (_abandonStart) Track(ready.DisposeAsync().AsTask());
+            if (_abandonStart)
+            {
+                Track(ready.DisposeAsync().AsTask());
+                if (_gameLink is { } link) { _gameLink = null; Track(link.DisposeAsync().AsTask()); }
+            }
             else
             {
                 if (!_images.IsCompleted) GD.Print($"[images] starting the match before every image arrived ({CardImages.Instance?.Cached(ImageNames)})");
@@ -462,7 +627,14 @@ public partial class SessionHost : Node
         Session = null;
         ViewModel = null;
         Online = null;
-        Track(Task.Run(async () => await s.DisposeAsync().ConfigureAwait(false)));
+        // A game joined through a lobby leaves it once the session is gone.
+        var link = _gameLink;
+        _gameLink = null;
+        Track(Task.Run(async () =>
+        {
+            await s.DisposeAsync().ConfigureAwait(false);
+            if (link != null) await link.DisposeAsync().ConfigureAwait(false);
+        }));
     }
 
     private void Track(Task disposal)
@@ -495,15 +667,27 @@ public partial class SessionHost : Node
             Track(_ready.DisposeAsync().AsTask());
             _ready = null;
         }
+        if (_gameLink is { } gameLink)
+        {
+            _gameLink = null;
+            Track(gameLink.DisposeAsync().AsTask());
+        }
         if (_starting != null)
         {
             var pending = _starting;
             Track(pending.ContinueWith(t => t.IsCompletedSuccessfully ? t.Result.DisposeAsync().AsTask() : Task.CompletedTask,
                 TaskScheduler.Default).Unwrap());
         }
+        // Leaves any lobby and signs out of the online service once the games above are down.
+        var games = _disposals.ToArray();
+        Track(Task.Run(async () =>
+        {
+            await Task.WhenAll(games).ConfigureAwait(false);
+            await OnlineServices.ShutdownAsync().ConfigureAwait(false);
+        }));
         if (!Task.WaitAll(_disposals.ToArray(), TimeSpan.FromSeconds(5)))
             GD.PushWarning("A game session did not stop within 5 s; exiting anyway.");
-        else if (_disposals.Count > 0)
+        else if (games.Length > 0)
             GD.Print("[host] game session disposed; engine task ended.");
         if (Majik.Client.Game.Table.CardNode.Bakes > 0)
             GD.Print($"[faces] {Majik.Client.Game.Table.CardNode.Bakes} bakes, {Majik.Client.Game.Table.CardNode.BakeMs / Majik.Client.Game.Table.CardNode.Bakes:0.00} ms each; "

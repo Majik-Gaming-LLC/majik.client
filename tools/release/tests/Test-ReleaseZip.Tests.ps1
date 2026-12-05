@@ -39,6 +39,8 @@ $cases = [ordered]@{
     'refuse: no README'                   = @((New-TestZip noreadme (Without $alpha 'README.txt')), $false)
     'refuse: Epic zip lacks EPIC-TERMS'   = @((New-TestZip noterms (Without $epic 'EPIC-TERMS.txt')), $false)
     'refuse: Epic zip lacks PRIVACY'      = @((New-TestZip noprivacy (Without $epic 'PRIVACY.txt')), $false)
+    'refuse: Epic DLL only in data_* without terms' = @((New-TestZip nesteddll ($alpha + @{ 'data_Majik.Client.Game_windows_x86_64/EOSSDK-Win64-Shipping.dll' = 'x' })), $false)
+    'good: Epic DLL beside Majik.exe and in data_*' = @((New-TestZip epicboth ($epic + @{ 'data_Majik.Client.Game_windows_x86_64/EOSSDK-Win64-Shipping.dll' = 'x' })), $true)
     'refuse: Epic zip lacks EOS notices'  = @((New-TestZip nonotices (Without $epic 'ThirdPartyNotices/EOS/ThirdPartySoftwareNotice.txt')), $false)
     'refuse: eos-release.json inside'     = @((New-TestZip credjson ($epic + @{ 'eos-release.json' = '{}' })), $false)
     'refuse: nested eos-dev.json inside'  = @((New-TestZip credjson2 ($epic + @{ 'data/eos-dev.json' = '{}' })), $false)

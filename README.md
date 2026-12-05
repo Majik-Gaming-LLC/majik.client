@@ -17,7 +17,7 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
 
 - **Play against the bot**: pick one of the built-in decks, then the bot's deck. The bot uses the
   heuristic policy. Every prompt the engine raises has a screen.
-- **Play a friend**: see below.
+- **Play online**: see below.
 - **Decks**: the built-in decks only (25 archetypes, for example Burn, Prowess, Yawgmoth, Boros
   Energy, Affinity, Azorius Control). There is no deck builder yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
@@ -27,17 +27,24 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
   shows the log. Tab or an arrow key moves focus between cards you can act on, Enter acts on the
   focused card.
 
-### Play a friend
+### Play online
 
 One player hosts, the other joins. The host's client runs the game and the guest's client shows
 its own seat of it, so the host's computer holds the whole game: play with people you trust.
 
 - **Both** need the same build. The handshake compares the client version and a fingerprint of the
   engine and card pool, and refuses a mismatch with a readable reason.
-- **Host:** Play a friend > Host a game > pick a deck. The lobby shows an invite per address of
+- **Play online** (main menu) > your name > pick a deck > the Play online screen: the public games
+  of players on the same version (Join), Host a public game, Host a private game (shows an invite to
+  copy, `majik://eos/...#CODE`), Join with an invite (either kind) and Direct connect (advanced).
+  Public and private games need a build made with Epic's SDK (`EOS_SDK_DIR`, see CLAUDE.md); other
+  builds show Direct connect only. Settings > Hide my IP address (slower) sends those games through
+  the relay.
+- **Direct connect, host:** Direct connect > Host on this computer. The lobby shows an invite per address of
   that computer, `address:port#code` (for example `100.101.1.2:42420#K7FQ2M`: a six-character
   random code), Tailscale and ZeroTier addresses first. Send one to your friend.
-- **Join:** Play a friend > Join a game > pick a deck > paste the invite.
+- **Direct connect, join:** Direct connect > Join with an address > paste the invite (or paste it
+  in Join with an invite).
 - **Reaching each other:** the easiest way is Tailscale (or ZeroTier) on both computers, using the
   host's Tailscale address. Otherwise the host forwards TCP port 42420 (setting `online.port`) on
   their router and shares their public address. Windows may ask the host to allow Majik on the
@@ -118,12 +125,13 @@ Command-line switches (after `--`):
 | `--offline` | Never contact Scryfall; cached images only. |
 | `--resolution=WxH` | Window size, e.g. `1280x720`. |
 | `--autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active\|passive] [--games=N] [--delay-ms=40] [--timeout-s=90] [--shots=dir]` | Smoke run: walks menu, deck select, match and game over, answering every prompt with `SimplePromptAnswerer` through the real view model and scenes. Exit 0 on success; 1 exception, 2 unanswerable prompt, 3 engine fault, 4 no progress, 5 refused answers. |
-| `--autoplay --host [--port=N] [--code=X] [--deck=D]` / `--autoplay --join=host:port#CODE [--deck=D] [--drop-at-turn=N]` | Online smoke: one process hosts (a fixed code only with `--autoplay`), another joins; each plays its seat with the scripted player. `--drop-at-turn` drops the guest's link once to exercise the resume. Exit 7: the connection never came up or the game ended on a lost link. `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N]` runs both over loopback and passes when one won and the other lost. |
+| `--autoplay --online=public\|private\|direct --host` / `--join[=invite]` `[--invite-file=path] [--fake-lobbies=N\|unavailable] [--reach] [--eos-fresh-device]` | Online through the Play online screen, every online control pressed by an injected click and the invite typed as keys. Public: the guest joins the oldest listed game. Private: the host writes its copied invite to `--invite-file` (never printed: it names a lobby id), which the guest reads. `--fake-lobbies` uses an in-memory lobby service with N games by others (or one that cannot be reached); `--reach` exits 0 once the clicked control reached the lobby screen. `--eos-fresh-device` signs in as a new Epic user with its own cache, for a second client on one PC. |
+| `--autoplay --host [--port=N] [--code=X] [--deck=D]` / `--autoplay --join=host:port#CODE [--deck=D] [--drop-at-turn=N]` | Online smoke (Direct connect, as `--online=direct`): one process hosts (a fixed code only with `--autoplay`), another joins; each plays its seat with the scripted player. `--drop-at-turn` drops the guest's link once to exercise the resume. Exit 7: the connection never came up or the game ended on a lost link. `tools/online-smoke.ps1 [-Seed N] [-DropAtTurn N]` runs both over loopback and passes when one won and the other lost. |
 | `--gallery --shots=dir [--only=name]` | Scripted boards for every modal and a stress board, captured as PNGs. |
 | `--autoplay --live[=dir] --turns=N` | Renders a scripted game for N turns and saves the first screen of each prompt kind (not staged) into `docs/screenshots/live/` (never commit them: they show card art). |
 | `--freeze-cues` | Holds every event cue (countered flash, trigger pulse, casting glow) at its peak, for screenshots. |
 | `--image-dir=path` | Use another image cache folder (debug). |
-| `--online` | Let autoplay / gallery download images (they are offline by default). |
+| `--online` | Let autoplay / gallery download images (they are offline by default). Only the bare flag: `--online=...` picks autoplay's online game. |
 | `--quit-after-s=N` | Close as if the window were closed. |
 | `--audit=dir [--audit-layer=name]` | Run the layout audit on every saved screenshot and record it in `dir/frames-<layer>.json`. With `--autoplay --audit-every [--turns=N]`: capture and audit the screen at every prompt. |
 | `--autoplay --via-ui[=mouse\|keyboard]` | Answer every prompt through the screen with real input events (visual check layer 2); exit 6 if an on-screen answer did not work. |

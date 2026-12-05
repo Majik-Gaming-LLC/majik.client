@@ -563,7 +563,8 @@ tools/export-windows.ps1                               # needs export templates 
 - A release with Epic lobbies: `export-windows.ps1 -Eos` (the single place a release gets
   `EOSSDK-Win64-Shipping.dll`; it needs `EOS_SDK_DIR` and `EOS_CREDENTIALS` set to the RELEASE
   credentials file, never the dev one). `pack-zip.ps1` then adds `EPIC-TERMS.txt` and `PRIVACY.txt`
-  (from `release/`; legal text, owner-approved before the first Epic release) and the SDK's
+  (from `release/`; legal text, approved by the owner 2026-12-04: any change to either text needs the
+  owner's review, and PRIVACY.txt must stay true of the code, so change it with the feature it describes) and the SDK's
   `ThirdPartyNotices` as `ThirdPartyNotices/EOS/`. `tools/release/Test-ReleaseZip.ps1` (run by
   `publish-release.ps1`) refuses a zip with the DLL but without any of those, and any zip containing
   an `eos-*.json` or `EosCredentials*` file. Checks: `tools/release/tests/Test-ReleaseZip.Tests.ps1`;
@@ -600,6 +601,24 @@ tools/export-windows.ps1                               # needs export templates 
   channel 0, `LimitExceeded` retried next tick; a link opens with a marker on channel 1; a closed or
   interrupted link ends the stream. `EosLobbyBackend` implements `ILobbyBackend` (a search result has
   no member list: its owner is the one known member).
+- The game references the project and defines `MAJIK_EOS` only when `EOS_SDK_DIR` is set at build
+  time (`game/Majik.Client.Game.csproj`). `autoload/OnlineServices.GetBackendAsync()` signs in on
+  first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy`
+  line naming Direct connect), without `MAJIK_EOS`, without credentials or when sign-in fails; it
+  remakes the backend when the name or Hide my IP changed. Settings > "Forget my online id" (Epic builds only,
+  `OnlineServices.ForgetOnlineIdAsync` > `Ui.Online.ForgetOnlineId`) leaves the lobbies, has Epic delete the
+  device id (`EosRuntime.ForgetDeviceIdAsync`; the id is in Epic's per-OS-user store, not in `user://eos`) and
+  deletes `user://eos`; the next sign-in is a new user. Godot loads game assemblies from memory,
+  so it resolves Epic's native library itself (next to the program, in an export's `data_*` folder,
+  in a project run's `.godot/mono/temp/bin/<config>`).
+- Screens: Main menu > Play online (name) > deck select (`DeckSelectMode.Online`) > `scenes/PlayOnline`
+  (public list from `Ui.Online.PublicGames`: oldest first, 5 s refresh plus Refresh, one search at a
+  time; Host a public / private game; Join with an invite of either kind, `PastedInvite`; Direct
+  connect modal) > `scenes/Lobby` (waiting and joining for both transports). `SessionHost`:
+  `StartHostingLobby`, `StartJoiningLobby`, `StartJoining(string)`; a joined game's
+  `LobbyGuestTransport` is disposed after its session. Scripted runs never write the OS clipboard
+  (`Lobby.Copied`). Autoplay: `--online=public|private|direct`, `--fake-lobbies`, `--reach`,
+  `--invite-file`, `--eos-fresh-device` (README).
 - Tests (`Category=Eos`, real Dev sandbox, about 90 s) are opt-in because they open Epic's P2P sockets
   (Windows Firewall prompt, #124): without `MAJIK_EOS_TESTS=1` they skip with that reason
   (`EosOptIn`):
