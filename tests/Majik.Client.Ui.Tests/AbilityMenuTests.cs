@@ -151,6 +151,8 @@ public sealed class AbilityMenuTests
     public void AnAbilityWord_IsNotPartOfTheCost()
     {
         AbilityMenu.ShortCost("Threshold — {R}, {T}, Sacrifice this land", "Barbarian Ring").Should().Be("{R}, {T}, Sacrifice this land");
+        AbilityMenu.ShortCost("Landfall — {2}, {T}", "Some Card").Should().Be("{2}, {T}");
+        AbilityMenu.ShortCost("Metalcraft — {T}, Remove a +1/+1 counter from this creature", "Some Card").Should().Be("{T}, Remove a +1/+1 counter");
         AbilityMenu.ShortCost("{1}, {T}, Sacrifice this land", "Horizon Canopy").Should().Be("{1}, {T}, Sacrifice this land");
     }
 
