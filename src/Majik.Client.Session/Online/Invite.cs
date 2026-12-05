@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using Majik.Client.Session.Online.Lobbies;
 
 namespace Majik.Client.Session.Online;
 
@@ -101,5 +102,17 @@ public sealed record Invite(string Host, int Port, string Code)
     {
         error = message;
         return false;
+    }
+}
+
+/// <summary>Reads a pasted invite of either kind: a lobby invite ("majik://eos/&lt;id&gt;#CODE")
+/// or a direct one ("majik://100.101.1.2:42420#CODE", as <see cref="Invite.TryParse"/> reads it).</summary>
+public static class InviteText
+{
+    public static bool TryParse(string? text, out Invite? direct, out LobbyInvite? lobby, out string? error)
+    {
+        direct = null;
+        lobby = null;
+        return LobbyInvite.Looks(text) ? LobbyInvite.TryParse(text, out lobby, out error) : Invite.TryParse(text, out direct, out error);
     }
 }

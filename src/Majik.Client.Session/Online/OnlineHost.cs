@@ -7,7 +7,8 @@ using Majik.Core.Api.Dtos;
 namespace Majik.Client.Session.Online;
 
 /// <summary>What the host chose: their name, their deck and the port (TCP hosting only).</summary>
-/// <param name="Code">A fixed join code (debug smoke runs only); null makes a random one.</param>
+/// <param name="Code">A fixed join code (a lobby publishes it before hosting starts; debug smoke
+/// runs); null makes a random one.</param>
 public sealed record HostSettings(string Name, string Deck, int Port = WireConstants.DefaultPort, int? Seed = null, string? Code = null);
 
 /// <summary>A hosted game once a friend has joined: the host plays <see cref="HostSession"/>.</summary>
