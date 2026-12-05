@@ -832,6 +832,11 @@ public partial class Match : Control
             _controller.Primary();
             GetViewport().SetInputAsHandled();
         }
+        else if (key.Keycode == Key.F6 && !key.CtrlPressed && !key.AltPressed && !key.ShiftPressed)
+        {
+            ToggleYield();
+            GetViewport().SetInputAsHandled();
+        }
         else if (key.Keycode == Key.L && !key.CtrlPressed && !key.AltPressed)
         {
             _logCollapsed = !_logCollapsed;
@@ -844,6 +849,24 @@ public partial class Match : Control
             else _controller.Cancel();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    /// <summary>F6 (#150): yield until my next turn; per match, never saved.</summary>
+    public TurnYield Yield { get; } = new();
+
+    /// <summary>Turn the yield on or off (F6 or its button) and show it; turning it on passes a priority window shown now.</summary>
+    public void ToggleYield()
+    {
+        Yield.Toggle(Vm.View);
+        if (_controller is PriorityController priority && Yield.On) priority.YieldNow();
+        else _controller.Refresh();
+    }
+
+    /// <summary>Gallery (#150): the yield is on.</summary>
+    public void DebugYield()
+    {
+        if (!Yield.On) Yield.Toggle(Vm.View);
+        _controller.Refresh();
     }
 
     private VBoxContainer _stackCol = null!;

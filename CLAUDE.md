@@ -213,6 +213,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   same rule applies, so with nothing else to cast or activate the client passes for you (a cast
   never needs a second click); with something castable it stops on "Resolve"; Full control
   always stops.
+  F6 yield (#150, `Ui.Interaction.TurnYield`, `Match.Yield` / `ToggleYield`, per match, never saved): F6 or the "Yield · F6"
+  button next to Full control (it reads "Yielding" while on) passes every plain priority window until the first priority of
+  your next turn, even with something to cast, Full control or a phase stop (`PriorityController.YieldNow`). Any prompt that is
+  not a priority pass (blockers, targets, choices) is shown and leaves the yield on; the next turn's first priority turns it
+  off and is shown. F6 or a click turns it off. Scripted: `--autoplay --clicks --yield` presses F6 once per game from turn 2
+  through `UiInput` (`Yield(F6)` in the exercised list); guard `TurnYieldInAGameTests` (FullGame). Gallery 45k.
 - Cast options (CR 601.2b, `LegalActionsDto.CastOptions`, `PriorityPrompt.OptionsFor` /
   `CastableFrom`): `Ui.Interaction.CastChoice` reads them; one way casts at once with its id
   (`Intents.Cast(id, optionId)`), several ways open a "How do you cast it?" sheet with the
