@@ -60,8 +60,11 @@ public static partial class OptionalChoice
         if (mark <= 0) return null;
         var phrase = question[..mark].Trim();
         // "Overgrown Tomb: pay 2 life", "Cascade: cast X": the source, then the action.
+        // "Survival — search your library ...", "Landfall — you may ...": an ability word, then the action.
         var colon = phrase.IndexOf(": ", StringComparison.Ordinal);
-        if (colon > 0 && colon + 2 < phrase.Length && char.IsLower(phrase[colon + 2])) phrase = phrase[(colon + 2)..];
+        var dash = phrase.IndexOf(" — ", StringComparison.Ordinal);
+        if (dash > 0 && (colon < 0 || dash < colon) && dash + 3 < phrase.Length && char.IsLower(phrase[dash + 3])) phrase = phrase[(dash + 3)..];
+        else if (colon > 0 && colon + 2 < phrase.Length && char.IsLower(phrase[colon + 2])) phrase = phrase[(colon + 2)..];
         phrase = Asking().Replace(phrase, "");
         var cut = Connective().Match(phrase);
         if (cut.Success && cut.Index > 0) phrase = phrase[..cut.Index];

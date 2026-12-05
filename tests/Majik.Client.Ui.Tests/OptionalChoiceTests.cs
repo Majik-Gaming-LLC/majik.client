@@ -29,6 +29,8 @@ public class OptionalChoiceTests
     [InlineData("Search your library for a basic land card?", "Search your library", "Don't search")]
     [InlineData("Solemn Simulacrum: search your library for a basic land card?", "Search your library", "Don't search")]
     [InlineData("Cascade: cast Ardent Plea without paying its mana cost?", "Cast Ardent Plea", "Don't cast")]
+    [InlineData("Survival — search your library for a card to mill?", "Search your library", "Don't search")]
+    [InlineData("Landfall — you may draw a card?", "Draw a card", "Don't draw")]
     [InlineData("Keep Island on top of your library?", "Keep Island", "Don't keep")]
     [InlineData("Exile a colorless card (MV 7+) from your hand to imprint on Chrome Mox?", "Exile a colorless card", "Don't exile")]
     [InlineData("Mill 3 cards?", "Mill 3 cards", "Don't mill")]
