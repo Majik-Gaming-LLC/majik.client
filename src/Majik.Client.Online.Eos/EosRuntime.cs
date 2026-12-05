@@ -90,6 +90,27 @@ public sealed class EosRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>Has Epic delete this OS user's device id (Epic keeps it in its own per-user store,
+    /// not in the cache folder), so the next <see cref="StartAsync"/> makes a new one and gets a
+    /// new user. Signs nobody in and creates nothing; an id that does not exist is not an error.
+    /// Dispose any runtime of this process first: its login would keep using the old user.
+    /// Throws <see cref="InvalidOperationException"/> when the build has no credentials and
+    /// <see cref="EosException"/> when Epic refuses.</summary>
+    public static async Task ForgetDeviceIdAsync(string cacheDirectory, CancellationToken ct)
+    {
+        if (!CredentialsAvailable) throw new InvalidOperationException("This build has no online service credentials.");
+        if (!Path.IsPathFullyQualified(cacheDirectory))
+            throw new ArgumentException("The cache directory must be an absolute path.", nameof(cacheDirectory));
+        Directory.CreateDirectory(cacheDirectory);
+        var runtime = new EosRuntime(new EosOptions(cacheDirectory, "Player", HideIp: false, FreshDevice: false));
+        try
+        {
+            await runtime.RunAsync(runtime.CreatePlatform).WaitAsync(ct).ConfigureAwait(false);
+            await runtime.DeleteDeviceIdAsync(ct).ConfigureAwait(false);
+        }
+        finally { await runtime.DisposeAsync().ConfigureAwait(false); }
+    }
+
     /// <summary>Runs <paramref name="onEosThread"/> on the EOS thread.</summary>
     public Task<T> RunAsync<T>(Func<T> onEosThread)
     {

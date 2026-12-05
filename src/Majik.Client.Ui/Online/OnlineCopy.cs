@@ -22,6 +22,10 @@ public static class OnlineCopy
     public const string Listed = "Your game is in the public list. Anyone on this version of Majik can join.";
     public const string PrivateNote = "Only someone with this invite can join.";
     public const string HideIp = "Hide my IP address (slower)";
+    public const string ForgetOnlineId = "Forget my online id";
+    public const string OnlineIdForgotten = "Your online id was forgotten. A new one is made the next time you play online.";
+    public const string OnlineIdNotForgotten = "Could not forget your online id. Check your internet connection and try again.";
+    public const string OnlineIdCacheLeft = "Your online id was forgotten, but its cache folder could not be deleted. Close Majik and delete the eos folder in Majik's user data folder.";
     public const string LobbyInviteNeedsLobbies = "This invite needs the online service, which this version cannot reach. Ask your friend for a Direct connect invite.";
     public const string InvitePlaceholder = "Paste an invite: majik://eos/...#K7FQ2M or 100.101.1.2:42420#K7FQ2M";
 

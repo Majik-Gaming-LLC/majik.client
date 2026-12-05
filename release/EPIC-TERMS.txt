@@ -1,11 +1,8 @@
-Majik end-user terms (builds with online matchmaking through Epic)
-
-DRAFT FOR THE OWNER'S REVIEW BEFORE THE FIRST RELEASE WITH EPIC. This is legal text and not
-legal advice. Remove this paragraph when it has been approved.
+Majik end-user terms (builds with online play through Epic)
 
 Majik is free software. Its source code is licensed under the Apache License 2.0 (see LICENSE and
 NOTICE). This build also includes software components provided by Epic Games, Inc. or its
-affiliates ("Epic Materials"), used under licence from Epic to provide online matchmaking and
+affiliates ("Epic Materials"), used under licence from Epic to provide online play and
 connectivity. The Epic Materials are not covered by the Apache License and may not be extracted
 from Majik or used separately. Epic's notices for them are in ThirdPartyNotices/EOS/.
 

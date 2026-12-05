@@ -176,6 +176,9 @@ public partial class Gallery : Node
         // Every button variant in every state (#28), over the main menu.
         _ends.Add(("85-buttons", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new ButtonGallery())));
         _ends.Add(("85b-buttons-small", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new ButtonGallery { Part = 1 })));
+        // Settings in a build without Epic and in one with it (the extra button), whichever this build is.
+        _ends.Add(("86-settings", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new Majik.Client.Game.Ui.SettingsModal(epicBuild: false))));
+        _ends.Add(("86b-settings-epic", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new Majik.Client.Game.Ui.SettingsModal(epicBuild: true))));
         _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect), null));
         _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
             n => ((Scenes.DeckSelect)n).FilterBy(Majik.Client.Presentation.Decks.DeckArchetype.Combo)));
