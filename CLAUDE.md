@@ -549,7 +549,8 @@ tools/export-windows.ps1                               # needs export templates 
 - A release with Epic lobbies: `export-windows.ps1 -Eos` (the single place a release gets
   `EOSSDK-Win64-Shipping.dll`; it needs `EOS_SDK_DIR` and `EOS_CREDENTIALS` set to the RELEASE
   credentials file, never the dev one). `pack-zip.ps1` then adds `EPIC-TERMS.txt` and `PRIVACY.txt`
-  (from `release/`; legal text, owner-approved before the first Epic release) and the SDK's
+  (from `release/`; legal text, approved by the owner 2026-12-04: any change to either text needs the
+  owner's review, and PRIVACY.txt must stay true of the code, so change it with the feature it describes) and the SDK's
   `ThirdPartyNotices` as `ThirdPartyNotices/EOS/`. `tools/release/Test-ReleaseZip.ps1` (run by
   `publish-release.ps1`) refuses a zip with the DLL but without any of those, and any zip containing
   an `eos-*.json` or `EosCredentials*` file. Checks: `tools/release/tests/Test-ReleaseZip.Tests.ps1`;
@@ -590,7 +591,10 @@ tools/export-windows.ps1                               # needs export templates 
   time (`game/Majik.Client.Game.csproj`). `autoload/OnlineServices.GetBackendAsync()` signs in on
   first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy`
   line naming Direct connect), without `MAJIK_EOS`, without credentials or when sign-in fails; it
-  remakes the backend when the name or Hide my IP changed. Godot loads game assemblies from memory,
+  remakes the backend when the name or Hide my IP changed. Settings > "Forget my online id" (Epic builds only,
+  `OnlineServices.ForgetOnlineIdAsync` > `Ui.Online.ForgetOnlineId`) leaves the lobbies, has Epic delete the
+  device id (`EosRuntime.ForgetDeviceIdAsync`; the id is in Epic's per-OS-user store, not in `user://eos`) and
+  deletes `user://eos`; the next sign-in is a new user. Godot loads game assemblies from memory,
   so it resolves Epic's native library itself (next to the program, in an export's `data_*` folder,
   in a project run's `.godot/mono/temp/bin/<config>`).
 - Screens: Main menu > Play online (name) > deck select (`DeckSelectMode.Online`) > `scenes/PlayOnline`

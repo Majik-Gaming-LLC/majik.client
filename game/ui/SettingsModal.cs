@@ -8,7 +8,9 @@ namespace Majik.Client.Game.Ui;
 /// <summary>Settings: motion, mana payment, card images, hiding your address online. Saved when closed.</summary>
 public partial class SettingsModal : ModalShell
 {
-    public SettingsModal()
+    /// <param name="epicBuild">Whether to show the Epic-only controls; null means this build's own
+    /// (<see cref="OnlineServices.InBuild"/>). The gallery sets it to show both looks in any build.</param>
+    public SettingsModal(bool? epicBuild = null)
     {
         var host = SessionHost.Instance;
         var s = host.Settings;
@@ -30,6 +32,24 @@ public partial class SettingsModal : ModalShell
         }, 48);
         Body.AddChild(HBox(14, clear, status));
         status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        if (epicBuild ?? OnlineServices.InBuild)
+        {
+            var forgetStatus = Label("", V.Muted);
+            forgetStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            forgetStatus.CustomMinimumSize = new Vector2(PanelWidth - 80, 0);
+            Button? forget = null;
+            forget = Button(Majik.Client.Ui.Online.OnlineCopy.ForgetOnlineId, V.Secondary, async () =>
+            {
+                forget!.Disabled = true;
+                forgetStatus.Text = "Working, please wait.";
+                var line = await OnlineServices.ForgetOnlineIdAsync();
+                if (!IsInstanceValid(this)) return;
+                forgetStatus.Text = line;
+                forget.Disabled = false;
+            }, 48);
+            Body.AddChild(forget);
+            Body.AddChild(forgetStatus);
+        }
         AddButton("Done", V.Primary, Done);
         FocusFirstButton();
     }

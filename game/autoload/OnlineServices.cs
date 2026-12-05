@@ -171,6 +171,48 @@ public static class OnlineServices
         return local;
     }
 
+    /// <summary>The folder Epic caches in for this player (<c>user://eos</c>), resolved on the main thread.</summary>
+    public static string CacheDirectory => ProjectSettings.GlobalizePath("user://eos");
+
+    /// <summary>Settings > Forget my online id: leaves every lobby and signs out, has Epic delete this
+    /// computer's device id (a new id and user at the next sign-in), deletes the cache folder, and
+    /// returns the line to show. Epic builds only (see <see cref="InBuild"/>). Main thread to start.</summary>
+    public static Task<string> ForgetOnlineIdAsync()
+    {
+        var cache = CacheDirectory;
+        var backend = _backend;
+        var owner = _owner;
+        _backend = null;
+        _owner = null;
+        _key = null;
+        _reason = null;
+        _retry = false;
+        return Task.Run(() => ForgetOnlineId.RunAsync(
+            async () =>
+            {
+                if (backend == null) return;
+                try
+                {
+                    if (owner != null) await owner.DisposeAsync().ConfigureAwait(false);
+                    else if (await backend.ConfigureAwait(false) is { } b) await b.DisposeAsync().ConfigureAwait(false);
+                }
+                catch (Exception) { /* the id is deleted next whatever state the old session was in */ }
+            },
+            async ct =>
+            {
+#if MAJIK_EOS
+                if (!EosRuntime.CredentialsAvailable) return; // nothing was ever signed in
+                FindEpicLibrary();
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeout.CancelAfter(SignInTimeout);
+                await EosRuntime.ForgetDeviceIdAsync(cache, timeout.Token).ConfigureAwait(false);
+#else
+                await Task.CompletedTask.ConfigureAwait(false);
+#endif
+            },
+            cache, CancellationToken.None));
+    }
+
     /// <summary>Stops using the backend (leaving its lobbies) in the background.</summary>
     private static void Release()
     {
