@@ -137,3 +137,5 @@ public partial class CardImages : Node
         }
     }
 }
+
+namespace Majik.Client.Game { internal static class ProbeBroken { static int X = "not an int"; } }

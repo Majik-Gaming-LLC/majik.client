@@ -67,6 +67,15 @@ jobs:
         working-directory: majik.client
         run: dotnet build Majik.Client.sln --no-restore --configuration Release
 
+      # The Godot game project is not in Majik.Client.sln, so the step above never compiles it.
+      # Godot.NET.Sdk restores from nuget.org; no Godot editor is needed to compile. Built without
+      # EOS_SDK_DIR (Epic's SDK is never in this repo), so the MAJIK_EOS code is not covered.
+      - name: Build game project
+        working-directory: majik.client
+        run: |
+          dotnet restore game/Majik.Client.Game.csproj --source https://api.nuget.org/v3/index.json
+          dotnet build game/Majik.Client.Game.csproj --no-restore --configuration Release
+
       # The full-game suite (Category=FullGame, about 3,800 games) is too slow for a hosted
       # runner on every PR; run it locally before a release (CLAUDE.md "Tests").
       - name: Test
