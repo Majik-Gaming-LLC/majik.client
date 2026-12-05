@@ -64,7 +64,7 @@ public partial class Gallery : Node
                 match.DebugStage();
                 if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
                 if (DemoBoards.Clicks.TryGetValue(_scenes[_index].Name, out var click)) match.DebugClick(click);
-                if (DemoBoards.Yields.Contains(_scenes[_index].Name)) match.DebugYield();
+                if (DemoBoards.ModalHovers.TryGetValue(_scenes[_index].Name, out var tile)) match.DebugModalHover(tile);
                 if (DemoBoards.Cues.TryGetValue(_scenes[_index].Name, out var cue))
                 {
                     // An event arrives with the next state; the cue is captured mid-animation
@@ -393,8 +393,8 @@ public static class DemoBoards
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
 
-    /// <summary>Scenes shown with the F6 yield on (#150).</summary>
-    public static HashSet<string> Yields { get; } = new();
+    /// <summary>Scenes that hover the nth card of the open modal (#149): its large preview shows beside it.</summary>
+    public static Dictionary<string, int> ModalHovers { get; } = new();
 
     /// <summary>Events seeded before a scene's prompt (the log the mockup shows at that moment).</summary>
     public static Dictionary<string, IReadOnlyList<EventDto>> Logs { get; } = new();
@@ -566,6 +566,49 @@ public static class DemoBoards
             Candidates = pile,
         });
 
+        // #149: the large preview beside the hovered card in every card-picking modal.
+        var manyNames = new[] { "Lightning Bolt", "Lava Dart", "Consider", "Expressive Iteration", "Mishra's Bauble", "Fiery Impulse", "Manamorphose", "Opt",
+            "Shock", "Burst Lightning", "Chain Lightning", "Rift Bolt", "Skewer the Critics", "Light Up the Stage", "Unholy Heat", "Fireblast", "Sleight of Hand" };
+        var manyLib = fetchable.Concat(manyNames.Select(n => C(n, "{R}", ["Instant"])))
+            .Concat(Enumerable.Range(0, 12).Select(_ => Land("Mountain", "R"))).Concat(Enumerable.Range(0, 6).Select(_ => Land("Steam Vents", "UR"))).ToList();
+        ModalHovers["35e-library-search-many-preview"] = 9;
+        yield return ("35e-library-search-many-preview", board, P(me, "ChooseLibraryPickCommand") with
+        {
+            Label = "Search for a Mountain or Island card",
+            Candidates = fetchable.Concat(manyLib.Where(c => c.Name is "Mountain" or "Steam Vents")).ToList(),
+            LibraryView = manyLib,
+        });
+        ModalHovers["35f-library-search-first-preview"] = 0;
+        yield return ("35f-library-search-first-preview", board, P(me, "ChooseLibraryPickCommand") with
+        {
+            Label = "Search for a Mountain or Island card",
+            Candidates = fetchable,
+            LibraryView = lib,
+        });
+        ModalHovers["30b-modal-piles-scry-preview"] = 1;
+        yield return ("30b-modal-piles-scry-preview", board, P(me, "ChooseScryCommand") with
+        {
+            ScryView = [C("Lightning Bolt", "{R}", ["Instant"]), C("Mountain", "", ["Land"]), C("Fiery Impulse", "{R}", ["Instant"])],
+        });
+        ModalHovers["31b-modal-piles-surveil-preview"] = 0;
+        yield return ("31b-modal-piles-surveil-preview", board, P(me, "ChooseSurveilCommand") with
+        {
+            SurveilView = [C("Manamorphose", "{1}{R/G}", ["Instant"]), C("Mountain", "", ["Land"])],
+        });
+        ModalHovers["36e-modal-row-reveal-preview"] = 2;
+        yield return ("36e-modal-row-reveal-preview", board, P(me, "ChooseFromRevealedCommand") with
+        {
+            RevealView = new RevealView(revealed, new HashSet<Guid> { revealed[0].InstanceId, revealed[2].InstanceId }, true, "Put a revealed card into your hand"),
+        });
+        ModalHovers["38b-modal-piles-split-preview"] = 3;
+        yield return ("38b-modal-piles-split-preview", board, P(me, "ChoiceCommand") with
+        {
+            Label = "Separate these cards into two piles",
+            ChoiceView = new ChoiceViewDto("SplitIntoPiles", 0, pile.Length),
+            ChoiceOptions = pile.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            Candidates = pile,
+        });
+
         // Number entry.
         yield return ("39-number-x", board, P(me, "ChooseXCommand") with { MinX = 0, MaxX = 3 });
         // X paid in life (Toxic Deluge, CR 119.4): the engine gives no bound; the words say life.
@@ -702,12 +745,25 @@ public static class DemoBoards
             new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]),
         ]) with { PriorityPlayerId = bot };
         yield return ("45-stack-targets-bot-deciding", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
-        // #150: F6 yield on while the bot acts: the cluster shows "Yielding" with its key.
-        DemoBoards.Yields.Add("45k-yield-on-bot-turn");
-        yield return ("45k-yield-on-bot-turn", targetedStack, new PromptDto(Game, bot, ["PassPriorityCommand"]));
         // The bot's Lightning Bolt aimed at you: the arrow stops at your life sphere, clear of your name.
         var boltAtYou = State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")])]);
         yield return ("45b-stack-targets-you", boltAtYou, P(me, "PassPriorityCommand"));
+        // #148: one scene per kind of target a stack entry can point at. Each arrow starts at its stack
+        // entry and ends on the exact target (audit rule arrow-on-target).
+        yield return ("45c-stack-target-opponent-player", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart", [new TargetRefDto(bot, "Player")])]), P(me, "PassPriorityCommand"));
+        yield return ("45d-stack-target-opponent-creature", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(guide.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45e-stack-target-opponent-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(oppLands[0].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45f-stack-target-your-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(myLands[3].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        var pileCard = C("Lightning Bolt", "{R}", ["Instant"]);
+        yield return ("45g-stack-target-card-in-pile", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(pileCard.InstanceId, "Card")])],
+            myGrave: [pileCard]), P(me, "PassPriorityCommand"));
+        var counterTarget = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")]);
+        yield return ("45h-stack-target-stack-entry", State(stack:
+            [counterTarget, new StackObjectDto(Guid.NewGuid(), "Spell", me, "Counterspell", [new TargetRefDto(counterTarget.Id, "StackObject")])]), P(me, "PassPriorityCommand"));
+        var oppHeld = C("Searing Blaze", "{R}{R}", ["Instant"]);
+        yield return ("45i-stack-target-card-in-opponent-hand", State(oppHandCards: [Hidden(), Hidden(), oppHeld, Hidden(), Hidden()],
+            stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(oppHeld.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45j-stack-target-hand-edge", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(slickshot.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
 
         // The bot mid-cast: its spell is the top entry with the target chosen so far; nobody
         // holds priority (the engine waits on the bot's target choice).

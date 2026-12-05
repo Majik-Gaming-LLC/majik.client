@@ -166,6 +166,19 @@ public partial class BoardView : Control
 
     public CardNode? NodeOf(Guid key) => _nodes.TryGetValue(key, out var n) && !n.Leaving ? n : null;
 
+    /// <summary>Where a card rests, as drawn (its placement turned by its rotation: the bounding box), in this
+    /// control's coordinates; what a stack arrow starts on and ends on (#148).</summary>
+    public Rect2? RectOf(Guid key)
+    {
+        if (NodeOf(key) is not { Target: { } p }) return null;
+        var centre = new Vector2(p.Rect.CentreX, p.Rect.CentreY);
+        var turn = Mathf.DegToRad(p.RotationDegrees);
+        var half = new Vector2(p.Rect.Width, p.Rect.Height) / 2;
+        var corners = new[] { new Vector2(-half.X, -half.Y), new Vector2(half.X, -half.Y), new Vector2(-half.X, half.Y), half }.Select(c => centre + c.Rotated(turn)).ToList();
+        var min = new Vector2(corners.Min(c => c.X), corners.Min(c => c.Y));
+        return new Rect2(min, new Vector2(corners.Max(c => c.X), corners.Max(c => c.Y)) - min);
+    }
+
     /// <summary>Centre of a card's resting place in this control's coordinates.</summary>
     public Vector2? CentreOf(Guid key) => NodeOf(key) is { } n ? n.RestCentre ?? n.Position + n.PivotOffset : null;
 

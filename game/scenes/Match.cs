@@ -650,7 +650,7 @@ public partial class Match : Control
 
     // The hovered card where it settles (a hand card rises and grows on hover), as drawn: its
     // layout target turned by its rotation, in global coordinates, with its glow ring.
-    private static Rect2 AnchorRect(Control c)
+    public static Rect2 AnchorRect(Control c)
     {
         if (c is not CardNode { Target: { } target } card || card.GetParent() is not CanvasItem parent) return Drawn(c);
         var r = target.Rect;
@@ -677,7 +677,25 @@ public partial class Match : Control
     /// <summary>The action cluster, global (layout audit, #77).</summary>
     public Rect2 ClusterRect => Cluster.GetGlobalRect();
 
-    public string? AreaName(Control c) => c == _preview.Card ? "preview" : c == _log ? "log" : null;
+    public string? AreaName(Control c) => c == _preview.Card || ModalShells().Any(m => m.Preview.Card == c) ? "preview" : c == _log ? "log" : null;
+
+    /// <summary>The open modals (not those fading out).</summary>
+    public IEnumerable<ModalShell> ModalShells() => ModalLayer.GetChildren().OfType<ModalShell>().Where(m => !m.HasMeta(ModalShell.ClosingMeta));
+
+    // A rebuilt modal frees its old tiles at the end of the frame: they are still in the tree until then.
+    private static bool Freed(Node n)
+    {
+        for (var x = n; x != null; x = x.GetParent())
+            if (x.IsQueuedForDeletion()) return true;
+        return false;
+    }
+
+    /// <summary>Gallery (#149): hover the <paramref name="index"/>th card of the open modal.</summary>
+    public void DebugModalHover(int index)
+    {
+        var tiles = ModalShells().SelectMany(m => m.FindChildren("*", "", true, false).OfType<Majik.Client.Game.Table.Prompts.CardTile>()).Where(t => !Freed(t)).ToList();
+        if (tiles.Count > 0) tiles[Math.Clamp(index, 0, tiles.Count - 1)].DebugHover();
+    }
 
     // "On the stack" just above the top card, the info line just under it (inside the column).
     private void PlaceStackLabels()
@@ -728,24 +746,41 @@ public partial class Match : Control
         {
             var item = v.Stack[i];
             if (i != 0 && item.Id != _hoverStack) continue;
-            if (Board.CentreOf(item.Id) is not Vector2 from) continue;
+            if (Board.RectOf(item.Id) is not Rect2 from) continue;
             foreach (var t in item.Targets)
             {
                 if (t.IsHidden) continue;
-                if (t.IsPlayer)
-                {
-                    // A player: the head stops at the life sphere's top edge, clear of the name
-                    // beside it (the plate never moves for an arrow).
-                    var ring = t.Id == v.You.Id ? YourPlate.LifeRing : t.Id == v.Opponent.Id ? OppPlate.LifeRing : null;
-                    if (ring == null) continue;
-                    var edge = Centre(ring) - new Vector2(0, ring.Size.Y / 2 + Tokens.ArrowRingGap);
-                    yield return new Arrow(from, edge, Tokens.Cyan, Stop: 0);
-                    continue;
-                }
-                if (Board.CentreOf(t.Id) is Vector2 target) yield return new Arrow(from, target, Tokens.Cyan);
+                // A player: the head stops on the life sphere's edge, clear of the name beside it
+                // (the plate never moves for an arrow). Everything else: inside the target.
+                if (TargetRect(t.Id, v) is var (rect, depth, aim)) yield return Arrow.Between(from, rect, Tokens.Cyan, depth, aim);
             }
         }
     }
+
+    /// <summary>What an arrow to <paramref name="id"/> ends on, in board coordinates, and how far in its tip lies:
+    /// a player's life sphere, a card or stack entry on the board, or the pile (graveyard / exile) holding the card (#148).</summary>
+    public (Rect2 Rect, float Depth, Vector2? Aim)? TargetRect(Guid id, MatchView v)
+    {
+        if (id == v.You.Id) return PlayerRect(YourPlate);
+        if (id == v.Opponent.Id) return PlayerRect(OppPlate);
+        if (Board.RectOf(id) is Rect2 card) return (card, Majik.Client.Ui.Layout.ArrowRoute.TipDepth, null);
+        foreach (var (player, plate) in new[] { (v.You, YourPlate), (v.Opponent, OppPlate) })
+        {
+            if (player.Graveyard.Any(c => c.InstanceId == id)) return (BoardRect(plate.GraveButton), 0.5f, null);
+            if (player.Exile.Any(c => c.InstanceId == id)) return (BoardRect(plate.ExileButton), 0.5f, null);
+        }
+        return null;
+    }
+
+    // A player: the head lands on the top of the life sphere, clear of the name beside it.
+    private (Rect2, float, Vector2?) PlayerRect(PlayerPlate plate)
+    {
+        var ring = BoardRect(plate.LifeRing);
+        return (ring, 0, new Vector2(ring.GetCenter().X, ring.Position.Y));
+    }
+
+    /// <summary>A control's rect in board coordinates.</summary>
+    public Rect2 BoardRect(Control c) => new(c.GetGlobalRect().Position - Board.GetGlobalRect().Position, c.GetGlobalRect().Size);
 
     private void ShowZone(PlayerView player, string zone)
     {

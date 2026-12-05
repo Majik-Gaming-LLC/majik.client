@@ -72,6 +72,37 @@ public class LayoutAuditRulesTests
         LayoutAuditRules.Check(new AuditFrame("60-unknown-prompt", Screen, [Text("Engine prompt defect")], null))
             .Should().NotContain(f => f.Rule == LayoutAuditRules.NoDefectText);
 
+    // #149: a card-picking modal's own floating preview.
+    private static AuditNode ModalArea(string area, Box r) => new(area, AuditRole.Other, r) { Area = area };
+
+    [Fact]
+    public void ModalPreview_OnTheWindow_ClearOfItsCardAndTheButtons_Passes() =>
+        Check(ModalArea(LayoutAuditRules.ModalPreviewOverlayArea, new Box(500, 60, 340, 475)),
+                ModalArea(LayoutAuditRules.ModalPreviewAnchorArea, new Box(370, 364, 112, 153)),
+                ModalArea(LayoutAuditRules.ModalButtonArea, new Box(640, 600, 160, 56)))
+            .Should().NotContain(f => f.Rule == LayoutAuditRules.PreviewClear);
+
+    [Fact]
+    public void ModalPreview_CoveringAButtonOrItsCard_IsAHardFinding()
+    {
+        var overlay = ModalArea(LayoutAuditRules.ModalPreviewOverlayArea, new Box(500, 60, 340, 475));
+        Check(overlay, ModalArea(LayoutAuditRules.ModalButtonArea, new Box(640, 500, 160, 56)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Severity == Severity.Hard && f.Detail.Contains("button"));
+        Check(overlay, ModalArea(LayoutAuditRules.ModalPreviewAnchorArea, new Box(480, 364, 112, 153)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Detail.Contains("card it previews"));
+    }
+
+    [Fact]
+    public void ModalPreview_CoveringTheHeadingOrInstruction_IsAHardFinding() =>
+        Check(ModalArea(LayoutAuditRules.ModalPreviewOverlayArea, new Box(500, 60, 340, 475)),
+                ModalArea(LayoutAuditRules.ModalHeadingArea, new Box(100, 60, 700, 40)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Severity == Severity.Hard && f.Detail.Contains("heading"));
+
+    [Fact]
+    public void ModalPreview_RunningOffTheWindow_IsAHardFinding() =>
+        Check(ModalArea(LayoutAuditRules.ModalPreviewOverlayArea, new Box(1200, 600, 340, 475)))
+            .Should().ContainSingle(f => f.Rule == LayoutAuditRules.PreviewClear && f.Detail.Contains("off the window"));
+
     [Fact]
     public void StackAndLogColumns_MustNotIntersect()
     {
