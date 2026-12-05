@@ -1,0 +1,32 @@
+Majik privacy notice (builds with online matchmaking through Epic)
+
+DRAFT FOR THE OWNER'S REVIEW BEFORE THE FIRST RELEASE WITH EPIC. This is legal text and not
+legal advice. Remove this paragraph when it has been approved.
+
+Playing against the bot, and playing a friend by direct connection, send nothing to Epic.
+This notice is about "Find a game" (online matchmaking), which uses Epic Online Services (EOS),
+run by Epic Games, Inc.
+
+What is sent
+- When you go online, Majik asks Epic for an id that identifies this device. It is created at
+  random and stored by Epic and in a cache folder on your computer. You do not need an Epic account.
+- The display name you chose is sent to Epic with the games you host or join.
+- Epic also receives the technical data it needs to run the service, which includes your IP address.
+- Epic may process this data in the United States.
+
+Who sees what
+- Majik has no server of its own and keeps no copy of this data. The Majik authors are
+  responsible for this notice, and Epic acts as the processor of the data on their behalf.
+- The player you are matched with connects to your computer and can see your IP address. Turn on
+  "Hide my IP address" in the online settings to route the game through Epic's relay servers
+  instead; the game may then be slower.
+
+How to reset
+- To forget your online id on this computer, close Majik and delete the online cache folder inside
+  Majik's user data folder (Settings shows where that is). A new id is created next time you go
+  online.
+- To ask about data held by Epic for an id, or about anything in this notice, open an issue at
+  https://github.com/bg9m9r/majik.client/issues (do not post your id or IP address there; say
+  that you would like to be contacted and a private way will be arranged).
+
+This notice may change with new versions of Majik.

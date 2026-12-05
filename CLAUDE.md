@@ -531,8 +531,18 @@ tools/export-windows.ps1                               # needs export templates 
 ## Releasing
 
 - Bump `application/file_version` and `product_version` in `game/export_presets.cfg`, export with
-  `tools/export-windows.ps1`, zip `dist/windows/` (README.txt, LICENSE, NOTICE, Majik.exe, Majik.pck
-  and the data folder; no card images), then publish only with `tools/release/publish-release.ps1`.
+  `tools/export-windows.ps1`, zip with `tools/release/pack-zip.ps1 -Version <v>` (README.txt, LICENSE,
+  NOTICE, Majik.exe, Majik.pck and the data folder; no card images), then publish only with
+  `tools/release/publish-release.ps1` (`-DryRun` runs the zip and notes checks without `gh`).
+- A release with Epic lobbies: `export-windows.ps1 -Eos` (the single place a release gets
+  `EOSSDK-Win64-Shipping.dll`; it needs `EOS_SDK_DIR` and `EOS_CREDENTIALS` set to the RELEASE
+  credentials file, never the dev one). `pack-zip.ps1` then adds `EPIC-TERMS.txt` and `PRIVACY.txt`
+  (from `release/`; legal text, owner-approved before the first Epic release) and the SDK's
+  `ThirdPartyNotices` as `ThirdPartyNotices/EOS/`. `tools/release/Test-ReleaseZip.ps1` (run by
+  `publish-release.ps1`) refuses a zip with the DLL but without any of those, and any zip containing
+  an `eos-*.json` or `EosCredentials*` file. Checks: `tools/release/tests/Test-ReleaseZip.Tests.ps1`;
+  `tools/release/tests/Check-NoCredentials.ps1 -Zip <zip> -Log <log>` confirms no credential value is
+  in a zip or log (it prints file names only). Never commit SDK files or credentials.
 - Every release carries the trademark notice (owner rule, 2026-12-04), both in `README.txt` inside the
   zip and on the GitHub release page: "Magic: The Gathering is a trademark of Wizards of the Coast.
   Majik is not affiliated with, endorsed by or sponsored by Wizards of the Coast." The script refuses
