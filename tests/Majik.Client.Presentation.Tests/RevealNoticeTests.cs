@@ -96,6 +96,15 @@ public class RevealNoticeTests
     }
 
     [Fact]
+    public void ALookOnlyTheOpponentMaySee_ShowsNothing_EvenWhenSentUnmasked()
+    {
+        Reveal(Bot, "Secret Card", "Library", viewers: [Bot]);
+        _vm.Pump();
+
+        _vm.Reveals.Current.Should().BeNull();
+    }
+
+    [Fact]
     public void Acknowledging_WithNothingShown_DoesNothing()
     {
         _vm.AcknowledgeReveal();

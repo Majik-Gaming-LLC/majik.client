@@ -156,7 +156,7 @@ public sealed class MatchViewModel
                     SafetyNetMessage = GameLog.Str(e.Payload, "message") is { Length: > 0 } m ? m : "The game stopped making progress.";
                 Activity = EngineActivity.After(e, Activity, NameOf);
                 _resolution.See(e);
-                Reveals.Add(e);
+                Reveals.Add(e, ViewerId);
             }
             LastEvents = events;
         }

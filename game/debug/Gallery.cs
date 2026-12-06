@@ -551,12 +551,12 @@ public static class DemoBoards
         yield return ("36c-opp-hand-all-revealed", State(oppHandCards: oppKnown), P(me, "PassPriorityCommand"));
         // #164: a reveal or look waits on screen for OK (Enter, Space, Esc); it never closes on a timer.
         // The hand reveal is one event per card (CR 701.20); the look is yours alone (Mishra's Bauble).
-        Logs["36e-reveal-hand-notice"] = Events(oppKnown.Select(c =>
+        Logs["36g-reveal-hand-notice"] = Events(oppKnown.Select(c =>
             ("CardRevealedEvent", (object)new { cardId = c.InstanceId, cardName = c.Name, playerId = bot, from = "Hand", reason = "Thoughtseize" })).ToArray());
-        yield return ("36e-reveal-hand-notice", State(oppHand: 5), P(me, "PassPriorityCommand"));
-        Logs["36f-look-library-notice"] = Events(
+        yield return ("36g-reveal-hand-notice", State(oppHand: 5), P(me, "PassPriorityCommand"));
+        Logs["36h-look-library-notice"] = Events(
             ("CardRevealedEvent", new { cardId = Guid.NewGuid(), cardName = "Lightning Bolt", playerId = me, from = "Library", reason = "Mishra's Bauble", viewerIds = new[] { me } }));
-        yield return ("36f-look-library-notice", board, P(me, "PassPriorityCommand"));
+        yield return ("36h-look-library-notice", board, P(me, "PassPriorityCommand"));
         yield return ("36d-opp-hand-reveal-ended", State(oppHand: 5), P(me, "PassPriorityCommand"));
         yield return ("36-modal-row-reveal", board, P(me, "ChooseFromRevealedCommand") with
         {

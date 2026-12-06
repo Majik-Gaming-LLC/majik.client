@@ -33,7 +33,7 @@ public sealed class RevealNotices
     public int Version { get; private set; }
 
     /// <summary>Take an event in; true when it made or grew a notice.</summary>
-    public bool Add(EventDto e)
+    public bool Add(EventDto e, Guid? viewerId = null)
     {
         if (e.Type != "CardRevealedEvent") return false;
         var p = e.Payload;
@@ -41,7 +41,10 @@ public sealed class RevealNotices
         var owner = GameLog.Id(p, "playerId") ?? Guid.Empty;
         var from = GameLog.Str(p, "from") ?? "";
         var reason = GameLog.Str(p, "reason") ?? "";
-        var kind = GameLog.Prop(p, "viewerIds") is { ValueKind: System.Text.Json.JsonValueKind.Array } ? RevealKind.Look : RevealKind.Reveal;
+        var viewers = GameLog.Prop(p, "viewerIds") is { ValueKind: System.Text.Json.JsonValueKind.Array } ids ? ids : (System.Text.Json.JsonElement?)null;
+        // A look is its viewers' alone: one the viewer is not among is never shown, even if sent unmasked.
+        if (viewers is { } list && viewerId is { } me && !list.EnumerateArray().Any(v => Guid.TryParse(v.GetString(), out var g) && g == me)) return false;
+        var kind = viewers != null ? RevealKind.Look : RevealKind.Reveal;
         var name = GameLog.Str(p, "cardName") is { Length: > 0 } n ? n : "a card";
         var shown = new RevealedCard(card, name);
         Version++;
