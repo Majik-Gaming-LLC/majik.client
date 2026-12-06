@@ -556,7 +556,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
 
     // ── JSON access (property names are matched case-insensitively) ─────
 
-    private static JsonElement? Prop(JsonElement payload, string name)
+    internal static JsonElement? Prop(JsonElement payload, string name)
     {
         if (payload.ValueKind != JsonValueKind.Object) return null;
         foreach (var p in payload.EnumerateObject())

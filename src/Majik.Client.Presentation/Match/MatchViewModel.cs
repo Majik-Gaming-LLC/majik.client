@@ -75,6 +75,18 @@ public sealed class MatchViewModel
 
     private readonly Resolution _resolution = new();
 
+    /// <summary>#164: the reveals and looks shown to the viewer, each until acknowledged (never a timer).</summary>
+    public RevealNotices Reveals { get; } = new();
+
+    /// <summary>The viewer acknowledged the notice shown (OK, Enter, Space or Esc). The engine is not told:
+    /// no prompt waits on it.</summary>
+    public void AcknowledgeReveal()
+    {
+        if (Reveals.Current == null) return;
+        Reveals.Acknowledge();
+        ApplyOnOwner(() => { });
+    }
+
     /// <summary>#115: the spell or ability resolving now (CR 608.2), followed through the events; null
     /// when nothing is (a land's "pay 2 life?" at priority, a cleanup discard). A choice asked now is
     /// part of its resolution and can no longer take the activation or cast back.</summary>
@@ -144,6 +156,7 @@ public sealed class MatchViewModel
                     SafetyNetMessage = GameLog.Str(e.Payload, "message") is { Length: > 0 } m ? m : "The game stopped making progress.";
                 Activity = EngineActivity.After(e, Activity, NameOf);
                 _resolution.See(e);
+                Reveals.Add(e, ViewerId);
             }
             LastEvents = events;
         }

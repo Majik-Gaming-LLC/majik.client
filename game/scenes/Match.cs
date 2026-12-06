@@ -82,6 +82,7 @@ public partial class Match : Control
         Vm = vm;
         Build();
         _controller = new WaitingController(this);
+        Reveal = new RevealNoticeLayer(this);
         Vm.Changed += OnChanged;
         GetViewport().GuiFocusChanged += KeepFocusInModal;
         OnChanged();
@@ -94,6 +95,9 @@ public partial class Match : Control
     }
 
     private readonly List<Control> _tabRing = new();
+
+    /// <summary>#164: the reveal or look notice, kept on screen until acknowledged.</summary>
+    public RevealNoticeLayer Reveal { get; private set; } = null!;
 
     /// <summary>
     /// One explicit Tab ring over what a player acts on: the cards (layout order), a player plate
@@ -339,6 +343,7 @@ public partial class Match : Control
         Cue(Vm.LastEvents);
         ShowDamage(Vm.LastEvents);
         Redraw();
+        Reveal.Sync();
         if (Vm.Ended != null && _endedFor < 0)
         {
             _endedFor = 0;
@@ -827,6 +832,12 @@ public partial class Match : Control
             return;
         }
         if (key.Echo) return;
+        // #164: a reveal or look waits for OK, Enter, Space or Esc, whatever else is open.
+        if (key.Keycode is Key.Space or Key.Enter or Key.KpEnter or Key.Escape && Reveal.Acknowledge())
+        {
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (key.Keycode == Key.Space)
         {
             _controller.Primary();
@@ -913,6 +924,7 @@ public partial class Match : Control
     public override void _Process(double delta)
     {
         LinkTabRing();
+        Reveal.Sync();
         if (_endedFor < 0) return;
         _endedFor += delta;
         if (_endedFor > Tokens.EndHoldSeconds)

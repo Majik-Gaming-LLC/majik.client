@@ -176,7 +176,7 @@ public abstract class ModalController : PromptController
 
     /// <summary>A wrapping row of cards that scrolls when long. Its height holds every line the
     /// tiles wrap to (<see cref="CardRowFit"/>), up to a cap past which it scrolls.</summary>
-    protected static Control CardRow(IEnumerable<Control> tiles, float maxWidth = 1200)
+    internal static Control CardRow(IEnumerable<Control> tiles, float maxWidth = 1200)
     {
         var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
         flow.AddThemeConstantOverride("h_separation", (int)CardRowFit.Gap);
