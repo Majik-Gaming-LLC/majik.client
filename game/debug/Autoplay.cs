@@ -436,6 +436,13 @@ public partial class Autoplay : Node
             vm.Changed += Progress;
         }
         if (vm.Ended != null || vm.IsSubmitting) return;
+        // #164: a reveal or look waits for OK; the scripted player answers it on screen (or, without a driver, directly).
+        if (GetTree().CurrentScene is Match shown && shown.Reveal?.Open != null)
+        {
+            if (_driver == null) vm.AcknowledgeReveal();
+            else if (!_driver.Busy) _driver.Acknowledge(shown);
+            return;
+        }
         if ((_live != null || (_every != null && _turns > 0)) && vm.View.TurnNumber > _turns)
         {
             Log($"live: {_turns} turns played");

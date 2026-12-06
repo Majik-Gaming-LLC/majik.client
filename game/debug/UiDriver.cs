@@ -398,6 +398,7 @@ public partial class UiDriver : Node
                 NextStep();
                 break;
             case 2: // act on the current step
+                if (Acknowledge(_match)) return; // a reveal or look came up meanwhile
                 Act();
                 break;
             case 3: // a step was sent: give the UI a few frames to react
@@ -420,6 +421,52 @@ public partial class UiDriver : Node
                 break;
         }
     }
+
+    // ── #164: a reveal or look notice is answered on screen like any prompt ─────────
+    private int _ackStage;
+    private int _ackFrames;
+
+    /// <summary>The reveal or look notice shown, acknowledged through <see cref="UiInput"/> (a click on OK by
+    /// mouse, Enter by keyboard), one stage a frame. True while a notice is shown (the caller waits).</summary>
+    public bool Acknowledge(MatchScreen match)
+    {
+        if (match.Reveal.Open is not { } shell) { _ackStage = 0; return false; }
+        if (shell.FindChildren("*", nameof(Button), true, false).OfType<Button>()
+                .FirstOrDefault(b => b.HasMeta(ModalController.AnswerMeta) && (string)b.GetMeta(ModalController.AnswerMeta) == RevealNoticeLayer.OkTag && b.IsVisibleInTree()) is not { } ok)
+            return true; // not laid out yet
+        if (++_ackFrames < 3) return true; // let the modal open and settle
+        if (_input == DriveInput.Keyboard)
+        {
+            if (_ackStage == 0) { UiInput.Key(Key.Enter); _ackStage = 2; Count(Exercised, "RevealNotice"); }
+            return true;
+        }
+        var at = UiInput.PointInWindow(ok, new Vector2(0.5f, 0.5f), out var window);
+        switch (_ackStage)
+        {
+            case 0:
+                UiInput.Move(at);
+                _ackStage = 1;
+                break;
+            case 1:
+                if (!UiInput.Hits(ok, window.GuiGetHoveredControl()))
+                {
+                    Failures.Add(new DriverFailure(_frame, "RevealNotice", "OK on the reveal notice", ok.GetPath().ToString(), "covered: a player cannot click it", null));
+                    if (Strict) Unanswerable?.Invoke("the reveal notice's OK is covered");
+                    _ackStage = 2;
+                    break;
+                }
+                UiInput.Click(at, MouseButton.Left);
+                Count(Exercised, "RevealNotice");
+                _ackStage = 2;
+                break;
+            default: // a click did not close it: try again after a moment
+                if (++_ackFrames > 30) { _ackStage = 0; _ackFrames = 3; }
+                break;
+        }
+        return true;
+    }
+
+    private static void Count(SortedDictionary<string, int> into, string kind) => into[kind] = into.GetValueOrDefault(kind) + 1;
 
     private void NextStep()
     {

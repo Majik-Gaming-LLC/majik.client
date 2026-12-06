@@ -1,0 +1,64 @@
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Presentation.Match;
+
+/// <summary>A reveal (CR 701.20, shown to every player) or a look (shown to its viewers only).</summary>
+public enum RevealKind { Reveal, Look }
+
+/// <summary>One card a notice shows.</summary>
+public sealed record RevealedCard(Guid CardId, string Name);
+
+/// <summary>What the viewer is shown: cards revealed or looked at, from one player's <paramref name="From"/> zone.</summary>
+public sealed record RevealNotice(RevealKind Kind, Guid PlayerId, string From, string Reason, IReadOnlyList<RevealedCard> Cards);
+
+/// <summary>
+/// #164: every reveal or look the engine shows the viewer (<c>CardRevealedEvent</c>) is a notice that stays
+/// until the viewer acknowledges it; it never closes on a timer. Notices queue in event order and show one at
+/// a time. The engine does not wait on one (no prompt is involved), so nothing here holds up the game or the
+/// other player. Cards of one reveal (a revealed hand is one event per card) join the notice for the same
+/// player, zone, reason and kind while it is still the newest in the queue.
+/// Events the viewer may not see (<c>hidden</c>, no card id) make no notice.
+/// </summary>
+public sealed class RevealNotices
+{
+    private readonly List<RevealNotice> _queue = new();
+
+    /// <summary>The notice to show now, or null.</summary>
+    public RevealNotice? Current => _queue.Count > 0 ? _queue[0] : null;
+
+    /// <summary>Notices waiting, the one shown included.</summary>
+    public int Count => _queue.Count;
+
+    /// <summary>Changes whenever what <see cref="Current"/> shows may have (a card joined it, the next came up).</summary>
+    public int Version { get; private set; }
+
+    /// <summary>Take an event in; true when it made or grew a notice.</summary>
+    public bool Add(EventDto e)
+    {
+        if (e.Type != "CardRevealedEvent") return false;
+        var p = e.Payload;
+        if (GameLog.Bool(p, "hidden") || GameLog.Id(p, "cardId") is not { } card) return false;
+        var owner = GameLog.Id(p, "playerId") ?? Guid.Empty;
+        var from = GameLog.Str(p, "from") ?? "";
+        var reason = GameLog.Str(p, "reason") ?? "";
+        var kind = GameLog.Prop(p, "viewerIds") is { ValueKind: System.Text.Json.JsonValueKind.Array } ? RevealKind.Look : RevealKind.Reveal;
+        var name = GameLog.Str(p, "cardName") is { Length: > 0 } n ? n : "a card";
+        var shown = new RevealedCard(card, name);
+        Version++;
+        if (_queue.Count > 0 && _queue[^1] is var tail && tail.Kind == kind && tail.PlayerId == owner && tail.From == from && tail.Reason == reason)
+        {
+            if (tail.Cards.All(c => c.CardId != card)) _queue[^1] = tail with { Cards = [.. tail.Cards, shown] };
+            return true;
+        }
+        _queue.Add(new RevealNotice(kind, owner, from, reason, [shown]));
+        return true;
+    }
+
+    /// <summary>The viewer pressed OK, Enter, Space or Esc: the notice goes, the next one comes up.</summary>
+    public void Acknowledge()
+    {
+        if (_queue.Count == 0) return;
+        _queue.RemoveAt(0);
+        Version++;
+    }
+}
