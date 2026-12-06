@@ -19,6 +19,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 
     public override void Enter()
     {
+        if (YieldNow()) return;
         if (!Debug.Autoplay.Active && AutoPass.ShouldPass(prompt, View, Screen.Settings.FullControl, Screen.Settings.PhaseStops))
         {
             Cluster.Set("Passing", "Nothing to play here.");
@@ -29,13 +30,25 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         Show();
     }
 
+    /// <summary>F6 (#150): with the yield on, pass this plain priority window; false when it is off or
+    /// this is your next turn's first priority (the yield ends there and the window is shown).</summary>
+    public bool YieldNow()
+    {
+        if (Screen.Yield.Decide(prompt, View) != YieldDecision.Pass) return false;
+        Cluster.Set("Yielding", "Passing until your next turn.");
+        Cluster.SetPrimary(PriorityCopy.Primary(View), null);
+        Cluster.SetSecondary(FullControlToggle(Screen), YieldToggle(Screen));
+        Submit(Intents.Pass());
+        return true;
+    }
+
     public override void Refresh() => Show();
 
     private void Show()
     {
         Cluster.Set(PriorityCopy.Heading(prompt, View), PriorityCopy.Hint(prompt, View));
         Cluster.SetPrimary(PriorityCopy.Primary(View) + "  ·  Space", () => Submit(Intents.Pass()));
-        Cluster.SetSecondary(FullControlToggle(Screen));
+        Cluster.SetSecondary(FullControlToggle(Screen), YieldToggle(Screen));
         Cluster.Primary.CallDeferred(Control.MethodName.GrabFocus);
     }
 
@@ -278,12 +291,9 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         // on the stack (an ability being activated is not shown on the stack: no arrow then).
         var mine = View.Stack.FirstOrDefault(s => s.IsBeingCast && s.ControllerId == View.ViewerId)
             ?? View.Stack.FirstOrDefault(s => s.ControllerId == View.ViewerId);
-        if (mine == null || CentreOf(mine.Id) is not Vector2 from) yield break;
+        if (mine == null || Screen.Board.RectOf(mine.Id) is not Rect2 from) yield break;
         foreach (var id in _pick.Selected.Concat(_hover is Guid h ? [h] : []).Distinct())
-        {
-            var to = id == View.You.Id ? PlateCentre(true) : id == View.Opponent.Id ? PlateCentre(false) : CentreOf(id) ?? Screen.PileCentre(id);
-            if (to is Vector2 t) yield return new Arrow(from, t, Tokens.Cyan);
-        }
+            if (Screen.TargetRect(id, View) is var (rect, depth, aim)) yield return Arrow.Between(from, rect, Tokens.Cyan, depth, aim);
     }
 
     public override void DebugStage()

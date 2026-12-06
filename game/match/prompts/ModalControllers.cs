@@ -29,11 +29,42 @@ public partial class CardTile : Control
         _card.SetFace(face);
         _card.MoveTo(new Placement(new Box(0, 0, size.X, size.Y), 0, 0), false);
         _card.Clicked += (_, b) => { if (b == MouseButton.Left) onClick?.Invoke(); };
-        _card.Hovered += (_, inside) => { if (inside) onHover?.Invoke(face); };
+        // #149: hover or keyboard focus shows the large preview beside the card (the modal's own).
+        _card.Hovered += (_, inside) =>
+        {
+            if (inside) onHover?.Invoke(face);
+            Shell()?.ShowPreview(inside ? face : null, _card, Key());
+        };
+        _face = face;
+        Ready += () => GetTree().ProcessFrame += RestorePreview;
         if (onClick == null) _card.MouseDefaultCursorShape = CursorShape.Arrow;
     }
 
     public void FocusCard() => _card.CallDeferred(Control.MethodName.GrabFocus);
+
+    private readonly CardFace _face;
+
+    // What a rebuild of the modal's body keeps: this tile's answer tag, else its card's name.
+    private string Key() => HasMeta(ModalController.AnswerMeta) ? GetMeta(ModalController.AnswerMeta).AsString() : _face.Name;
+
+    // The modal was rebuilt while this card's preview showed (a click toggled a pick): show it again once the
+    // new tile is laid out, when the pointer is still on it, or the keyboard focus (which shows it itself).
+    private void RestorePreview()
+    {
+        GetTree().ProcessFrame -= RestorePreview;
+        if (!IsInsideTree() || Shell() is not { RestoreKey: { } key } shell || key != Key()) return;
+        if (shell.PreviewPinned || GetGlobalRect().HasPoint(GetViewport().GetMousePosition())) shell.ShowPreview(_face, _card, key, shell.PreviewPinned);
+    }
+
+    private ModalShell? Shell()
+    {
+        for (var n = GetParent(); n != null; n = n.GetParent())
+            if (n is ModalShell shell) return shell;
+        return null;
+    }
+
+    /// <summary>Gallery: act as if the pointer were over this card.</summary>
+    public void DebugHover() => Shell()?.ShowPreview(_card.Face, _card, Key(), pinned: true);
 
     public void SetLook(CardGlow glow, bool dim, string? tag = null)
     {
