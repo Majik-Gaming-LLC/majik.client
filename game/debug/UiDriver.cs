@@ -555,7 +555,7 @@ public partial class UiDriver : Node
         var at = UiInput.PointInWindow(target, points[_point], out var window);
         if (_clickStage == 0)
         {
-            // A card scrolled out of a list (a pile viewer's second row): turn the wheel over the
+            // A card scrolled out of a list (its second row): turn the wheel over the
             // list, as a player would, until it is in view.
             if (UiInput.ScrolledAway(target) is { } list)
             {

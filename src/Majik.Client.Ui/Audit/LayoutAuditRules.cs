@@ -25,7 +25,7 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
 
     public bool Disabled { get; init; }
 
-    /// <summary>Under the modal layer (a prompt dialog, zone viewer).</summary>
+    /// <summary>Under the modal layer (a prompt dialog, the zone fan).</summary>
     public bool InModal { get; init; }
 
     /// <summary>Inside a card (printed text on a card miniature).</summary>

@@ -225,8 +225,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   engine's labels in its order (`CastChoice.RowText` adds the cost when the label has none, and the
   true total, engine #3833, beside a label naming a different printed cost: "... {R}  (total {1}{R})";
   rows tagged `cast:<option id>`; Cancel / Esc closes it). Cards castable from your graveyard or
-  exile light that pile (`V.ZoneLit`, gold, with a count disc); the pile joins the Tab ring and
-  its viewer lights those cards (tagged with their id) and casts on click / Enter. A two-faced card's
+  exile light that pile (`V.ZoneLit`, gold, with a count disc) and the hint line names it; the pile joins
+  the Tab ring and, opened in the zone fan, lights those cards gold and casts on click / Enter. A two-faced card's
   back face is one more option (kind `BackFace`, id `back-face`, "Play Soporific Springs (land)",
   engine #3643; gallery 42i). A spell cast
   from a pile starts its stack node at the pile (`BoardView`, from the last laid-out view); a
@@ -237,7 +237,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`cast:<id>`), each listed non-mana ability (`ability:<id>|`; cycling, channel, graveyard abilities). One
   row acts at once; several open the sheet ("How do you cast it?" when every row is a cast, else "What do
   you do with it?"). Only listed abilities count (engine #3740: `ExpectedKinds` may name
-  `ActivateAbilityCommand` with nothing listed). The pile viewer says "use" instead of "cast" when its
+  `ActivateAbilityCommand` with nothing listed). A browsed pile's hint says "use" instead of "cast" when its
   cards have abilities. Ability rows are labelled by `AbilityText` from the printed text for the card's
   zone (the snapshot names activated abilities by type, bg9m9r/majik#3764); a readable description wins.
   Unknown cast option kinds (split halves, fuse, adventure, engine #3732) show the engine's label.
@@ -265,7 +265,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `RequirementsToObey` (CR 508.1d, 509.1c). The scripted player declares the nearest legal attack and block
   (`CombatChecks.LegalAttack` / `LegalBlock`). An older engine without the fields checks nothing.
   Gallery 56, 56b, 57, 57b.
-- Zone fan (#166, design `../docs/superpowers/specs/2026-12-06-zone-fan-design.md`; step 2: library search only):
+- Zone fan (#166, design `../docs/superpowers/specs/2026-12-06-zone-fan-design.md`; steps 2 and 3: library, graveyard, exile):
   `PromptSurface.Fan` (a `LibraryPickPrompt`; `PickHomeKind.Fan`) is `match/FanView` + `prompts/FanController`:
   no window, the board dimmed and blurred behind, the whole library in true order along an arc with the large
   preview above. Geometry, magnifier and hit-testing are pure (`Ui.Layout.FanLayout`; groups ready for several
@@ -279,20 +279,32 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Close it with `Close()`, never `QueueFree`. Fan cards are laid out once and their wrapper is moved (a card
   re-sized every frame would re-bake its face). The via-UI driver clicks a card by id (focus, then its current
   rect) or steps to it with the arrows. Gallery 35, 35b, 35d, 35e (60 cards), 35f.
+- Graveyard and exile (#153): each is a `match/ZonePile` on its owner's plate (the top three cards fanned,
+  painted frames or cached images, with the count); a click opens it in the fan. `FanMode` says how the fan
+  stands: `Pick` (board dimmed, the fan has the buttons), `Beside` (`PromptReach.BoardStaysLive`: something
+  outside the piles can be picked too; the board stays bright, a smaller fan at its foot, buttons in the
+  action cluster, the large preview left of the board; the lit pile puts the fan away and brings it back, the
+  way to a land under it) and `Browse` (no prompt answered: nothing dims; Esc, Space, "Close" or a click away
+  closes; at priority the cards you can cast or use are gold and a click acts). `Ui.Interaction.ZoneFan` says
+  which prompts open it (`TargetsPrompt`, and a PickOne / PickN `ChoicePrompt`, with a candidate whose `Zone`
+  is Graveyard or Exile, engine #4398) and builds the groups (graveyards first, yours before the opponent's,
+  labelled; a face-down exiled card gets a stand-in key). Several picks: a click toggles, the sub-line counts
+  "2 of up to 2". `ZoneViewer` is gone. Gallery 42l, 42m, 42p-42u.
 - A button sized by its content takes its keycap width from `Keycap.CentredWidth` (a shifted label widens a
   content margin, which would grow the button and fit it again).
 - Picks in a pile (#92, class): `Ui.Interaction.PickHomes` is the one place that says where each
   legal candidate of a prompt is clicked: the board (battlefield, your hand, a revealed opponent hand
   card, the stack, a player), a pile (either player's graveyard or exile) or the prompt's modal. A
   targets prompt with a candidate in a pile lights that pile cyan (`V.ZoneTarget`, with the count) on
-  either plate (`PromptController.Pile`); its viewer (`ZoneViewer`, choose mode) lights the candidates
-  cyan, shows picks made as "Target", and a click toggles the pick exactly as a board click does
-  (`PromptController.PilePicked`), then closes; the hint names the lit pile (`PickHomes.TargetHint`)
-  and the arrow ends at the pile. Priority keeps the gold pile through the same code. Guards:
+  either plate (`PromptController.Pile`) and opens it in the zone fan (above), where the candidates rise
+  and glow cyan and a click toggles the pick exactly as a board click does; the hint names the lit pile
+  (`PickHomes.TargetHint`) and the arrow ends at the pile. A candidate's pile is its snapshot's `Zone` and
+  `OwnerId`. Priority keeps the gold pile through the same code. Guards:
   `PickHomesTests` (Ui) and `GraveyardTargetHomeTests` (Session, FullGame: Agatha's Soul Cauldron with
   its target in the bot's graveyard); `PickHomes.Unhomed` must stay empty. The layout audit's
-  `answerable` counts a lit pile; the via-UI driver opens the pile before clicking a target in it.
-  The engine offers no cancel at an ability's targets yet (bg9m9r/majik#4343): only Clear. Gallery 42l, 42m.
+  `answerable` counts a lit pile and the fan's choosable cards; the via-UI driver clicks the card in the fan
+  (opening the lit pile first if it was put away).
+  The engine offers no cancel at an ability's targets yet (bg9m9r/majik#4343): only Clear. Gallery 42l.
 - Target counts (#116, engine #4356 `PromptDto.TargetsView`): `TargetsPrompt.MinTargets` / `MaxTargets` /
   `Step`; `TargetPick` confirms at any count from the minimum to the maximum (capped at the candidates
   offered; 1..any without a view), and a pick beyond the maximum drops the oldest (one target: a new
@@ -384,7 +396,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   "On the stack" caption sits over the highest entry and the info line under the top card, or
   under the caption when it would run into the action cluster (it never pushes the card off
   the line). Stack-to-target arrows (#148, `Ui.Layout.ArrowRoute`, drawn by `match/ArrowLayer` from `Arrow.Between(fromRect, toRect)`)
-  start on the edge of their stack entry facing the target and end inside the target's rect (a card, a stack entry, the pile button
+  start on the edge of their stack entry facing the target and end inside the target's rect (a card, a stack entry, the pile
   holding a card in a graveyard or exile; a player: the top of the life sphere), the whole arrow with its head kept `ArrowRoute.Margin`
   inside the window (a curve that would leave bows the other way, then less; a target at the window's edge is aimed at its visible
   part; an entry hidden under its source is aimed at the part showing). Audit rules `arrow-on-target` and `arrow-clipped` (hard);
@@ -612,7 +624,7 @@ tools/export-windows.ps1                               # needs export templates 
 - Click-driven games (#94): before a build is offered for hand testing, `tools/click-games.ps1` passes
   for the decks under test (default Yawg vs Burn, both seats, seeds 1-5, `--policy=thorough`; `-Decks`,
   `-Seeds`). Each game is `--autoplay --clicks` on a hidden desktop: the scripted player picks its
-  answer, and only the on-screen control performs it (board card, lit pile then its viewer entry,
+  answer, and only the on-screen control performs it (board card, the zone fan (lit pile first when it is put away),
   prompt-panel button, pass / done / cancel; `UiDriver.Strict`); a prompt or choice no control does,
   or a candidate `PickHomes` homes on the board with no `BoardView` node (#102), is exit 2 naming the
   prompt and the choice. The handoff to the owner states what was and wasn't driven through the UI:
@@ -685,7 +697,7 @@ two games with a generous budget), so defects that strike only some runs are mat
 signature (`KnownStuckGames.IntermittentFaults`) and written to the test output, not failed.
 Every prompt a full game raises for the scripted human is also checked against what is clickable
 (#93, `Ui.Interaction.PromptReach`, from the same `PickHomes` / `PromptSurfaces` model the screen
-draws): every legal choice has a clickable home (board, hand, stack, a lit pile and its viewer, or the
+draws): every legal choice has a clickable home (board, hand, stack, a lit pile and the fan it opens into, or the
 prompt's panel) and something is always clickable (a choice, pass, done, decline or cancel); a miss
 fails the game naming the prompt kind, the card, the choice and its zone, with deck pair and seed.
 `SimplePromptAnswerer` tries each cast option once per priority window, and never casts the same
