@@ -10,7 +10,7 @@ namespace Majik.Client.Presentation.Match;
 /// (<c>InstanceId = Guid.Empty</c>). A card it sends in full, in its hand position, is one the
 /// viewer may see now: it is revealed.</item>
 /// <item>The viewer's own hand: revealed when another player can see it now
-/// (<c>CardSnapshotDto.IsRevealed</c>, bg9m9r/majik#3660).</item>
+/// (<c>CardSnapshotDto.IsRevealed</c>, Majik-Gaming-LLC/majik#3660).</item>
 /// </list>
 /// </summary>
 public static class HandReveal

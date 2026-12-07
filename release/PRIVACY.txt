@@ -27,7 +27,7 @@ How to reset
   (Epic's record of the old id is no longer linked to this computer) and deletes its online cache
   folder. A new id is created next time you go online.
 - To ask about data held by Epic for an id, or about anything in this notice, open an issue at
-  https://github.com/bg9m9r/majik.client/issues (do not post your id or IP address there; say
+  https://github.com/Majik-Gaming-LLC/majik.client/issues (do not post your id or IP address there; say
   that you would like to be contacted and a private way will be arranged).
 
 This notice may change with new versions of Majik.

@@ -21,7 +21,7 @@ public enum Rank
 /// The placement rule (#34), only from the permanent's current types in the engine's state (CR
 /// 205.2a card types; layers already applied, CR 613): never its name, never being a token. A
 /// creature goes to the creature rank (an animated land or artifact, a crewed Vehicle, a
-/// planeswalker that is a creature, bg9m9r/majik#3636); a land that is not a creature to the land
+/// planeswalker that is a creature, Majik-Gaming-LLC/majik#3636); a land that is not a creature to the land
 /// rank; a planeswalker or battle to its own spot in the front rank; anything else (artifact,
 /// enchantment, Clue, Treasure...) to the half row. A type change moves the card when the state changes.
 /// </summary>

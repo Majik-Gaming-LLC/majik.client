@@ -125,7 +125,7 @@ public class GameLogTests
     [Fact]
     public void ARevealToSomeoneElse_IsNeverNamed()
     {
-        // CR 701.20 (bg9m9r/majik#3660): a card only another player looked at arrives masked.
+        // CR 701.20 (Majik-Gaming-LLC/majik#3660): a card only another player looked at arrives masked.
         Visible(("CardRevealedEvent", new { cardId = Guid.Empty, cardName = "(hidden)", playerId = Bot, from = "Hand", reason = "Thoughtseize", hidden = true }))
             .Should().Equal("Bot reveals a card");
     }

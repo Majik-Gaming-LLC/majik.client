@@ -525,7 +525,7 @@ public class SimplePromptAnswererTests
     public void Active_ACastThatChangesNothing_IsNotRetriedInTheStep_AndIsReported()
     {
         // A spell accepted and resolved to nothing comes back to the same offer once the stack
-        // empties again (bg9m9r/majik#3623). The stack growing and emptying must not reopen it.
+        // empties again (Majik-Gaming-LLC/majik#3623). The stack growing and emptying must not reopen it.
         var sink = Card("Sink into Stupor");
         var active = new SimplePromptAnswerer(AnswerPolicy.Active);
         var state = State(sink);
