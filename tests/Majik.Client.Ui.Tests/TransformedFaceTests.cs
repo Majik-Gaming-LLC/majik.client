@@ -49,6 +49,17 @@ public class TransformedFaceTests
     }
 
     [Fact]
+    public void DoubleFacedFace_WithNoColoursFromTheState_IsTintedByTheCardsIdentity()
+    {
+        // The pool has no colours for a double-faced card; a modal card (FromName) has no state.
+        CardFace.FromName("Sink into Stupor", Pool).Tint.Should().Be(FrameTint.For("U", false));
+        CardFace.FromName("Insectile Aberration", Pool).Tint.Should().Be(FrameTint.For("U", false));
+        CardFace.From(Delver() with { Colors = null }, Pool).Tint.Should().Be(FrameTint.For("U", false));
+        // The state's answer wins, colourless included.
+        CardFace.From(Delver() with { Colors = [] }, Pool).Tint.Should().Be(FrameTint.For("", false));
+    }
+
+    [Fact]
     public void BackFace_PrintsItsOwnRulesText_NotTheFronts()
     {
         var whole = new CardInfo("A // B", "", "Creature — Ant // Creature — Bee", "Front text\n//\nBack text", "1", "1") { IsDoubleFaced = true };

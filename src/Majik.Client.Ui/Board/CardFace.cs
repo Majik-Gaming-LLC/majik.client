@@ -39,10 +39,14 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// <summary>The type line names a creature (display only: the P/T plaque).</summary>
     public bool IsCreature => TypeLine.Contains("Creature", StringComparison.Ordinal);
 
-    private static FrameTint TintOf(CardInfo? info, string typeLine)
+    private static FrameTint TintOf(CardInfo? info, string typeLine, IReadOnlyList<string>? current = null)
     {
         var land = typeLine.Contains("Land", StringComparison.Ordinal);
-        return FrameTint.For(land ? info?.ColorIdentity : info?.Colors, land);
+        // The pool has no colours for a double-faced card: the state's, else the card's identity.
+        var colours = info is { IsDoubleFaced: true, Colors: "" }
+            ? current != null ? Letters(current) : info.ColorIdentity
+            : info?.Colors;
+        return FrameTint.For(land ? info?.ColorIdentity : colours, land);
     }
 
     private static string? Printed(CardInfo? info) =>
@@ -125,10 +129,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             CardLookup.ImageName(info, card.Name),
             false)
         {
-            // The pool has no colours for a double-faced card's faces; the snapshot does.
-            Tint = info is { IsDoubleFaced: true, Colors: "" } && !type.Contains("Land", StringComparison.Ordinal)
-                ? FrameTint.For(Letters(card.Colors), false)
-                : TintOf(info, type),
+            Tint = TintOf(info, type, card.Colors),
             PrintedPowerToughness = Printed(info),
             Loyalty = info?.Loyalty,
             CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
