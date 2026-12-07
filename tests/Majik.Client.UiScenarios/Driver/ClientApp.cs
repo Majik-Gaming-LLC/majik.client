@@ -42,6 +42,12 @@ public static class Boards
     public const string TargetAbilityOnStack = "42k-target-ability-on-stack";
     public const string PayManaAbility = "43c-pay-mana-ability";
     public const string CleanupDiscard = "59-cleanup-discard";
+    public const string TargetTheirGraveyard = "42l-target-in-their-graveyard";
+    public const string BrowseTheirGraveyard = "42m-browse-their-graveyard";
+    public const string TargetTwoGraveyards = "42p-target-two-graveyards";
+    public const string ChooseTwoFromGraveyard = "42q-choose-two-from-graveyard";
+    public const string TargetBoardOrGraveyard = "42r-target-board-or-graveyard";
+    public const string CastFromExile = "42s-cast-from-exile-pile";
 }
 
 /// <summary>What to launch: a seeded real game (<see cref="Deck"/>, <see cref="OpponentDeck"/>,
@@ -208,6 +214,15 @@ public sealed class ClientApp : IDisposable
 
     public ModalView Modal => new(this);
 
+    /// <summary>The cards of the zone fan (#166, #153).</summary>
+    public CardArea Fan => new(this, "fan", null);
+
+    /// <summary>The open fan: "mode" (Pick, Beside, Browse), "labels" and "chosen"; null "node" when none.</summary>
+    public JsonObject FanState => Call("fan");
+
+    /// <summary>Click the table beside the fan's cards.</summary>
+    public void ClickAwayFromTheFan() => Act("click-away", null);
+
     public UiElement Button(string label) => new(this, new Selector { Button = label });
 
     public UiElement Primary => new(this, new Selector { Role = "primary" });
@@ -216,7 +231,7 @@ public sealed class ClientApp : IDisposable
 
     public UiElement Plate(string owner) => new(this, new Selector { Plate = owner });
 
-    /// <summary>A player's graveyard or exile pile button ("Grave" / "Exile").</summary>
+    /// <summary>A player's graveyard or exile pile ("Grave" / "Exile"): a click opens it in the fan.</summary>
     public UiElement Pile(string name, string owner = "you") => new(this, new Selector { Button = name, Owner = owner });
 
     public MulliganView Mulligan => new(this);

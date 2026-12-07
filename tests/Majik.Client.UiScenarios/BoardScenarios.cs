@@ -137,16 +137,17 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     [UiScenarioFact]
     public void Flashback_FromTheGraveyardPile_ByMouseAndKeyboard()
     {
-        // CR 702.34: the graveyard pile glows with a count; its viewer lights the castable card.
+        // CR 702.34: the graveyard pile glows with a count; opened in the fan the castable card is lit.
         using var app = Launch(On(Boards.FlashbackFromGraveyard));
         app.Prompt.Should().BeKind("Priority");
         app.Screen.ShouldMatchGolden("flashback-pile");
         app.Layout.ShouldBeClean();
         app.Pile("Grave").Click();
-        app.Modal.Card("Lava Dart").Should().Glow(Glow.Playable);
-        app.Modal.Card("Consider").Should().Glow(Glow.None);
-        app.Screen.ShouldMatchGolden("flashback-viewer");
-        app.Modal.Card("Lava Dart").Click();
+        app.Fan.Card("Lava Dart").Should().Glow(Glow.Playable);
+        app.Fan.Card("Consider").Should().Glow(Glow.None).NotBeDimmed();
+        app.Screen.ShouldMatchGolden("flashback-fan");
+        app.Layout.ShouldBeClean();
+        app.Fan.Card("Lava Dart").Click();
         app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("flashback", StringComparison.Ordinal));
     }
 
@@ -156,9 +157,120 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         using var app = Launch(On(Boards.FlashbackFromGraveyard));
         app.Pile("Grave").Focus();
         app.Keyboard.Enter();
-        app.Modal.Card("Lava Dart").Should().HaveFocus();
-        app.Keyboard.Enter();
+        // The first arrow step lands on the first card that can be cast.
+        app.Keyboard.Press("Right").Enter();
         app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("flashback", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void APile_OpensToLookThrough_AndClosesByEscOrAClickAway()
+    {
+        using var app = Launch(On(Boards.BrowseTheirGraveyard));
+        app.Pile("Grave", "opponent").Click();
+        ((string?)app.FanState["mode"]).Should().Be("Browse");
+        app.Fan.Card("Lightning Bolt").Should().Glow(Glow.None).NotBeDimmed();
+        app.Screen.ShouldMatchGolden("graveyard-browse");
+        app.Layout.ShouldBeClean();
+        app.Fan.Card("Lightning Bolt").Click();
+        app.State.Commands.Should().BeEmpty("nothing is chosen while looking");
+
+        app.Keyboard.Escape();
+        app.Fan.Card("Lightning Bolt").Should().NotExist();
+        app.Pile("Grave", "opponent").Click();
+        app.ClickAwayFromTheFan();
+        app.Fan.Card("Lightning Bolt").Should().NotExist();
+        app.State.Commands.Should().BeEmpty();
+    }
+
+    [UiScenarioFact]
+    public void ATargetInAGraveyard_OpensTheFanByItself_AndIsClickedThenConfirmed()
+    {
+        // CR 601.2c / 602.2b: the legal targets are the prompt's; here one card in their graveyard.
+        using var app = Launch(On(Boards.TargetTheirGraveyard));
+        app.Prompt.Should().BeTargets();
+        ((string?)app.FanState["mode"]).Should().Be("Pick");
+        app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Target);
+        app.Fan.Card("Rift Bolt").Should().BeDimmed();
+        app.Screen.ShouldMatchGolden("graveyard-target-fan");
+        app.Layout.ShouldBeClean();
+
+        app.Fan.Card("Lightning Bolt").Click();
+        app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Playable);
+        app.State.Commands.Should().BeEmpty("a target is confirmed, not sent at once");
+        app.Button("Target Lightning Bolt").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("ChooseTargets", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void UpToTwoTargets_FromBothGraveyards_ToggleAndConfirm()
+    {
+        using var app = Launch(On(Boards.TargetTwoGraveyards));
+        app.FanState["labels"]!.AsArray().Select(l => (string)l!).Should().Equal("Your graveyard", "Bot's graveyard");
+
+        app.Fan.Card("Consider").Click();
+        app.Fan.Card("Lightning Bolt").Click();
+        app.Fan.Card("Consider").Should().Glow(Glow.Playable);
+        app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Playable);
+        app.Button("Confirm 2 targets").Should().BeEnabled();
+        app.Layout.ShouldBeClean();
+        // A second click takes a card out again.
+        app.Fan.Card("Consider").Click();
+        app.Fan.Card("Consider").Should().Glow(Glow.Target);
+        app.Fan.Card("Consider").Click();
+        app.State.Commands.Should().BeEmpty();
+        app.Button("Confirm 2 targets").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("ChooseTargets", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void ChooseUpToTwoCards_FromYourGraveyard_ByKeyboard()
+    {
+        using var app = Launch(On(Boards.ChooseTwoFromGraveyard));
+        app.Keyboard.Press("Right").Enter();                     // Lava Dart
+        app.Keyboard.Press("Right").Press("Right").Enter();      // past the Mountain: Expressive Iteration
+        app.Fan.Card("Lava Dart").Should().Glow(Glow.Playable);
+        app.Fan.Card("Expressive Iteration").Should().Glow(Glow.Playable);
+        app.Button("Choose 2 cards").Should().BeEnabled();
+        app.Layout.ShouldBeClean();
+        app.Keyboard.Space();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("Choice", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void ATargetOnTheTableOrInAGraveyard_KeepsTheBoardLive_BesideTheFan()
+    {
+        using var app = Launch(On(Boards.TargetBoardOrGraveyard));
+        ((string?)app.FanState["mode"]).Should().Be("Beside");
+        app.OpponentBoard.Card("Goblin Guide").Should().Glow(Glow.Target);
+        app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Target);
+        app.Screen.ShouldMatchGolden("targets-board-or-graveyard");
+        app.Layout.ShouldBeClean();
+
+        app.OpponentBoard.Card("Goblin Guide").Click();
+        app.Prompt.Should().WithPrimary("Target Goblin Guide");
+        app.Fan.Card("Lightning Bolt").Click();
+        app.Prompt.Should().WithPrimary("Target Lightning Bolt");
+        // The lit pile puts the fan away, and brings it back.
+        app.Pile("Grave", "opponent").Click();
+        app.Fan.Card("Lightning Bolt").Should().NotExist();
+        app.Pile("Grave", "opponent").Click();
+        app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Playable);
+        app.State.Commands.Should().BeEmpty();
+        app.Primary.Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("ChooseTargets", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
+    public void ACardCastFromExile_IsClickedInItsPile()
+    {
+        using var app = Launch(On(Boards.CastFromExile));
+        app.State.Hint.Should().Contain("lit Exile pile");
+        app.Pile("Exile").Click();
+        app.Fan.Card("Reckless Impulse").Should().Glow(Glow.Playable);
+        app.Screen.ShouldMatchGolden("exile-cast-fan");
+        app.Layout.ShouldBeClean();
+        app.Fan.Card("Reckless Impulse").Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("exile", StringComparison.Ordinal));
     }
 
     [UiScenarioFact]

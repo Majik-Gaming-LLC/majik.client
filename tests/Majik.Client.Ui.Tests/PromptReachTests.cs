@@ -17,7 +17,7 @@ public class PromptReachTests
 
     private static ZoneDto Z(params CardSnapshotDto[] cards) => new(cards.ToList());
 
-    private static readonly CardSnapshotDto TheirBolt = Card("Lightning Bolt");
+    private static readonly CardSnapshotDto TheirBolt = Card("Lightning Bolt") with { Zone = "Graveyard", OwnerId = Bot };
     private static readonly CardSnapshotDto MyLibraryCard = Card("Thoughtseize");
     private static readonly CardSnapshotDto MyHandCard = Card("Fatal Push");
 

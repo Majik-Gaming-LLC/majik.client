@@ -8,7 +8,7 @@ namespace Majik.Client.Ui.Tests;
 
 /// <summary>#92 (class): every legal candidate of a target or card-choice prompt has a clickable home
 /// on screen: on the board (battlefield, hand, stack, a player) or in a lit pile (either player's
-/// graveyard or exile) whose viewer lists it. Built through the real classifier and view builder.</summary>
+/// graveyard or exile) whose fan holds it. Built through the real classifier and view builder.</summary>
 public class PickHomesTests
 {
     private static readonly Guid Me = Guid.NewGuid();
@@ -17,15 +17,18 @@ public class PickHomesTests
     private static CardSnapshotDto Card(string name, params string[] types) =>
         new(Guid.NewGuid(), name, "{R}", types.Length == 0 ? ["Instant"] : types, null, null, false, false, []);
 
+    private static CardSnapshotDto In(string zone, Guid owner, CardSnapshotDto card) => card with { Zone = zone, OwnerId = owner };
+
     private static ZoneDto Z(params CardSnapshotDto[] cards) => new(cards.ToList());
 
     /// <summary>A board with one named card in each zone of each player, and the given stack.</summary>
     private sealed class Board
     {
-        public CardSnapshotDto MyField = Card("Agatha's Soul Cauldron", "Artifact"), MyHand = Card("Fatal Push"),
-            MyGrave = Card("Consider"), MyExile = Card("Ephemerate"), MyLibrary = Card("Thoughtseize"),
-            TheirField = Card("Goblin Guide", "Creature"), TheirGrave = Card("Lightning Bolt"), TheirExile = Card("Rift Bolt", "Sorcery"),
-            TheirHandRevealed = Card("Lava Spike", "Sorcery");
+        public CardSnapshotDto MyField = In("Battlefield", Me, Card("Agatha's Soul Cauldron", "Artifact")),
+            MyHand = In("Hand", Me, Card("Fatal Push")), MyGrave = In("Graveyard", Me, Card("Consider")),
+            MyExile = In("Exile", Me, Card("Ephemerate")), MyLibrary = In("Library", Me, Card("Thoughtseize")),
+            TheirField = In("Battlefield", Bot, Card("Goblin Guide", "Creature")), TheirGrave = In("Graveyard", Bot, Card("Lightning Bolt")),
+            TheirExile = In("Exile", Bot, Card("Rift Bolt", "Sorcery")), TheirHandRevealed = In("Hand", Bot, Card("Lava Spike", "Sorcery"));
         public StackObjectDto Spell = new(Guid.NewGuid(), "Spell", Bot, "Boros Charm");
 
         public GameStateDto State(bool revealTheirHand = false) => new(Guid.NewGuid(), 4, "PreCombatMain", Me,
@@ -147,10 +150,39 @@ public class PickHomesTests
     }
 
     [Fact]
+    public void Priority_TheHintNamesALitPile()
+    {
+        var b = new Board();
+        var (fromPile, view) = Build(b.State(), Dto(nameof(PassPriorityCommand)) with
+        {
+            LegalActions = new LegalActionsDto([], [b.MyGrave.InstanceId], []),
+        });
+        PriorityCopy.Hint((PriorityPrompt)fromPile, view with { Stack = [] }).Should().Be("Open your lit Grave pile to play from it, or pass.");
+        PriorityCopy.Hint((PriorityPrompt)fromPile, view).Should().Be("Open your lit Grave pile to respond from it, or pass.");
+
+        var (both, view2) = Build(b.State(), Dto(nameof(PassPriorityCommand)) with
+        {
+            LegalActions = new LegalActionsDto([], [b.MyHand.InstanceId, b.MyExile.InstanceId], []),
+        });
+        PriorityCopy.Hint((PriorityPrompt)both, view2 with { Stack = [] }).Should()
+            .Be("Click a glowing card to play it, or pass. Your lit Exile pile has more.");
+    }
+
+    [Fact]
+    public void TheTargetHint_PointsAtTheFanWhileItIsOpen()
+    {
+        var b = new Board();
+        var (prompt, view) = Build(b.State(), Targets(b.TheirGrave, b.TheirField));
+
+        PickHomes.TargetHint((TargetsPrompt)prompt, view, fanOpen: true).Should()
+            .Be("Everything outlined in blue is a legal target, on the table and in the cards below.");
+    }
+
+    [Fact]
     public void CardChoices_AreInTheirModal_OrInYourHand()
     {
         var b = new Board();
-        // A card choice of cards in a graveyard: the modal row draws each from its snapshot.
+        // A card choice of cards in a graveyard: the zone fan of that pile (#153).
         var row = Dto(nameof(ChoiceCommand)) with
         {
             ChoiceView = new ChoiceViewDto("PickOne", 1, 1),
@@ -159,7 +191,17 @@ public class PickHomesTests
         };
         var (choice, view) = Build(b.State(), row);
         PickHomes.Unhomed(choice, view).Should().BeEmpty();
-        PickHomes.HomeOf(b.TheirGrave.InstanceId, choice, view).Kind.Should().Be(PickHomeKind.Modal);
+        PickHomes.HomeOf(b.TheirGrave.InstanceId, choice, view).Should().Be(
+            new PickHome(b.TheirGrave.InstanceId, PickHomeKind.Pile, Bot, PickHomes.Graveyard));
+
+        // A choice of permanents: the modal row draws each from its snapshot.
+        var (permanents, view1) = Build(b.State(), Dto(nameof(ChoiceCommand)) with
+        {
+            ChoiceView = new ChoiceViewDto("PickOne", 1, 1),
+            ChoiceOptions = [new ChoiceOptionDto(b.TheirField.InstanceId, "Card", "Goblin Guide")],
+            Candidates = [b.TheirField],
+        });
+        PickHomes.HomeOf(b.TheirField.InstanceId, permanents, view1).Kind.Should().Be(PickHomeKind.Modal);
 
         // A discard from your hand is picked in the hand (HandPick).
         var discard = Dto(nameof(ChoiceCommand)) with

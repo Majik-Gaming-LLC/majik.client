@@ -2,24 +2,54 @@ using Godot;
 using Majik.Client.Game.Debug;
 using Majik.Client.Game.Theme;
 using Majik.Client.Game.Ui;
-using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Interaction;
 using Majik.Client.Ui.Layout;
-using Majik.Core.Api.Dtos;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Table;
 
+/// <summary>How a fan stands on the screen.</summary>
+public enum FanMode
+{
+    /// <summary>A pick: the board blurs and dims behind, the fan has the screen.</summary>
+    Pick,
+
+    /// <summary>A pick that also offers things on the board (#153): the board stays bright and
+    /// clickable and a smaller fan stands at its foot, with its words and buttons in the cluster.</summary>
+    Beside,
+
+    /// <summary>A pile opened to look at (#153): the board stays bright; a click away or Esc closes.</summary>
+    Browse,
+}
+
+/// <summary>One card of a fan.</summary>
+public sealed record FanCard(Guid Id, CardFace Face);
+
 /// <summary>What a fan shows: the words over it and the zone's cards in their order.</summary>
 public sealed record FanData(string Eyebrow, string Title, string Sub, string? Note, bool Warning,
-    IReadOnlyList<CardSnapshotDto> Cards, IReadOnlySet<Guid> Choosable);
+    IReadOnlyList<FanCard> Cards, IReadOnlySet<Guid> Choosable)
+{
+    public FanMode Mode { get; init; } = FanMode.Pick;
+
+    /// <summary>Runs of <see cref="Cards"/> from different zones, with their labels; empty = one run.</summary>
+    public IReadOnlyList<FanGroup> Groups { get; init; } = [];
+
+    /// <summary>The line at the foot; null = how to move through a pick.</summary>
+    public string? Hint { get; init; }
+
+    /// <summary>The glow of a card that can be chosen: cyan for a pick, gold for a cast.</summary>
+    public CardGlow Offer { get; init; } = CardGlow.Selectable;
+
+    /// <summary>The cards fly out of a library (its words say "deck").</summary>
+    public bool Deck { get; init; } = true;
+}
 
 /// <summary>
-/// The zone fan (#166): no window; the board blurs and dims, the zone's cards fly out of their pile
-/// into an arc in their true order, and fly back when it closes. Geometry, the magnifier, hit tests
+/// The zone fan (#166, #153): no window; the zone's cards fly out of their pile into an arc in their
+/// true order, and fly back when it closes (<see cref="FanMode"/> says what the board does behind). Geometry, the magnifier, hit tests
 /// and the pick state are <see cref="FanLayout"/> and <see cref="FanPick"/>; this draws them and
 /// turns input into them. The screen owns it (not the prompt's controller), so several picks in a row
 /// keep one fan open.
@@ -76,7 +106,9 @@ public partial class FanView : Control
     private readonly HBoxContainer _buttons = HBox(12);
     private readonly List<Slot> _slots = new();
     private readonly List<Slot> _leaving = new();
-    private ICardInfoService _info = null!;
+    private readonly List<Label> _labels = new();
+    private readonly Panel _headerGlass = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
+    private readonly Panel _hintGlass = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private FanData? _data;
     private FanLayout? _layout;
     private FanPick? _pick;
@@ -84,14 +116,21 @@ public partial class FanView : Control
     private bool _closing;
     private double _closingFor;
 
-    /// <summary>Where the fan's cards come from and go back to (global): the zone's pile.</summary>
-    public Func<Rect2> Origin { get; init; } = () => default;
+    /// <summary>Where a card of the fan comes from and goes back to (global): its zone's pile.</summary>
+    public Func<Guid, Rect2> Origin { get; set; } = _ => default;
+
+    /// <summary>The strip a fan beside a live board stands in (this control's coordinates).</summary>
+    public Func<Box> BesideArea { get; set; } = () => default;
 
     /// <summary>Where a card that left the zone is now (global), or null: where it flies to.</summary>
     public Func<Guid, Rect2?> Destination { get; init; } = _ => null;
 
-    /// <summary>The selection changed (the buttons follow it).</summary>
-    public event Action? SelectionChanged;
+    /// <summary>A card that can be chosen was clicked (or Enter on it). A controller picking
+    /// several answers with <see cref="Mark"/>.</summary>
+    public event Action<Guid>? Picked;
+
+    /// <summary>Browsing: a click away from every card.</summary>
+    public event Action? ClickedAway;
 
     /// <summary>Whether another modal or a reveal is over the fan: it takes no input then.</summary>
     public Func<bool> Covered { get; init; } = () => false;
@@ -106,6 +145,19 @@ public partial class FanView : Control
 
     public Guid? Selected => _pick?.Selected;
 
+    public FanMode Mode => _data?.Mode ?? FanMode.Pick;
+
+    /// <summary>The fan has the whole screen's input (a pick or browsing), not a strip of it.</summary>
+    public bool TakesScreen => !Held && Mode != FanMode.Beside;
+
+    /// <summary>The controller's selection (several cards).</summary>
+    public void Mark(IEnumerable<Guid> chosen)
+    {
+        if (_pick == null) return;
+        _pick.Mark(chosen);
+        Arrange(Tokens.FanTrackSeconds);
+    }
+
     public FanView()
     {
         this.Full();
@@ -115,6 +167,15 @@ public partial class FanView : Control
         AddThemeStyleboxOverride("focus", new StyleBoxEmpty());
         _behind = new ColorRect { Material = _behindMaterial, MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(_behind);
+        // Browsing leaves the board bright: soft glass behind the words only.
+        foreach (var glass in new[] { _headerGlass, _hintGlass })
+        {
+            var box = NightglassTheme.Box(Tokens.FanGlass, Tokens.FanGlass, 0, 14);
+            box.ShadowColor = Tokens.FanGlass;
+            box.ShadowSize = 18;
+            glass.AddThemeStyleboxOverride("panel", box);
+            AddChild(glass);
+        }
         _cards.SetAnchorsPreset(LayoutPreset.FullRect);
         AddChild(_cards);
         AddChild(_preview);
@@ -144,31 +205,40 @@ public partial class FanView : Control
         }
     }
 
-    /// <summary>Show <paramref name="data"/> for <paramref name="prompt"/>. A fan already showing
-    /// keeps the cards still in the zone, closes the gaps and lets the others fly off.</summary>
-    public void Show(PromptModel prompt, FanData data, ICardInfoService info)
+    /// <summary>Show <paramref name="data"/> for <paramref name="prompt"/> (null: browsing). A fan
+    /// already showing keeps the cards still in the zone, closes the gaps and lets the others fly
+    /// off.</summary>
+    public void Show(PromptModel? prompt, FanData data)
     {
-        var samePrompt = ReferenceEquals(prompt, Prompt);
+        // A refusal keeps the same prompt and cards: the selection stays for another try.
+        var same = ReferenceEquals(prompt, Prompt) && _data is { } was && was.Mode == data.Mode
+            && was.Cards.Select(c => c.Id).SequenceEqual(data.Cards.Select(c => c.Id)) && was.Choosable.SetEquals(data.Choosable);
         Prompt = prompt;
-        _info = info;
         _data = data;
         Held = false;
         _eyebrow.Text = data.Eyebrow;
         _title.Text = data.Title;
+        _title.Visible = data.Title.Length > 0;
         _sub.Text = data.Sub;
         _note.Text = data.Note ?? "";
         _note.Visible = data.Note != null;
         _note.ThemeTypeVariation = data.Warning ? V.Warning : V.Muted;
-        // A refusal keeps the same prompt: the selection stays for another try.
-        if (samePrompt) return;
+        _hint.Text = data.Hint
+            ?? FanCopy.Hint(data.Cards.Count(c => data.Choosable.Contains(c.Id)), data.Cards.Count, data.Deck);
+        var beside = data.Mode == FanMode.Beside;
+        _behind.Visible = data.Mode == FanMode.Pick;
+        _header.Visible = _buttons.Visible = _hint.Visible = !beside;
+        _headerGlass.Visible = _hintGlass.Visible = data.Mode == FanMode.Browse;
+        if (same) return;
         var focused = _pick?.FocusedIndex is int f && f < _slots.Count ? _slots[f].Id : (Guid?)null;
-        _pick = new FanPick(data.Cards.Select(c => c.InstanceId).ToList(), data.Choosable);
-        _hint.Text = FanCopy.Hint(data.Cards.Count(c => data.Choosable.Contains(c.InstanceId)), data.Cards.Count);
+        _pick = new FanPick(data.Cards.Select(c => c.Id).ToList(), data.Choosable, data.Offer,
+            // A cast, and a pick beside lit permanents, glow even when every card can be chosen.
+            glowAll: data.Mode != FanMode.Pick, dims: data.Mode != FanMode.Browse, returnsToChosen: !beside);
         var kept = _slots.ToDictionary(s => s.Id);
         _slots.Clear();
         foreach (var card in data.Cards)
         {
-            if (!kept.Remove(card.InstanceId, out var slot)) slot = NewSlot(card);
+            if (!kept.Remove(card.Id, out var slot)) slot = NewSlot(card);
             _slots.Add(slot);
         }
         foreach (var gone in kept.Values) FlyOff(gone, Destination(gone.Id));
@@ -176,24 +246,25 @@ public partial class FanView : Control
         Relayout();
     }
 
-    private Slot NewSlot(CardSnapshotDto card)
+    private Slot NewSlot(FanCard card)
     {
         var node = new Control { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
-        var face = CardFace.FromName(card.Name, _info, card.Power, card.Toughness);
-        var view = new CardNode { Key = card.InstanceId, Zone = BoardZone.Fan, KeyboardFocusable = false };
+        var view = new CardNode { Key = card.Id, Zone = BoardZone.Fan, KeyboardFocusable = false };
         node.AddChild(view);
         view.MouseFilter = MouseFilterEnum.Ignore;
-        view.SetFace(face);
+        view.SetFace(card.Face);
         _cards.AddChild(node);
-        return new Slot { Id = card.InstanceId, Node = node, Card = view, Face = face };
+        return new Slot { Id = card.Id, Node = node, Card = view, Face = card.Face };
     }
 
     // New canvas size or new cards: rebuild the geometry and send every card to its place.
     private void Relayout()
     {
         if (_data == null || _closing || Size.X < 1) return;
-        var geometry = FanGeometry.For(Size.X, Size.Y);
-        _layout = new FanLayout(geometry, [new FanGroup(_slots.Count)]);
+        var beside = _data.Mode == FanMode.Beside;
+        var geometry = beside ? FanGeometry.Compact(BesideArea()) : FanGeometry.For(Size.X, Size.Y);
+        var groups = _data.Groups.Count > 0 ? _data.Groups : [new FanGroup(_slots.Count)];
+        _layout = new FanLayout(geometry, groups);
         var size = new Vector2(geometry.CardWidth, geometry.CardHeight);
         foreach (var s in _slots)
         {
@@ -210,15 +281,51 @@ public partial class FanView : Control
         _buttons.Size = new Vector2(Size.X, FanGeometry.ButtonsHeight);
         _hint.Position = new Vector2(0, geometry.ButtonsTop + FanGeometry.ButtonsHeight + 6);
         _hint.Size = new Vector2(Size.X, 0);
+        var words = Mathf.Min(width, 720);
+        _headerGlass.Position = new Vector2((Size.X - words) / 2, geometry.Header.Y);
+        _headerGlass.Size = new Vector2(words, 62);
+        _hintGlass.Position = new Vector2((Size.X - words) / 2, _hint.Position.Y);
+        _hintGlass.Size = new Vector2(words, 20);
+        PlaceLabels(groups);
         Arrange(Tokens.FanFlightSeconds, stagger: true);
     }
+
+    // Each run's name under its cards. One run is named by the eyebrow, except beside the board,
+    // where there is no header.
+    private void PlaceLabels(IReadOnlyList<FanGroup> groups)
+    {
+        foreach (var l in _labels)
+        {
+            RemoveChild(l);
+            l.QueueFree();
+        }
+        _labels.Clear();
+        if (_layout == null || (groups.Count < 2 && _data?.Mode != FanMode.Beside)) return;
+        for (var g = 0; g < groups.Count; g++)
+        {
+            if (groups[g].Label is not { } text || _layout.LabelAnchor(g) is not { } at) continue;
+            var label = Label(text, V.Muted, HorizontalAlignment.Center);
+            label.MouseFilter = MouseFilterEnum.Ignore;
+            var pill = NightglassTheme.Box(Tokens.FanGlass, Tokens.FanGlass, 0, 9);
+            pill.ContentMarginLeft = pill.ContentMarginRight = 8;
+            label.AddThemeStyleboxOverride("normal", pill);
+            label.AddThemeColorOverride("font_color", Tokens.Text);
+            AddChild(label);
+            var size = label.GetCombinedMinimumSize();
+            label.Size = size;
+            label.Position = new Vector2(Mathf.Clamp(at.X - size.X / 2, 4, Size.X - size.X - 4), Mathf.Min(at.Y, Size.Y - size.Y - 2)).Round();
+            _labels.Add(label);
+        }
+    }
+
+    /// <summary>The group labels' text (gallery and scenario state).</summary>
+    public IReadOnlyList<string> Labels => _labels.Select(l => l.Text).ToList();
 
     // Give every card its target and look; a card not yet shown starts at the pile.
     private void Arrange(double seconds, bool stagger = false)
     {
         if (_layout == null || _pick == null) return;
-        var placed = _layout.Place(_pick.Focus, _pick.Risen, _pick.SelectedIndex);
-        var origin = FromPile(_layout.Geometry.CardWidth);
+        var placed = _layout.Place(_pick.Focus, _pick.Risen, _pick.ChosenIndices);
         var step = _slots.Count == 0 ? 0 : Math.Min(Tokens.FanStaggerSeconds, Tokens.FanStaggerTotalSeconds / _slots.Count);
         for (var i = 0; i < _slots.Count; i++)
         {
@@ -228,7 +335,7 @@ public partial class FanView : Control
             var fresh = !s.Node.Visible;
             if (fresh)
             {
-                s.Now = origin;
+                s.Now = FromPile(s.Id, _layout.Geometry.CardWidth);
                 s.Node.Visible = true;
             }
             // A card still on its way keeps the time it has left (the pointer moving during the
@@ -240,8 +347,7 @@ public partial class FanView : Control
             s.Delay = fresh && stagger ? i * step : 0;
             s.Duration = Motion.Reduced ? 0 : fresh ? seconds : Math.Max(seconds, Math.Min(left, Tokens.FanFlightSeconds));
             s.Z = p.Z;
-            var selected = _pick.SelectedIndex == i;
-            s.Card.SetLook(selected ? CardGlow.Playable : _pick.Rises(i) ? CardGlow.Selectable : CardGlow.None, _pick.Dimmed(i));
+            s.Card.SetLook(_pick.Glow(i), _pick.Dimmed(i));
             Apply(s);
         }
         // Godot picks and draws by tree order.
@@ -250,9 +356,9 @@ public partial class FanView : Control
         ShowPreview();
     }
 
-    private Vector4 FromPile(float cardWidth)
+    private Vector4 FromPile(Guid id, float cardWidth)
     {
-        var pile = Origin();
+        var pile = Origin(id);
         var at = pile.GetCenter() - GetGlobalRect().Position;
         return new Vector4(at.X, at.Y, 0, Mathf.Min(cardWidth, Mathf.Max(24, pile.Size.X * 0.7f)));
     }
@@ -298,7 +404,7 @@ public partial class FanView : Control
 
     private void FlyOff(Slot s, Rect2? destination)
     {
-        var to = destination ?? Origin();
+        var to = destination ?? Origin(s.Id);
         var at = to.GetCenter() - GetGlobalRect().Position;
         s.From = s.Now;
         s.To = new Vector4(at.X, at.Y, 0, Mathf.Max(24, Mathf.Min(to.Size.X, s.Now.W) * 0.7f));
@@ -359,7 +465,8 @@ public partial class FanView : Control
         _slots.Clear();
         MotionTrace.Mark("modal-close", _header, _title.Text);
         var t = CreateTween().SetParallel();
-        foreach (var c in new Control[] { _header, _buttons, _hint, _preview }) t.TweenProperty(c, "modulate:a", 0f, Tokens.ModalOutSeconds);
+        foreach (var c in new Control[] { _header, _buttons, _hint, _preview, _headerGlass, _hintGlass }.Concat(_labels))
+            t.TweenProperty(c, "modulate:a", 0f, Tokens.ModalOutSeconds);
         t.TweenMethod(Callable.From<float>(a => _behindMaterial.SetShaderParameter("amount", a)), 1f, 0f, Tokens.FanFlightSeconds);
     }
 
@@ -407,19 +514,27 @@ public partial class FanView : Control
     // ── Input ────────────────────────────────────────────────────────────
     private bool Active => !_closing && !Held && !Covered() && _pick != null && _layout != null;
 
+    /// <summary>Beside the board only the cards take the mouse: everything else passes to the table.</summary>
+    public override bool _HasPoint(Vector2 point) =>
+        Mode != FanMode.Beside ? new Rect2(Vector2.Zero, Size).HasPoint(point) : Active && CardAt(point) != null;
+
     public override void _Input(InputEvent e)
     {
         if (!Active) return;
+        var beside = Mode == FanMode.Beside;
         switch (e)
         {
             case InputEventMouseMotion motion:
                 PointerAt(motion.Position - GetGlobalRect().Position);
                 break;
             case InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel:
+                // Beside the board the wheel is the fan's only over the arc.
+                if (beside && _layout!.FocusAt(wheel.Position.X - GetGlobalRect().Position.X, wheel.Position.Y - GetGlobalRect().Position.Y) == null) break;
                 Step(wheel.ButtonIndex == MouseButton.WheelDown ? 1 : -1);
                 GetViewport().SetInputAsHandled();
                 break;
-            case InputEventKey { Pressed: true, Keycode: Key.Left or Key.Right } key:
+            // Beside the board the arrows are the fan's only while it has the focus.
+            case InputEventKey { Pressed: true, Keycode: Key.Left or Key.Right } key when !beside || HasFocus():
                 Step(key.Keycode == Key.Right ? 1 : -1);
                 GetViewport().SetInputAsHandled();
                 break;
@@ -431,20 +546,25 @@ public partial class FanView : Control
         if (!Active) return;
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
         {
-            if (CardAt(click.Position) is int i && _pick!.Click(i)) OnSelected();
+            if (CardAt(click.Position) is int i)
+            {
+                if (_pick!.Click(i)) OnSelected(i);
+            }
+            else if (Mode == FanMode.Browse) ClickedAway?.Invoke();
             AcceptEvent();
         }
         else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Enter or Key.KpEnter })
         {
-            if (_pick!.SelectFocused()) OnSelected();
+            if (_pick!.SelectFocused()) OnSelected(_pick.SelectedIndex!.Value);
             AcceptEvent();
         }
     }
 
-    private void OnSelected()
+    private void OnSelected(int index)
     {
+        var id = _slots[index].Id;
         Arrange(Tokens.FanTrackSeconds);
-        SelectionChanged?.Invoke();
+        Picked?.Invoke(id);
     }
 
     private void PointerAt(Vector2 local)
@@ -487,7 +607,7 @@ public partial class FanView : Control
         // A long rules text may grow the painted frame a little; it is then scaled to fit.
         _preview.PreviewMaxHeight = CardNode.Canonical.Y * 1.4f;
         _preview.SetFace(face);
-        _preview.SetLook(!_pick.Choosable(i) ? CardGlow.None : _pick.SelectedIndex == i ? CardGlow.Playable : CardGlow.Selectable, false);
+        _preview.SetLook(!_pick.Choosable(i) ? CardGlow.None : _pick.IsChosen(i) ? CardGlow.Playable : _data!.Offer, false);
         _preview.Visible = true;
         PlacePreview();
     }
@@ -504,6 +624,13 @@ public partial class FanView : Control
     public Control PreviewCard => _preview;
 
     public int CardCount => _slots.Count;
+
+    /// <summary>The fan holds <paramref name="id"/> and it can be chosen.</summary>
+    public bool CanChoose(Guid id) => _data?.Choosable.Contains(id) == true && Has(id);
+
+    /// <summary>The fan's cards in order: id, name, and whether it can be and is chosen (scenario state).</summary>
+    public IEnumerable<(Guid Id, string Name, bool Choosable, bool Chosen, CardGlow Glow)> State() =>
+        _slots.Select((s, i) => (s.Id, s.Face.Name, _pick!.Choosable(i), _pick.IsChosen(i), _pick.Glow(i)));
 
     /// <summary>The name the preview shows, or null (scenario state).</summary>
     public string? PreviewName => _preview.Visible ? _preview.Face.Name : null;
@@ -544,6 +671,6 @@ public partial class FanView : Control
     public void DebugSelect(Guid id)
     {
         var i = _slots.FindIndex(s => s.Id == id);
-        if (i >= 0 && _pick!.Click(i)) OnSelected();
+        if (i >= 0 && _pick!.Click(i)) OnSelected(i);
     }
 }

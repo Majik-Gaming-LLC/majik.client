@@ -15,7 +15,7 @@ public sealed record ScreenNode(int Handle, ScreenNodeKind Kind, string Name)
     /// <summary>Instance id (cards; stack id on the stack).</summary>
     public Guid? Id { get; init; }
 
-    /// <summary>"hand", "battlefield", "stack" or "modal" (cards).</summary>
+    /// <summary>"hand", "battlefield", "stack", "modal" or "fan" (cards).</summary>
     public string? Zone { get; init; }
 
     /// <summary>"you" or "opponent" (cards on the battlefield, plates).</summary>

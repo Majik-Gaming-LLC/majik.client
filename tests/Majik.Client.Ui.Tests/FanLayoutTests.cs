@@ -95,7 +95,7 @@ public class FanLayoutTests
     {
         var fan = Fan(9);
         var rest = fan.Place(null, NoneRisen, null);
-        var placed = fan.Place(null, new HashSet<int> { 4, 6 }, 6);
+        var placed = fan.Place(null, new HashSet<int> { 4, 6 }, new HashSet<int> { 6 });
 
         placed[3].Rect.CentreY.Should().BeApproximately(rest[3].Rect.CentreY, 0.01f);
         var risen = rest[4].Rect.CentreY - placed[4].Rect.CentreY;
@@ -123,7 +123,7 @@ public class FanLayoutTests
                 // Also with a neighbour selected, which draws on top.
                 foreach (var selected in new int?[] { null, i, i + 1 < count ? i + 1 : null, i > 0 ? i - 1 : null })
                 {
-                    var hit = FanLayout.HitTest(fan.Place(focus, risen, selected), x, y);
+                    var hit = FanLayout.HitTest(fan.Place(focus, risen, selected is int s ? new HashSet<int> { s } : null), x, y);
                     hit.Should().Be(i, $"card {i} of {count}, selected {selected}, must be under the pointer that focused it");
                 }
             }
@@ -199,7 +199,7 @@ public class FanLayoutTests
             for (var i = 0; i < count; i++)
             {
                 // Risen cards reach highest, cards at rest lowest (every card choosable).
-                foreach (var p in fan.Place(i, all, i).Concat(fan.Place(i, NoneRisen, null)))
+                foreach (var p in fan.Place(i, all, new HashSet<int> { i }).Concat(fan.Place(i, NoneRisen, null)))
                 {
                     var corners = Corners(p);
                     corners.Should().OnlyContain(c => c.X >= 0 && c.X <= w && c.Y >= 0 && c.Y <= h, $"{count} cards, focus {i}");
@@ -238,6 +238,79 @@ public class FanLayoutTests
             fan.FocusAt(x, y)!.Value.Should().BeApproximately(i, 0.001);
             FanLayout.HitTest(fan.Place(i, NoneRisen, null), x, y).Should().Be(i);
         }
+    }
+
+    // ── Several chosen, group labels, the foot of a live board ───────────
+
+    [Fact]
+    public void EveryChosenCard_IsLiftedFurther()
+    {
+        var fan = Fan(6, 1422, 800);
+        var rest = fan.Place(null, NoneRisen, null);
+        var chosen = fan.Place(null, NoneRisen, new HashSet<int> { 1, 4 });
+
+        foreach (var i in new[] { 1, 4 }) chosen[i].Rect.CentreY.Should().BeLessThan(rest[i].Rect.CentreY - 5);
+        chosen[2].Rect.CentreY.Should().BeApproximately(rest[2].Rect.CentreY, 0.01f);
+    }
+
+    [Theory]
+    [MemberData(nameof(Canvases))]
+    public void AGroupsLabel_SitsOnTheFootOfTheMiddleOfItsCards(float w, float h)
+    {
+        var geometry = FanGeometry.For(w, h);
+        var fan = new FanLayout(geometry, [new FanGroup(30, "Your graveyard"), new FanGroup(1, "Bot's graveyard")]);
+        var placed = fan.Place(null, NoneRisen, null);
+
+        // On the same spoke of the arc as the group's middle, over the cards' lower part and clear
+        // of the buttons under the arc.
+        float Spoke((float X, float Y) at) => MathF.Atan2(at.X - geometry.CentreX, geometry.CentreY - at.Y) * 180 / MathF.PI;
+        var first = fan.LabelAnchor(0)!.Value;
+        Spoke(first).Should().BeApproximately((placed[0].RotationDegrees + placed[29].RotationDegrees) / 2, 0.1f);
+        first.Y.Should().BeGreaterThan(placed[15].Rect.CentreY, "on the lower half").And.BeLessThan(placed[15].Rect.Bottom);
+        var second = fan.LabelAnchor(1)!.Value;
+        Spoke(second).Should().BeApproximately(placed[30].RotationDegrees, 0.1f);
+        (second.Y + 22).Should().BeLessThan(h, "an end group's label drops with its cards, never off the window");
+    }
+
+    [Theory]
+    [MemberData(nameof(Canvases))]
+    public void SmallGroups_LabelsStayAboveTheButtons(float w, float h)
+    {
+        var geometry = FanGeometry.For(w, h);
+        var fan = new FanLayout(geometry, [new FanGroup(3, "Your graveyard"), new FanGroup(2, "Bot's graveyard")]);
+
+        foreach (var group in new[] { 0, 1 })
+            (fan.LabelAnchor(group)!.Value.Y + 22).Should().BeLessThan(geometry.ButtonsTop, "no label runs into a button");
+    }
+
+    [Fact]
+    public void AnEmptyGroup_HasNoLabel() =>
+        new FanLayout(FanGeometry.For(1422, 800), [new FanGroup(0, "Exile"), new FanGroup(2, "Grave")]).LabelAnchor(0).Should().BeNull();
+
+    [Theory]
+    [InlineData(806, 720)]
+    [InlineData(1304, 1080)]
+    public void TheCompactFan_StaysInsideItsStripAtTheFootOfTheBoard(float w, float h)
+    {
+        var area = new Box(200, 0, w, h);
+        var geometry = FanGeometry.Compact(area);
+        geometry.CardHeight.Should().BeInRange(104, 150);
+
+        foreach (var count in new[] { 1, 7, 30, 60 })
+        {
+            var fan = new FanLayout(geometry, [new FanGroup(count, "Bot's graveyard")]);
+            var all = Enumerable.Range(0, count).ToHashSet();
+            for (var i = 0; i < count; i++)
+            {
+                foreach (var p in fan.Place(i, all, new HashSet<int> { i }).Concat(fan.Place(i, NoneRisen, null)))
+                    Corners(p).Should().OnlyContain(c => c.X >= area.X && c.X <= area.Right && c.Y <= h && c.Y >= h * 0.52f, $"{count} cards, focus {i}");
+                var (x, y) = fan.AnchorOf(i);
+                fan.FocusAt(x, y)!.Value.Should().BeApproximately(i, 0.001);
+            }
+        }
+        geometry.Preview.Right.Should().BeLessThanOrEqualTo(area.X, "left of the column: never over the board's targets");
+        geometry.Preview.X.Should().BeGreaterThanOrEqualTo(0);
+        geometry.Preview.Width.Should().BeGreaterThanOrEqualTo(180);
     }
 
     private static (float X, float Y)[] Corners(Placement p)
