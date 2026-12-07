@@ -191,7 +191,7 @@ public sealed class SimplePromptAnswerer
         foreach (var option in options)
         {
             var key = $"{option.CardInstanceId}:{option.Id}";
-            if (!legal.CastableCardIds.Contains(option.CardInstanceId) || HoldForX(state, prompt.PlayerId, option)
+            if (!legal.CastableCardIds.Contains(option.CardInstanceId) || Hold(state, prompt.PlayerId, option)
                 || !_optionsTried.Add(key)) continue;
             if (_castThisWindow.Contains(option.CardInstanceId)) continue;
             _usage.Used(OptionKey(state, option));
@@ -203,7 +203,7 @@ public sealed class SimplePromptAnswerer
         }
         // CR 601.2 — a card the engine says may be cast now; targets, X and modes are asked for later.
         if (legal.CastableCardIds.FirstOrDefault(id => !_triedThisWindow.Contains(id)
-                && !(legal.CastOptions ?? []).Any(o => o.CardInstanceId == id && HoldForX(state, prompt.PlayerId, o))) is var spell
+                && !(legal.CastOptions ?? []).Any(o => o.CardInstanceId == id && Hold(state, prompt.PlayerId, o))) is var spell
             && spell != Guid.Empty)
         {
             _triedThisWindow.Add(spell);
@@ -230,6 +230,20 @@ public sealed class SimplePromptAnswerer
         if (_illegalXTried || state.Players.FirstOrDefault(p => p.Id == prompt.PlayerId) is not { } you) return new ChooseXCommand(min);
         _illegalXTried = true;
         return new ChooseXCommand(Math.Max(min, you.Life + 1));
+    }
+
+    private bool Hold(GameStateDto state, Guid playerId, CastOptionDto option) =>
+        HoldForX(state, playerId, option) || HoldForFuse(state, option);
+
+    // Thorough, for a card named to AnswerUsage.WaitForFuse: once a half has been cast, it waits
+    // until the card has been cast fused (CR 702.102). A half cast whenever it can be removes one of
+    // the two targets the fused spell needs. A scripted habit, like HoldForX.
+    private bool HoldForFuse(GameStateDto state, CastOptionDto option)
+    {
+        if (Policy != AnswerPolicy.Thorough || option.Kind != "SplitHalf") return false;
+        var name = NameOf(state, option.CardInstanceId);
+        return _usage.WaitsForFuse(name) && _usage.Count($"{name}|cast fuse") == 0
+            && _usage.Count(OptionKey(state, option)) > 0;
     }
 
     // Thorough: a spell with {X} in its cost waits until X can be at least 1 by a plain count of
@@ -462,6 +476,13 @@ public sealed class UnanswerablePromptException(PromptDto prompt, string reason)
 public sealed class AnswerUsage
 {
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _waitForFuse = new(StringComparer.Ordinal);
+
+    /// <summary>Cast each half of <paramref name="card"/> once, then keep the halves in hand until it
+    /// has been cast fused.</summary>
+    public void WaitForFuse(string card) => _waitForFuse.Add(card);
+
+    public bool WaitsForFuse(string card) => _waitForFuse.Contains(card);
 
     public int Count(string key) => _counts.GetValueOrDefault(key);
 

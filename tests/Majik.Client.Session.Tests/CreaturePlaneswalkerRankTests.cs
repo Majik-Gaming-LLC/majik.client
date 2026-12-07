@@ -6,7 +6,7 @@ using Majik.Core.Api.Dtos;
 namespace Majik.Client.Session.Tests;
 
 /// <summary>
-/// #35 in a real engine game (bg9m9r/majik#3636, #3645): Kaito, Bane of Nightmares is a creature
+/// #35 in a real engine game (Majik-Gaming-LLC/majik#3636, #3645): Kaito, Bane of Nightmares is a creature
 /// only on his controller's turn. The client places a permanent only from its current types
 /// (<see cref="BattlefieldRank"/>), so on your turn he sits in the creature rank with his P/T and
 /// loyalty, and on the bot's turn in the planeswalker spot. The human plays a deck of Islands,
@@ -20,7 +20,7 @@ public class CreaturePlaneswalkerRankTests
     private static readonly IReadOnlyList<string> Deck =
         Enumerable.Repeat("Island", 18).Concat(Enumerable.Repeat("Swamp", 18)).Concat(Enumerable.Repeat(Kaito, 24)).ToList();
 
-    [Fact(Skip = "Engine bg9m9r/majik#3681: in a game against the bot Kaito stays a planeswalker on his controller's turn")]
+    [Fact(Skip = "Engine Majik-Gaming-LLC/majik#3681: in a game against the bot Kaito stays a planeswalker on his controller's turn")]
     public async Task Kaito_IsInTheCreatureRankOnYourTurn_AndThePlaneswalkerSpotOnTheBots()
     {
         var seed = Enumerable.Range(1, 50).First(s => LocalGameSession.FirstPlayerSlot(s) == 0);

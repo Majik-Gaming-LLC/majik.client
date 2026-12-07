@@ -16,7 +16,7 @@ public sealed record CardAction(string Text, string Tag, GameCommand Command);
 /// What clicking a card in your hand or graveyard offers, read only from the priority prompt's
 /// lists: the land it may be played as, each listed cast option, and each listed ability of that
 /// card. One action happens at once; several open the "How do you cast it?" sheet with the rows in
-/// this order. Not rules logic: the engine listed every row (bg9m9r/majik#3740: an
+/// this order. Not rules logic: the engine listed every row (Majik-Gaming-LLC/majik#3740: an
 /// <c>ActivateAbilityCommand</c> in the expected kinds with no ability listed offers nothing).
 /// </summary>
 public static class CardActions

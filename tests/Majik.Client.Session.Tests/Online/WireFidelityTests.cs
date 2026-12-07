@@ -11,7 +11,7 @@ namespace Majik.Client.Session.Tests.Online;
 /// Every engine DTO a game produces must survive the wire unchanged: real seeded games (the
 /// scripted human trying every way to cast and every ability) record each prompt, command, state
 /// and event, and each must serialize, deserialize and serialize again to the same bytes. A DTO
-/// that fails is an engine defect to file against bg9m9r/majik, never a client workaround.
+/// that fails is an engine defect to file against Majik-Gaming-LLC/majik, never a client workaround.
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]

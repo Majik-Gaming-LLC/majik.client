@@ -9,7 +9,7 @@ plans live on the [project board](https://github.com/users/bg9m9r/projects/4).
 
 ## Download
 
-Windows builds are on the [releases page](https://github.com/bg9m9r/majik.client/releases). Unzip
+Windows builds are on the [releases page](https://github.com/Majik-Gaming-LLC/majik.client/releases). Unzip
 anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so Windows may show
 "Windows protected your PC": choose "More info", then "Run anyway".
 
@@ -18,7 +18,7 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
 - **Play against the bot**: pick one of the built-in decks, then the bot's deck. The bot uses the
   heuristic policy. Every prompt the engine raises has a screen.
 - **Play online**: see below.
-- **Decks**: the built-in decks only (25 archetypes, for example Burn, Prowess, Yawgmoth, Boros
+- **Decks**: the built-in decks only (23 archetypes, for example Burn, Prowess, Yawgmoth, Boros
   Energy, Affinity, Azorius Control). There is no deck builder yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
@@ -80,7 +80,7 @@ client talks to it only through `IGameSession`, which wraps the engine's `GameFa
 ## Build and test
 
 Prerequisites: the .NET SDK in `global.json` (10.0.104 or a later feature band), and a checkout of
-[`majik.core`](https://github.com/bg9m9r/majik) beside this repo (`../majik.core`), which the
+[`majik.core`](https://github.com/Majik-Gaming-LLC/majik) beside this repo (`../majik.core`), which the
 client references by `ProjectReference`. The engine projects do not see this repo's
 `nuget.config`, so pass the nuget.org source explicitly:
 
@@ -92,7 +92,7 @@ dotnet test    Majik.Client.sln --no-build --filter "Category!=FullGame"   # ski
 ```
 
 The `FullGame` category (`FullGameTests`) plays a scripted-human game for every ordered pair of
-built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,750 games, about 80 s
+built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,174 games, about 80 s
 on a 16-thread machine). `DeckPromptCensusTests` plays the Yawgmoth and Burn decks, main deck and
 sideboard, until every card has been cast or played, and checks that every prompt the engine raises
 has a screen (never `UnknownPrompt`). The UI scenario tests skip unless `MAJIK_UI_SCENARIOS=1`

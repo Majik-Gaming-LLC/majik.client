@@ -87,12 +87,6 @@ public static class DeckProfiles
         new("Neobrand", DeckArchetype.Combo,
             "An all-in combo: sacrifice a creature to find Griselbrand on the first turns, or fall apart.",
             ["Neoform", "Griselbrand", "Allosaurus Rider"]),
-        new("GruulBroodscale", DeckArchetype.Combo,
-            "Basking Broodscale and Blade of the Bloodchief make endless counters and Spawn.",
-            ["Basking Broodscale", "Blade of the Bloodchief", "Walking Ballista"]),
-        new("EldraziBroodscale", DeckArchetype.Combo,
-            "The Broodscale combo, with colourless Eldrazi threats to fall back on.",
-            ["Basking Broodscale", "Glaring Fleshraker", "Writhing Chrysalis"]),
     ];
 
     private static readonly Dictionary<string, DeckProfile> ByDeck = Table.ToDictionary(p => p.Deck, StringComparer.Ordinal);
