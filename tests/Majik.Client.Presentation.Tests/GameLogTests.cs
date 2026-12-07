@@ -515,7 +515,7 @@ public class GameLogTests
             ("DiscardedEvent", new { playerId = Guid.NewGuid(), cardId = unknown, cardName = "", wasCost = false }),
             ("CreatureBlocksEvent", new { blockerId = unknown, blockerName = "", attackerId = unknown, attackerName = "" }));
 
-        lines.Should().Equal("Bot taps a permanent", "The opponent discards a card", "A creature blocks a creature");
+        lines.Should().Equal("Bot taps a permanent", "Another player discards a card", "A creature blocks a creature");
         _vm.Log.Should().NotContain(l => l.Text.Contains(unknown.ToString()) || l.Text.Contains("  ") || l.Text.Contains('?'));
     }
 }

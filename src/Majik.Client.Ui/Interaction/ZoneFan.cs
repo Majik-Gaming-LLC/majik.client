@@ -85,14 +85,14 @@ public static class ZoneFan
     };
 
     /// <summary>The fan a prompt opens: every pile holding a candidate, whole and in its order,
-    /// graveyards first and yours before the opponent's. Null when the prompt opens none.</summary>
+    /// graveyards first, yours before the other players' (in turn order). Null when the prompt opens none.</summary>
     public static ZoneFanModel? For(PromptModel prompt, MatchView view)
     {
         ArgumentNullException.ThrowIfNull(view);
         var candidates = PileCandidates(prompt);
         var groups = new List<ZoneFanGroup>();
         foreach (var zone in Zones)
-            foreach (var player in new[] { view.You, view.Opponent })
+            foreach (var player in view.Others.Prepend(view.You))
             {
                 var here = candidates.Where(c => c.Zone == zone && c.OwnerId == player.Id).ToList();
                 if (here.Count > 0) groups.Add(Group(view, new PileRef(player.Id, zone), here));
@@ -118,7 +118,7 @@ public static class ZoneFan
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(pile);
-        var owner = pile.OwnerId == view.You.Id ? "Your" : view.Opponent.ShortName + "'s";
+        var owner = pile.OwnerId == view.You.Id ? "Your" : view.OtherName(pile.OwnerId) + "'s";
         return owner + (pile.Zone == PickHomes.Graveyard ? " graveyard" : " exile");
     }
 
@@ -133,7 +133,7 @@ public static class ZoneFan
 
     private static ZoneFanGroup Group(MatchView view, PileRef pile, IReadOnlyList<CardSnapshotDto> candidates)
     {
-        var player = pile.OwnerId == view.You.Id ? view.You : view.Opponent;
+        var player = view.Player(pile.OwnerId) ?? PlayerView.Empty(pile.OwnerId);
         var held = pile.Zone == PickHomes.Graveyard ? player.Graveyard : player.Exile;
         var cards = held.Select((c, i) => new ZoneFanCard(c.InstanceId != Guid.Empty ? c.InstanceId : StandIn(view, pile, i), c, null)).ToList();
         foreach (var c in candidates)

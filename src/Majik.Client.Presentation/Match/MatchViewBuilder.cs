@@ -19,9 +19,6 @@ public static class MatchViewBuilder
         if (prompt != null && prompt.PlayerId != you) prompt = null;
         var marks = Marks.From(prompt);
 
-        var me = state.Players.FirstOrDefault(p => p.Id == you);
-        var other = state.Players.FirstOrDefault(p => p.Id != you);
-
         return new MatchView(
             GameId: state.GameId,
             ViewerId: you,
@@ -29,8 +26,8 @@ public static class MatchViewBuilder
             Phase: state.Phase,
             ActivePlayerId: state.ActivePlayerId,
             PriorityPlayerId: prompt is PriorityPrompt ? you : state.PriorityPlayerId,
-            You: me is null ? PlayerView.Empty(you) : Player(me, state, marks, isViewer: true),
-            Opponent: other is null ? PlayerView.Empty(Guid.Empty) : Player(other, state, marks, isViewer: false),
+            // The snapshot's order is the seat order; every seat is built the same way.
+            Players: state.Players.Select(p => Player(p, state, marks, isViewer: p.Id == you)).ToList(),
             // The wire stack is bottom-to-top (the engine's Stack.GetAll reverses its LIFO
             // array); the view is top first (CR 405.2: the last object put on resolves first).
             Stack: state.Stack.Reverse()

@@ -30,7 +30,7 @@ public static class RevealCopy
     /// <summary>"1 card" / "5 cards".</summary>
     public static string Sub(RevealNotice notice) => notice.Cards.Count == 1 ? "1 card" : $"{notice.Cards.Count} cards";
 
-    private static string Name(Guid id, Func<Guid, string?> nameOf) => nameOf(id) is { Length: > 0 } n ? n : "Your opponent";
+    private static string Name(Guid id, Func<Guid, string?> nameOf) => nameOf(id) is { Length: > 0 } n ? n : "Another player";
 
     private static string Zone(string from) => from.Length == 0 ? "cards" : from.ToLowerInvariant();
 }

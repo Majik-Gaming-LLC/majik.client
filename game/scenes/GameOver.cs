@@ -42,8 +42,11 @@ public partial class GameOver : Control
 
         var view = r.FinalView;
         var recap = r.Recap;
-        // The opponent by name, whoever sits there (the bot is "Bot", a friend their own name).
-        var them = view.Opponent.ShortName;
+        // The other player by name, whoever sits there (the bot is "Bot", a friend their own
+        // name); at a larger table the line speaks of all of them.
+        var others = view.Others;
+        var only = others is [var one] ? one : null;
+        var them = only?.ShortName;
         var title = r.ConnectionText != null && outcome == GameOutcome.Faulted ? "Game over" : outcome switch
         {
             GameOutcome.Won => "Victory",
@@ -54,7 +57,8 @@ public partial class GameOver : Control
         var reason = r.ConnectionText ?? outcome switch
         {
             GameOutcome.Lost when recap?.Ending == EndingKind.Conceded => "You conceded the game.",
-            GameOutcome.Won when view.Opponent.Life <= 0 => $"{them}'s life reached 0.",
+            GameOutcome.Won when only == null => "Every other player lost the game.",
+            GameOutcome.Won when only.Life <= 0 => $"{them}'s life reached 0.",
             GameOutcome.Won => $"{them} lost the game.",
             GameOutcome.Lost when view.You.Life <= 0 => "Your life reached 0.",
             GameOutcome.Lost => "You lost the game.",
@@ -91,7 +95,7 @@ public partial class GameOver : Control
             var biggest = recap.BiggestHit is { } hit ? hit.SourceName is { } name ? $"biggest hit ({name})" : "biggest hit" : "biggest hit";
             var stats = HBox(12,
                 Stat(recap.Turns.ToString(), "turns"),
-                Stat(recap.DamageDealt.ToString(), $"damage to {them}"),
+                Stat(recap.DamageDealt.ToString(), $"damage to {them ?? "the others"}"),
                 Stat(recap.DamageTaken.ToString(), "damage to you"),
                 Stat(recap.SpellsCast.ToString(), "spells you cast"),
                 Stat(recap.CardsDrawn.ToString(), "cards you drew"),

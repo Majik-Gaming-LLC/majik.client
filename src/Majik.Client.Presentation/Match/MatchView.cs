@@ -18,8 +18,9 @@ namespace Majik.Client.Presentation.Match;
 /// snapshot's <c>GameStateDto.PriorityPlayerId</c>. Null at every other time (state-based
 /// actions, triggers going on the stack, resolution, a non-priority prompt). Never use it to hide
 /// or disable a prompt: a prompt for the viewer is authoritative.</param>
-/// <param name="You">The viewer.</param>
-/// <param name="Opponent">The other seat.</param>
+/// <param name="Players">Every player of the game in seat order (the engine's turn order, CR 101.4),
+/// the viewer among them (<see cref="You"/>). A two-player game is a list of two; nothing in the
+/// view holds "the other player".</param>
 /// <param name="Stack">The stack, top first (CR 405).</param>
 /// <param name="Seq">Seq of the last event folded into the snapshot.</param>
 public sealed record MatchView(
@@ -29,25 +30,71 @@ public sealed record MatchView(
     string? Phase,
     Guid ActivePlayerId,
     Guid? PriorityPlayerId,
-    PlayerView You,
-    PlayerView Opponent,
+    IReadOnlyList<PlayerView> Players,
     IReadOnlyList<StackItemView> Stack,
     long Seq)
 {
-    /// <summary>The view before the first snapshot arrives.</summary>
+    /// <summary>The view before the first snapshot arrives: the viewer alone at the table.</summary>
     public static MatchView Empty(Guid viewerId) => new(Guid.Empty, viewerId, 0, null, Guid.Empty, null,
-        PlayerView.Empty(viewerId), PlayerView.Empty(Guid.Empty), [], 0);
+        [PlayerView.Empty(viewerId)], [], 0);
+
+    /// <summary>The viewer's own seat (an empty player while the snapshot does not list the viewer).</summary>
+    public PlayerView You => Player(ViewerId) ?? PlayerView.Empty(ViewerId);
+
+    /// <summary>Every player but the viewer, in turn order starting with the one who plays after
+    /// the viewer (CR 101.4: the seat order, read round the table from the viewer's seat).</summary>
+    public IReadOnlyList<PlayerView> Others
+    {
+        get
+        {
+            var seat = Seat(ViewerId);
+            if (seat < 0) return Players;
+            return Players.Skip(seat + 1).Concat(Players.Take(seat)).ToList();
+        }
+    }
+
+    /// <summary>The player with this id, or null when no such player is at the table.</summary>
+    public PlayerView? Player(Guid playerId)
+    {
+        foreach (var p in Players)
+            if (p.Id == playerId) return p;
+        return null;
+    }
+
+    /// <summary>The player's place in seat order, or -1.</summary>
+    public int Seat(Guid playerId)
+    {
+        for (var i = 0; i < Players.Count; i++)
+            if (Players[i].Id == playerId) return i;
+        return -1;
+    }
+
+    /// <summary>The name a sentence uses for a player other than the viewer
+    /// (<see cref="PlayerView.ShortName"/>), or null when the id is the viewer's or no player's.</summary>
+    public string? OtherName(Guid? playerId) =>
+        playerId is Guid id && id != ViewerId && Player(id) is { } p ? p.ShortName : null;
+
+    /// <summary>The player who owns the card (it is in one of their visible zones), or null.</summary>
+    public PlayerView? HolderOf(Guid instanceId) => instanceId == Guid.Empty ? null
+        : Players.FirstOrDefault(p => p.AllCards.Any(c => c.InstanceId == instanceId));
+
+    /// <summary>A copy with one player changed (scripted boards, tests).</summary>
+    public MatchView WithPlayer(Guid playerId, Func<PlayerView, PlayerView> change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        return this with { Players = Players.Select(p => p.Id == playerId ? change(p) : p).ToList() };
+    }
 
     /// <summary>It is the viewer's turn.</summary>
     public bool IsYourTurn => ActivePlayerId == ViewerId && ViewerId != Guid.Empty;
 
-    /// <summary>Find a card in any visible zone of either player, or on neither (null).</summary>
+    /// <summary>Find a card in any visible zone of any player, or null.</summary>
     public CardView? FindCard(Guid instanceId) => instanceId == Guid.Empty ? null
-        : You.AllCards.Concat(Opponent.AllCards).FirstOrDefault(c => c.InstanceId == instanceId);
+        : Players.SelectMany(p => p.AllCards).FirstOrDefault(c => c.InstanceId == instanceId);
 }
 
 /// <summary>One player as the viewer sees them.</summary>
-/// <param name="Hand">Hand cards; the opponent's are hidden placeholders (<see cref="CardView.IsHidden"/>), one per card.</param>
+/// <param name="Hand">Hand cards; another player's are hidden placeholders (<see cref="CardView.IsHidden"/>), one per card.</param>
 /// <param name="Lands">Battlefield permanents that are lands and not creatures (the back row).</param>
 /// <param name="NonLands">Every other battlefield permanent, creatures (animated lands too) first
 /// (<see cref="Creatures"/> then <see cref="Others"/>).</param>
@@ -140,8 +187,8 @@ public enum CardHighlight
 /// 2/2 creature): never show anything else.</param>
 /// <param name="FaceDownCard">The real card, given only to its controller (CR 708.6), for a peek.</param>
 /// <param name="IsRevealed">A hand card known to a player other than its owner (CR 701.20,
-/// <see cref="HandReveal"/>): in the opponent's hand, one the viewer may see now; in the
-/// viewer's own hand, one the opponent can see now.</param>
+/// <see cref="HandReveal"/>): in another player's hand, one the viewer may see now; in the
+/// viewer's own hand, one another player can see now.</param>
 public sealed record CardView(
     Guid InstanceId,
     string Name,
@@ -163,7 +210,7 @@ public sealed record CardView(
     IReadOnlyList<string>? Keywords = null,
     IReadOnlyList<string>? Colors = null)
 {
-    /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
+    /// <summary>A face-down / hidden card (another player's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;
 
     /// <summary>The current prompt involves this card (plan: <c>IsHighlighted</c>).</summary>

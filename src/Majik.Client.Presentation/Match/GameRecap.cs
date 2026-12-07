@@ -33,9 +33,9 @@ public enum EndingKind
 /// payload), and counts over the viewer's events.</summary>
 /// <param name="FinalBlow">The last damage to the loser, when the ending is <see cref="EndingKind.Damage"/>.</param>
 /// <param name="Line">One sentence on the ending ("Monastery Swiftspear attacked for 4.").</param>
-/// <param name="DamageDealt">Damage to the opponent (every source), from damage events.</param>
+/// <param name="DamageDealt">Damage to the other players (every source), from damage events.</param>
 /// <param name="DamageTaken">Damage to the viewer.</param>
-/// <param name="BiggestHit">The largest single damage event to the opponent.</param>
+/// <param name="BiggestHit">The largest single damage event to another player.</param>
 public sealed record GameRecap(EndingKind Ending, Hit? FinalBlow, string Line, int Turns, int DamageDealt, int DamageTaken,
     int SpellsCast, int CardsDrawn, Hit? BiggestHit);
 
@@ -53,6 +53,7 @@ internal sealed class GameRecorder(Guid viewerId)
     private int _dealt, _taken, _spells, _drawn;
     private Hit? _biggest;
     private Guid? _pendingDamageTo;
+    private Guid? _lastToLose;
 
     public void Add(EventDto e)
     {
@@ -94,6 +95,10 @@ internal sealed class GameRecorder(Guid viewerId)
             case "CardDrawnEvent" when GameLog.Id(p, "playerId") == viewerId && _turns >= 1:
                 _drawn++;
                 break;
+            // CR 104.2a: the game ends when all but one player have lost; the last to lose ended it.
+            case "PlayerLostEvent" when GameLog.Id(p, "playerId") is Guid lost:
+                _lastToLose = lost;
+                break;
             case "TurnStartedEvent" when GameLog.Int(p, "turn") is int turn:
                 _turns = Math.Max(_turns, turn);
                 break;
@@ -129,9 +134,14 @@ internal sealed class GameRecorder(Guid viewerId)
 
         var youLost = outcome == GameOutcome.Lost;
         if (youLost && youConceded) return Make(EndingKind.Conceded, "You conceded.");
-        var loser = youLost ? final.You : final.Opponent;
-        // The opponent by name, whoever sits there: the bot ("Bot") or a person ("Sam").
-        var who = youLost ? "You" : final.Opponent.ShortName;
+        // The player whose loss ended the game: the viewer, else the last other player to lose
+        // (the events say who; a view with no such event names a player the state shows as lost).
+        var others = final.Others;
+        var loser = youLost ? final.You
+            : others.FirstOrDefault(p => p.Id == _lastToLose) ?? others.FirstOrDefault(p => p.HasLost || p.Life <= 0)
+              ?? others.FirstOrDefault() ?? PlayerView.Empty(Guid.Empty);
+        // By name, whoever sits there: the bot ("Bot") or a person ("Sam").
+        var who = youLost ? "You" : loser.ShortName;
         var whose = youLost ? "your" : "their";
         if (loser.Life <= 0)
         {

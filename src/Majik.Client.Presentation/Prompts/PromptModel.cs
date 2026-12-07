@@ -209,7 +209,7 @@ public sealed record AttackersPrompt(PromptDto Raw, IReadOnlyList<Guid> Eligible
 
     /// <summary>Engine #3702 (CR 508.1): per attacker, what it may attack (players and
     /// planeswalkers), whether it must attack and whether it can't attack alone. Null from an
-    /// engine that sends none (then every attacker attacks the opponent).</summary>
+    /// engine that sends none (then every attacker attacks the defending player the prompt's controller names).</summary>
     public IReadOnlyList<AttackOptionDto>? Options => Raw.AttackOptions;
 
     /// <summary>CR 508.1d: how many must-attack creatures a legal declaration attacks with.</summary>

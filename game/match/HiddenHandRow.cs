@@ -4,10 +4,10 @@ using Majik.Client.Ui.Layout;
 
 namespace Majik.Client.Game.Table;
 
-/// <summary>The opponent's hand: card backs peeking over the top edge of the table, capped
+/// <summary>The shown player's hand: card backs peeking over the top edge of the table, capped
 /// with "+N" (<see cref="HiddenHandLayout"/>). Drawn under the board, so it never moves or
-/// covers the opponent's permanents.</summary>
-public partial class OppHandRow : Control
+/// covers that player's permanents.</summary>
+public partial class HiddenHandRow : Control
 {
     // The board's small-card size (Tokens.CardLand), 58% of it showing: clearly cards, not a sliver.
     public const float CardW = 72, CardH = 100, Peek = 58;
@@ -15,7 +15,7 @@ public partial class OppHandRow : Control
     private int _count => _revealed.Count;
     private readonly Label _more;
 
-    public OppHandRow()
+    public HiddenHandRow()
     {
         MouseFilter = MouseFilterEnum.Ignore;
         _more = new Label { ThemeTypeVariation = NightglassTheme.V.Small, Visible = false };

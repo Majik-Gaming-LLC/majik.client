@@ -113,7 +113,7 @@ public static class PromptReach
 
     private static string NameOf(Guid id, PromptModel prompt, MatchView view, GameStateDto? state) =>
         view.FindCard(id)?.Name
-        ?? (id == view.You.Id ? "you" : id == view.Opponent.Id ? view.Opponent.ShortName : null)
+        ?? (id == view.You.Id ? "you" : view.OtherName(id))
         ?? view.Stack.FirstOrDefault(s => s.Id == id)?.Description
         ?? Cards(state).FirstOrDefault(c => c.Card.InstanceId == id).Card?.Name
         ?? (prompt.Raw.Candidates ?? []).FirstOrDefault(c => c.InstanceId == id)?.Name

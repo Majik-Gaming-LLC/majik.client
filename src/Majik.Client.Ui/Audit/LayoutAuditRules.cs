@@ -94,7 +94,7 @@ public sealed record AuditNode(string Path, AuditRole Role, Box Rect)
     public string? BannerIn { get; init; }
 
     /// <summary>What part of the screen this node is or belongs to: "preview", "hidden-hand" (the
-    /// opponent's card backs and their count), "log", "hand-tab", "name-bar" (a card's printed name, as displayed).</summary>
+    /// shown player's card backs and their count), "log", "hand-tab", "name-bar" (a card's printed name, as displayed).</summary>
     public string? Area { get; init; }
 
     /// <summary>Drawn over the board (the floating preview, #77): board cards and arrows run under it by design.</summary>
@@ -197,8 +197,8 @@ public static class LayoutAuditRules
     /// <summary>Overlaps and edges closer than this (rounding, glow-less borders) are not findings.</summary>
     public const float Tolerance = 1.5f;
 
-    /// <summary>The least of a revealed opponent hand card that must show below the top edge.</summary>
-    public const float MinOppHandPeek = 40;
+    /// <summary>The least of a revealed card in the shown player's hand that must show below the top edge.</summary>
+    public const float MinShownHandPeek = 40;
 
     public static IReadOnlyList<AuditFinding> Check(AuditFrame frame)
     {
@@ -252,7 +252,7 @@ public static class LayoutAuditRules
     // ── Rules a real game broke while the scripted scenes passed ────────
     // No arrow or line crosses the preview panel (one drawn over the board, #77, has the arrows
     // under it); the floating preview never covers the action cluster, the log column or the card
-    // it previews; no battlefield card runs under the opponent's card backs or their count; a hand
+    // it previews; no battlefield card runs under the shown player's card backs or their count; a hand
     // tab never shows a cut name. Any other text cut with "…" (outside the log, which may wrap) is
     // a warning listed in the report.
     private static void CheckRealGame(AuditFrame f, List<AuditFinding> o)
@@ -278,7 +278,7 @@ public static class LayoutAuditRules
         foreach (var backs in f.Nodes.Where(n => n.Area == "hidden-hand"))
         foreach (var card in f.Nodes.Where(n => n.Role == AuditRole.Card && n.Zone == BoardZone.Battlefield))
             if (OverlapArea(card.Rect, backs.Rect, Tolerance) > 0)
-                o.Add(Hard(f, HiddenHandClear, card, "a battlefield card runs under the opponent's hidden hand"));
+                o.Add(Hard(f, HiddenHandClear, card, "a battlefield card runs under the shown player's hidden hand"));
         // Text and hairlines are drawn upright (a card face is baked into a texture, then the
         // texture turns): a live Control at an angle rasterises glyphs and 1 px lines unevenly.
         foreach (var n in f.Nodes.Where(n => (!string.IsNullOrWhiteSpace(n.Text) || n.ThinLine) && OffAxis(n.Angle)))
@@ -464,12 +464,12 @@ public static class LayoutAuditRules
                     o.Add(Hard(f, OnScreen, n, $"hand card shows {visible:P0} of its height (at least {HandFanLayout.MinRestVisible:P0}) or leaves the sides"));
                 continue;
             }
-            // A revealed card in the opponent's hand (#33) peeks over the top edge like the backs
+            // A revealed card in the shown player's hand (#33) peeks over the top edge like the backs
             // beside it: its bottom part (HiddenHandLayout's visible height) must show, no more.
-            if (n.Role == AuditRole.Card && n.Zone == BoardZone.OppHand)
+            if (n.Role == AuditRole.Card && n.Zone == BoardZone.ShownHand)
             {
-                if (!inX || r.Bottom < v.Y + MinOppHandPeek || r.Bottom > v.Bottom + Tolerance)
-                    o.Add(Hard(f, OnScreen, n, $"revealed opponent hand card shows less than {MinOppHandPeek} px or leaves the sides"));
+                if (!inX || r.Bottom < v.Y + MinShownHandPeek || r.Bottom > v.Bottom + Tolerance)
+                    o.Add(Hard(f, OnScreen, n, $"a revealed card in the shown player's hand shows less than {MinShownHandPeek} px or leaves the sides"));
                 continue;
             }
             if (!inX || r.Y < v.Y - Tolerance || r.Bottom > v.Bottom + Tolerance)
@@ -500,7 +500,7 @@ public static class LayoutAuditRules
     public static readonly IReadOnlyList<(string Reason, Func<AuditNode, AuditNode, bool> Allows)> AllowedOverlaps =
     [
         ("hand fan neighbours overlap by design (HandFanLayout)", (a, b) => a.Zone == BoardZone.Hand && b.Zone == BoardZone.Hand),
-        ("revealed opponent hand cards overlap like the backs beside them (HiddenHandLayout, #33)", (a, b) => a.Zone == BoardZone.OppHand && b.Zone == BoardZone.OppHand),
+        ("revealed cards in the shown player's hand overlap like the backs beside them (HiddenHandLayout, #33)", (a, b) => a.Zone == BoardZone.ShownHand && b.Zone == BoardZone.ShownHand),
         ("stack column entries cascade by design (StackLayout)", (a, b) => a.Zone == BoardZone.Stack && b.Zone == BoardZone.Stack),
         ("a modal sits over the dimmed board", (a, b) => a.InModal != b.InModal),
         ("the hovered or focused hand card is raised and enlarged over the board on purpose (a transient preview that follows the pointer)",
@@ -613,7 +613,7 @@ public static class LayoutAuditRules
     {
         ArgumentNullException.ThrowIfNull(view);
         var map = new Dictionary<Guid, IReadOnlySet<CardGlow>>();
-        foreach (var card in view.You.Battlefield.Concat(view.Opponent.Battlefield).Concat(view.You.Hand))
+        foreach (var card in view.Players.SelectMany(p => p.Battlefield).Concat(view.You.Hand))
         {
             var set = new HashSet<CardGlow>();
             switch (card.Highlight)
@@ -653,7 +653,7 @@ public static class LayoutAuditRules
     }
 
     private static bool IsBattlefield(MatchView view, CardView card) =>
-        view.You.Battlefield.Contains(card) || view.Opponent.Battlefield.Contains(card);
+        view.Players.Any(p => p.Battlefield.Contains(card));
 
     // ── Nothing orphaned ─────────────────────────────────────────────────
     private static void CheckOrphans(AuditFrame f, List<AuditFinding> o)

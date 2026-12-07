@@ -30,6 +30,13 @@ public static class AutoPass
 /// <summary>Words for the priority prompt's action cluster.</summary>
 public static class PriorityCopy
 {
+    private const string AnotherPlayer = "Another player";
+
+    // CR 117.4: the top object resolves once every player has passed in succession. With one other
+    // player that is their name; at a larger table it is everyone else.
+    private static string EveryoneElse(MatchView view) =>
+        view.Others is [var only] ? only.ShortName : "everyone else";
+
     /// <summary>Heading: what the window is about.</summary>
     public static string Heading(PriorityPrompt prompt, MatchView view)
     {
@@ -39,11 +46,11 @@ public static class PriorityCopy
         {
             var top = view.Stack[0];
             return top.ControllerId == view.ViewerId
-                ? $"Your {top.Description} resolves if {view.Opponent.ShortName} passes too"
-                : $"{view.Opponent.ShortName}'s {top.Description} will resolve if you pass";
+                ? $"Your {top.Description} resolves if {EveryoneElse(view)} passes too"
+                : $"{view.OtherName(top.ControllerId) ?? AnotherPlayer}'s {top.Description} will resolve if you pass";
         }
         if (prompt.PlayableLandIds.Count + prompt.CastableCardIds.Count + prompt.Abilities.Count(a => a.Kind != "Mana") == 0)
-            return view.IsYourTurn ? $"{PhaseTrack.StepName(view.Phase)}: nothing to play" : $"{view.Opponent.ShortName}'s turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}";
+            return view.IsYourTurn ? $"{PhaseTrack.StepName(view.Phase)}: nothing to play" : $"{view.OtherName(view.ActivePlayerId) ?? AnotherPlayer}'s turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}";
         return view.IsYourTurn ? $"Your turn: {PhaseTrack.StepName(view.Phase).ToLowerInvariant()}" : "Your move";
     }
 

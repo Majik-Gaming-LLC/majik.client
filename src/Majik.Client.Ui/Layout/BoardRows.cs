@@ -20,7 +20,9 @@ public readonly record struct RowNeed(float Min, float Max)
 public readonly record struct SideNeeds(RowNeed Front, RowNeed Others, RowNeed Lands);
 
 /// <summary>
-/// Splits the battlefield's height between both sides' rows (#34, round 8). Every row first gets
+/// Splits the battlefield's height between the two sides drawn: the shown player's (above the
+/// combat line; which player that is is the caller's input, <c>Ui.Board.TableFocus</c>) and the
+/// viewer's (#34, round 8). Every row first gets
 /// its minimum (the size at which its cards stay readable: lands never shrink to nothing because a
 /// half row appeared); the height left over goes, in order, to the creature rows (up to full size),
 /// then the half rows, then the land rows, which take whatever remains (lands grow toward creature
@@ -29,24 +31,24 @@ public readonly record struct SideNeeds(RowNeed Front, RowNeed Others, RowNeed L
 /// </summary>
 public static class BoardRows
 {
-    public static (SideRows Opponent, SideRows You) Split(float height, SideNeeds opponent, SideNeeds you)
+    public static (SideRows Shown, SideRows You) Split(float height, SideNeeds shown, SideNeeds you)
     {
-        var mins = Sum(opponent, n => n.Min) + Sum(you, n => n.Min);
+        var mins = Sum(shown, n => n.Min) + Sum(you, n => n.Min);
         if (height <= 0) return (default, default);
         if (mins >= height)
         {
             var k = height / mins;
-            return (Scale(opponent, k), Scale(you, k));
+            return (Scale(shown, k), Scale(you, k));
         }
         var spare = height - mins;
-        float o1 = opponent.Front.Min, y1 = you.Front.Min, o2 = opponent.Others.Min, y2 = you.Others.Min;
+        float o1 = shown.Front.Min, y1 = you.Front.Min, o2 = shown.Others.Min, y2 = you.Others.Min;
         // Creatures first, then the half rows; each pair grows together.
-        (o1, y1, spare) = Grow(o1, opponent.Front.Max, y1, you.Front.Max, spare);
-        (o2, y2, spare) = Grow(o2, opponent.Others.Max, y2, you.Others.Max, spare);
+        (o1, y1, spare) = Grow(o1, shown.Front.Max, y1, you.Front.Max, spare);
+        (o2, y2, spare) = Grow(o2, shown.Others.Max, y2, you.Others.Max, spare);
         // Lands take the rest: first the shorter side catches up (a side without a half row gives
         // that height to its lands, and both sides end the same height, so the combat line stays
         // centred), then both share what is left. A land row larger than its cards is table.
-        float oL = opponent.Lands.Min, yL = you.Lands.Min;
+        float oL = shown.Lands.Min, yL = you.Lands.Min;
         var diff = (o1 + o2 + oL) - (y1 + y2 + yL);
         var catchUp = Math.Min(spare, Math.Abs(diff));
         if (diff > 0) yL += catchUp; else oL += catchUp;

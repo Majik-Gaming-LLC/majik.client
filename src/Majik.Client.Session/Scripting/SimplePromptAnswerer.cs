@@ -290,7 +290,8 @@ public sealed class SimplePromptAnswerer
         state.Players.SelectMany(p => p.Hand.Cards.Concat(p.Graveyard.Cards).Concat(p.Exile.Cards))
             .FirstOrDefault(c => c.InstanceId == id)?.Name ?? id.ToString();
 
-    // CR 508.1 — passive declares no attackers; active attacks the opponent with everything eligible.
+    // CR 508.1 — passive declares no attackers; active attacks with everything eligible, at the next
+    // player in turn order still in the game (each attacker's own options say where it may go).
     // Either way the declaration obeys the prompt's combat fields (engine #3702): a creature that
     // must attack attacks, one that can't attack alone gets company or stays home.
     private DeclareAttackersCommand Attackers(PromptDto prompt, GameStateDto state)
@@ -299,10 +300,14 @@ public sealed class SimplePromptAnswerer
         if (prompt.EligibleAttackerIds is not { } eligible)
             throw new UnanswerablePromptException(prompt, "attack prompt without EligibleAttackerIds");
         if (eligible.Count == 0) return new DeclareAttackersCommand([]);
-        var opponent = state.Players.FirstOrDefault(p => p.Id != prompt.PlayerId)
-            ?? throw new UnanswerablePromptException(prompt, "no opponent in the state to attack");
+        var seat = state.Players.ToList().FindIndex(p => p.Id == prompt.PlayerId);
+        var round = Enumerable.Range(1, Math.Max(0, state.Players.Count - 1))
+            .Select(i => state.Players[(seat + i) % state.Players.Count])
+            .Where(p => p.Id != prompt.PlayerId).ToList();
+        var defender = round.FirstOrDefault(p => !p.HasLost) ?? round.FirstOrDefault()
+            ?? throw new UnanswerablePromptException(prompt, "no other player in the state to attack");
         IReadOnlyList<Guid> wanted = Policy == AnswerPolicy.Passive ? [] : eligible;
-        var declaration = Prompts.CombatChecks.LegalAttack(prompt, opponent.Id, wanted)
+        var declaration = Prompts.CombatChecks.LegalAttack(prompt, defender.Id, wanted)
             ?? throw new UnanswerablePromptException(prompt, "no attack declaration obeys the prompt's combat requirements");
         return new DeclareAttackersCommand(declaration.ToList());
     }

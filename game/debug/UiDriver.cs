@@ -129,8 +129,8 @@ public partial class UiDriver : Node
     private string? PileUse(GameCommand want)
     {
         var v = _vm!.View;
-        string? Zone(Guid id) => new[] { v.You, v.Opponent }.Any(p => p.Graveyard.Any(c => c.InstanceId == id)) ? "graveyard"
-            : new[] { v.You, v.Opponent }.Any(p => p.Exile.Any(c => c.InstanceId == id)) ? "exile" : null;
+        string? Zone(Guid id) => v.Players.Any(p => p.Graveyard.Any(c => c.InstanceId == id)) ? "graveyard"
+            : v.Players.Any(p => p.Exile.Any(c => c.InstanceId == id)) ? "exile" : null;
         string? Picks(string kind, IReadOnlyList<Guid> ids)
         {
             var zones = ids.Select(Zone).OfType<string>().ToList();
@@ -148,11 +148,11 @@ public partial class UiDriver : Node
     }
 
     // ── What to press for an answer ──────────────────────────────────────
-    /// <summary>The graveyard or exile button (either player's) whose pile holds <paramref name="id"/>, or null.</summary>
+    /// <summary>The graveyard or exile button (any player's) whose pile holds <paramref name="id"/>, or null.</summary>
     private Control? PileHolding(Guid id)
     {
         var v = _vm!.View;
-        foreach (var (player, plate) in new[] { (v.You, _match!.YourPlate), (v.Opponent, _match!.OppPlate) })
+        foreach (var (player, plate) in _match!.Seats(v))
         {
             if (player.Graveyard.Any(c => c.InstanceId == id)) return plate.GraveButton;
             if (player.Exile.Any(c => c.InstanceId == id)) return plate.ExileButton;
@@ -259,8 +259,11 @@ public partial class UiDriver : Node
                 foreach (var d in a.Attackers)
                 {
                     yield return CardOrTile(d.AttackerInstanceId);
-                    // A planeswalker defender (CR 508.1b): click it while its attacker waits.
-                    if (d.DefenderId != _vm!.View.Opponent.Id) yield return new Step($"defender {NameOf(d.DefenderId)}", () => Card(d.DefenderId));
+                    // A defender other than the default (CR 508.1b: a planeswalker, another player):
+                    // click it while its attacker waits.
+                    var defender = d.DefenderId;
+                    if (defender != _match!.Shown.Id)
+                        yield return new Step($"defender {NameOf(defender)}", () => Player(defender) ?? Card(defender));
                 }
                 yield return primary;
                 break;
@@ -397,8 +400,7 @@ public partial class UiDriver : Node
 
     private Control? Player(Guid id)
     {
-        var v = _vm!.View;
-        return id == v.You.Id ? _match!.YourPlate.LifeRing : id == v.Opponent.Id ? _match!.OppPlate.LifeRing : null;
+        return _match!.PlateOf(id)?.LifeRing;
     }
 
     private IEnumerable<Button> ModalButtons() => All(ModalLayer).OfType<Button>().Where(b => b.IsVisibleInTree() && !b.HasMeta(ModalController.AnswerMeta));
@@ -413,7 +415,7 @@ public partial class UiDriver : Node
     {
         if (_match!.Board.NodeOf(id) is { } n && n.Face.Name.Length > 0) return n.Face.Name;
         var v = _vm!.View;
-        return id == v.You.Id ? "You" : id == v.Opponent.Id ? v.Opponent.ShortName
+        return id == v.You.Id ? "You" : v.OtherName(id) is { } other ? other
             : v.FindCard(id) is { } card ? $"{card.Name} ({ZoneName(id)})" : id.ToString()[..8];
     }
 
@@ -421,8 +423,9 @@ public partial class UiDriver : Node
     private string ZoneName(Guid id)
     {
         var v = _vm!.View;
-        foreach (var (p, whose) in new[] { (v.You, "your"), (v.Opponent, $"{v.Opponent.ShortName}'s") })
+        foreach (var p in v.Others.Prepend(v.You))
         {
+            var whose = p.Id == v.ViewerId ? "your" : $"{p.ShortName}'s";
             if (p.Graveyard.Any(c => c.InstanceId == id)) return $"{whose} graveyard";
             if (p.Exile.Any(c => c.InstanceId == id)) return $"{whose} exile";
         }

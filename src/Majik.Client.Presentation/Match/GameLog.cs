@@ -401,13 +401,16 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     private bool IsYou(Guid? id) => id is Guid g && g == viewerId;
 
     private string PlayerName(Guid? id) =>
-        id is Guid g && nameOf(g) is { Length: > 0 } n ? n : "The opponent";
+        id is Guid g && nameOf(g) is { Length: > 0 } n ? n : UnknownPlayer;
+
+    // A player the client has no name for yet (an event before the first snapshot).
+    private const string UnknownPlayer = "Another player";
 
     /// <summary>"You" or the player's name, as a sentence subject.</summary>
     private string Subject(JsonElement p, string idProp) => IsYou(Id(p, idProp)) ? "You" : PlayerName(Id(p, idProp));
 
     /// <summary>"you" or the player's name, as an object.</summary>
-    private string Object(Guid? id) => IsYou(id) ? "you" : PlayerName(id) is var n && n == "The opponent" ? "the opponent" : PlayerName(id);
+    private string Object(Guid? id) => IsYou(id) ? "you" : PlayerName(id) is var n && n == UnknownPlayer ? "another player" : n;
 
     private string Possessive(Guid? id) => IsYou(id) ? "Your" : $"{PlayerName(id)}'s";
 

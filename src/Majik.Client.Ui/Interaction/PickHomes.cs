@@ -10,7 +10,7 @@ public enum PickHomeKind
     /// <summary>Nowhere: the player cannot pick it (a defect; <see cref="PickHomes.Unhomed"/>).</summary>
     None,
 
-    /// <summary>On the board: a permanent, a card in your hand (or a revealed one in the opponent's),
+    /// <summary>On the board: a permanent, a card in your hand (or a revealed one in another player's),
     /// a stack object, or a player's life sphere.</summary>
     Board,
 
@@ -33,7 +33,7 @@ public sealed record PickHome(Guid Id, PickHomeKind Kind, Guid? OwnerId = null, 
 /// #92 (class): every legal candidate of a prompt must have a clickable home on screen. The board
 /// draws battlefields, your hand, the stack and the players card by card, but graveyards and exiles
 /// only as piles ("Grave 3"): a target or card choice whose candidate lives there (Agatha's Soul
-/// Cauldron, "exile target card from a graveyard", with the card in the opponent's graveyard) lights
+/// Cauldron, "exile target card from a graveyard", with the card in another player's graveyard) lights
 /// that pile, and its fan holds the candidate to click (cyan for a pick, gold for a cast).
 /// This is the one place that says where a candidate is clicked; the pile lights, the zone fan
 /// and the guard tests all read it. A candidate's pile is its snapshot's zone and owner (engine
@@ -142,14 +142,15 @@ public static class PickHomes
     {
         ArgumentNullException.ThrowIfNull(view);
         var lit = new List<(Guid, string, int)>();
-        foreach (var owner in new[] { view.You.Id, view.Opponent.Id })
+        // Yours first, then every other player's in turn order.
+        foreach (var owner in view.Others.Prepend(view.You))
             foreach (var zone in new[] { Graveyard, Exile })
-                if (InPile(prompt, view, owner, zone).Count is > 0 and var n) lit.Add((owner, zone, n));
+                if (InPile(prompt, view, owner.Id, zone).Count is > 0 and var n) lit.Add((owner.Id, zone, n));
         return lit;
     }
 
     /// <summary>The targets prompt's hint: blue outlines on the board, and the lit piles that hold
-    /// more legal targets ("the opponent's lit Grave pile"), or the fan showing them now.</summary>
+    /// more legal targets ("Bot's lit Grave pile"), or the fan showing them now.</summary>
     public static string TargetHint(TargetsPrompt prompt, MatchView view, bool fanOpen = false)
     {
         ArgumentNullException.ThrowIfNull(prompt);
@@ -169,29 +170,28 @@ public static class PickHomes
     {
         ArgumentNullException.ThrowIfNull(piles);
         ArgumentNullException.ThrowIfNull(view);
-        var names = piles.Select(p => (p.OwnerId == view.You.Id ? "your " : $"{view.Opponent.ShortName}'s ") + (p.Zone == Graveyard ? "Grave" : "Exile")).ToList();
+        var names = piles.Select(p => (p.OwnerId == view.You.Id ? "your " : $"{view.OtherName(p.OwnerId)}'s ") + (p.Zone == Graveyard ? "Grave" : "Exile")).ToList();
         return names.Count == 1 ? names[0] + " pile" : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1] + " piles";
     }
 
-    /// <summary>A card of the board: either battlefield, your hand, a revealed card in the opponent's
-    /// hand (drawn face up), a stack object or a player.</summary>
+    /// <summary>A card of the board: any player's battlefield, your hand, a revealed card in another
+    /// player's hand (drawn face up), a stack object or a player.</summary>
     private static bool OnBoard(Guid id, MatchView view) =>
-        id == view.You.Id || id == view.Opponent.Id
+        view.Player(id) != null
         || view.Stack.Any(s => s.Id == id)
-        || view.You.Battlefield.Concat(view.Opponent.Battlefield).Any(c => c.InstanceId == id)
-        || view.You.Hand.Any(c => c.InstanceId == id)
-        || view.Opponent.Hand.Any(c => c.InstanceId == id && !c.IsHidden);
+        || view.Players.Any(p => p.Battlefield.Any(c => c.InstanceId == id))
+        || view.Players.Any(p => p.Hand.Any(c => c.InstanceId == id && (p.Id == view.ViewerId || !c.IsHidden)));
 
     // The pile a candidate's snapshot says it is in (engine #4398: Zone and OwnerId).
     private static PickHome? PileOf(Guid id, IReadOnlyList<CardSnapshotDto> cards, MatchView view) =>
         cards.FirstOrDefault(c => c.InstanceId == id) is { OwnerId: Guid owner } card && ZoneFan.IsPileZone(card.Zone)
-            && (owner == view.You.Id || owner == view.Opponent.Id)
+            && view.Player(owner) != null
             ? new PickHome(id, PickHomeKind.Pile, owner, card.Zone)
             : null;
 
     private static IReadOnlyList<CardView> PileCards(MatchView view, Guid ownerId, string zone)
     {
-        var player = ownerId == view.You.Id ? view.You : ownerId == view.Opponent.Id ? view.Opponent : null;
+        var player = view.Player(ownerId);
         return player == null ? [] : zone == Graveyard ? player.Graveyard : zone == Exile ? player.Exile : [];
     }
 

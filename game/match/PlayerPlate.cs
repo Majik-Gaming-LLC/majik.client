@@ -24,29 +24,42 @@ public partial class PlayerPlate : VBoxContainer
     private readonly ZonePile _exile;
     private PlayerView? _player;
     private readonly Label _priority;
+    private readonly Button _show;
+    private readonly Control _zones;
     private string _ringState = "";
+
+    private const int LifeRingSize = 64, InfoGap = 12;
 
     public PlayerPlate(bool isYou)
     {
         _isYou = isYou;
         AddThemeConstantOverride("separation", 10);
-        _life = new Button { CustomMinimumSize = new Vector2(64, 64), FocusMode = FocusModeEnum.All, ThemeTypeVariation = V.LifeRing };
+        _life = new Button { CustomMinimumSize = new Vector2(LifeRingSize, LifeRingSize), FocusMode = FocusModeEnum.All, ThemeTypeVariation = V.LifeRing };
         _life.Pressed += () => { if (_player != null) LifeClicked?.Invoke(_player.Id); };
         _name = Label("", V.Eyebrow);
         _name.AddThemeColorOverride("font_color", Tokens.Text);
         _name.AddThemeFontSizeOverride("font_size", 15);
         _status = Label("", V.Muted, wrap: true);
+        // A wrapped label's minimum height is its line count at the width it has now. A plate
+        // made for a seat that joins a laid-out column (#190) would start at width 0, one word a
+        // line, and the column sorted with that height keeps it. Start at the width the plate
+        // gives it (the left column less the life ring and the gap).
+        _status.Size = new Vector2(Tokens.LeftColumn - LifeRingSize - InfoGap, 0);
         _pips = HBox(3);
         _priority = Label("Has priority", V.Small);
         _priority.AddThemeColorOverride("font_color", Tokens.Brass);
         _priority.TooltipText = "This player is deciding what to do (CR 117)";
         _priority.MouseFilter = MouseFilterEnum.Pass;
         _priority.Visible = false;
-        var info = VBox(4, _name, _priority, _status, _pips);
+        // Only on a short plate (another player whose side of the table is not the one drawn).
+        _show = Button("Show board", V.ChipSmall, () => { if (_player != null) ShowClicked?.Invoke(_player.Id); });
+        _show.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        _show.Visible = false;
+        var info = VBox(4, _name, _priority, _status, _pips, _show);
         info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.CustomMinimumSize = new Vector2(110, 0);
-        AddChild(HBox(12, _life, info));
+        AddChild(HBox(InfoGap, _life, info));
 
         _libraryCount = Label("0", V.Badge, HorizontalAlignment.Center);
         _library = Panel(V.Info, VBox(0, Label("Library", V.Muted, HorizontalAlignment.Center), _libraryCount));
@@ -57,13 +70,21 @@ public partial class PlayerPlate : VBoxContainer
         _grave.Pressed += () => ZoneClicked?.Invoke(_player!, "Graveyard");
         _exile = new ZonePile("Exile");
         _exile.Pressed += () => ZoneClicked?.Invoke(_player!, "Exile");
-        var zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
-        AddChild(zones);
+        _zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
+        AddChild(_zones);
         SetRing("");
     }
 
     public event Action<Guid>? LifeClicked;
     public event Action<PlayerView, string>? ZoneClicked;
+
+    /// <summary>"Show board" on a short plate: draw this player's side of the table.</summary>
+    public event Action<Guid>? ShowClicked;
+
+    /// <summary>A short plate (#190): another player whose battlefield is not the one drawn. The
+    /// life ring, name and status stay (the player can still be picked as a target); the library
+    /// and the piles show only while a pile is lit, and "Show board" brings their side up.</summary>
+    public bool Compact { get; set; }
 
     public Control LibraryButton => _library;
 
@@ -104,6 +125,9 @@ public partial class PlayerPlate : VBoxContainer
         RenderPips(player.Mana);
         _life.Disabled = false;
         _priority.Visible = hasPriority;
+        _show.Visible = Compact;
+        _show.TooltipText = $"Show {player.ShortName}'s side of the table";
+        _zones.Visible = !Compact || _grave.IsLit || _exile.IsLit;
         SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
     }
 
