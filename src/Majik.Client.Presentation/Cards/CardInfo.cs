@@ -19,6 +19,16 @@ public sealed record CardInfo(string Name, string ManaCost, string TypeLine, str
 
     /// <summary>Printed starting loyalty (planeswalkers), else null.</summary>
     public int? Loyalty { get; init; }
+
+    /// <summary>A double-faced card or one of its faces (CR 712): each face is a side of its own,
+    /// with its own picture. False for split, flip and adventure cards, printed on one side.</summary>
+    public bool IsDoubleFaced { get; init; }
+
+    /// <summary>For one face of a multi-face card: the card's whole name ("Front // Back"), else null.</summary>
+    public string? FaceOfCard { get; init; }
+
+    /// <summary>A face other than the first.</summary>
+    public bool IsBackFace { get; init; }
 }
 
 /// <summary>Resolves printed card text by name. Thread-safe.</summary>
@@ -29,7 +39,52 @@ public interface ICardInfoService
     CardInfo? Get(string cardName);
 
     /// <summary>One face of a multi-face card by the face's own name: a split card's half
-    /// ("Tear" of "Wear // Tear", CR 709), an adventure ("Petty Theft", CR 715), with that face's
-    /// cost and type line only; null when no card has a face of that name.</summary>
+    /// ("Tear" of "Wear // Tear", CR 709), an adventure ("Petty Theft", CR 715), a double-faced
+    /// card's back ("Insectile Aberration", CR 712), with that face's cost, type line and rules
+    /// text only; null when no card has a face of that name.</summary>
     CardInfo? GetFace(string faceName) => null;
+}
+
+/// <summary>The one place that turns a name the engine gives into printed text and a picture: a
+/// card's own name, its front name, or the name of one of its faces.</summary>
+public static class CardLookup
+{
+    /// <summary>What a card object named <paramref name="name"/> prints. A double-faced card has
+    /// only the characteristics of the face that is up (CR 712.8a, 712.8e), so either face's name
+    /// gives that face; a split or adventure card is printed on one side and stays whole.</summary>
+    public static CardInfo? Printed(this ICardInfoService cards, string name)
+    {
+        var card = cards.Get(name);
+        if (card != null && (!card.IsDoubleFaced || Named(card, name))) return card;
+        return cards.GetFace(name) ?? card;
+    }
+
+    /// <summary>What a spell named <paramref name="name"/> prints: the face it was cast as, also
+    /// of a split or adventure card (CR 709.3, 715.3).</summary>
+    public static CardInfo? PrintedSpell(this ICardInfoService cards, string name)
+    {
+        var card = cards.Get(name);
+        if (card != null && Named(card, name)) return card;
+        return cards.GetFace(name) ?? card;
+    }
+
+    private static bool Named(CardInfo card, string name) => string.Equals(card.Name, name, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The name to ask the image cache for, to show <paramref name="name"/> as printed by
+    /// <paramref name="info"/>: a face of a one-sided card is on the card's one picture.</summary>
+    public static string ImageName(CardInfo? info, string name) =>
+        info is { IsDoubleFaced: false, FaceOfCard: { } whole } ? whole : name;
+
+    /// <summary><paramref name="names"/> (a deck) plus the back face of every double-faced card in
+    /// it, so the picture is there when the card turns over.</summary>
+    public static IReadOnlyList<string> WithBackFaces(this ICardInfoService cards, IEnumerable<string> names)
+    {
+        var all = new List<string>();
+        foreach (var name in names)
+        {
+            all.Add(name);
+            if (cards.Get(name) is { IsDoubleFaced: true } card) all.AddRange(card.Name.Split(" // ").Skip(1));
+        }
+        return all.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
 }

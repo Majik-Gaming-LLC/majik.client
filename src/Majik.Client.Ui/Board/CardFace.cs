@@ -110,22 +110,25 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
                 IsFaceDown = true,
                 Peek = card.FaceDownCard is { } real ? From(real, cards) : null,
             };
-        var info = cards.Get(card.Name);
+        var info = cards.Printed(card.Name);
         var pt = card.Power is int p && card.Toughness is int t ? $"{p}/{t}" : null;
         var type = info?.TypeLine ?? string.Join(' ', card.Types);
         return new CardFace(
             card.Name,
-            info?.ManaCost ?? card.ManaCost,
+            Cost(info, card.ManaCost),
             type,
             info?.OracleText ?? "",
             pt,
             // Loyalty is never a generic counter: a walker's is its plaque, and a creature
             // planeswalker's (engine #3645) is a shield beside its P/T plaque (#35).
             CountersText(card.Counters.Where(c => c.Key != LoyaltyCounter).ToDictionary()),
-            card.Name,
+            CardLookup.ImageName(info, card.Name),
             false)
         {
-            Tint = TintOf(info, type),
+            // The pool has no colours for a double-faced card's faces; the snapshot does.
+            Tint = info is { IsDoubleFaced: true, Colors: "" } && !type.Contains("Land", StringComparison.Ordinal)
+                ? FrameTint.For(Letters(card.Colors), false)
+                : TintOf(info, type),
             PrintedPowerToughness = Printed(info),
             Loyalty = info?.Loyalty,
             CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
@@ -133,13 +136,25 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
         };
     }
 
+    // A back face has no mana cost, whatever the state sends (engine #4417 sends the mana value as
+    // generic mana, CR 202.3b). The pool has no cost for a double-faced card's front: the state does.
+    private static string Cost(CardInfo? info, string current) =>
+        info == null || info is { IsDoubleFaced: true, IsBackFace: false, ManaCost: "" } ? current : info.ManaCost;
+
+    // The snapshot's colour names to letters in W U B R G order.
+    private static string Letters(IReadOnlyList<string>? colours) =>
+        string.Concat(new[] { ("White", "W"), ("Blue", "U"), ("Black", "B"), ("Red", "R"), ("Green", "G") }
+            .Where(c => colours?.Contains(c.Item1) == true).Select(c => c.Item2));
+
     /// <summary>A card known only by name (deck lists, modal pickers from snapshots).</summary>
-    public static CardFace FromName(string name, ICardInfoService cards, int? power = null, int? toughness = null)
+    public static CardFace FromName(string name, ICardInfoService cards, int? power = null, int? toughness = null) =>
+        Named(name, cards.Printed(name), power, toughness);
+
+    private static CardFace Named(string name, CardInfo? info, int? power, int? toughness)
     {
-        var info = cards.Get(name);
-        var pt = power is int p && toughness is int t ? $"{p}/{t}"
-            : info?.Power is { } ip && info.Toughness is { } it ? $"{ip}/{it}" : null;
-        return new CardFace(name, info?.ManaCost ?? "", info?.TypeLine ?? "", info?.OracleText ?? "", pt, null, name, false)
+        var pt = power is int p && toughness is int t ? $"{p}/{t}" : Printed(info);
+        return new CardFace(name, info?.ManaCost ?? "", info?.TypeLine ?? "", info?.OracleText ?? "", pt, null,
+            CardLookup.ImageName(info, name), false)
         {
             Tint = TintOf(info, info?.TypeLine ?? ""),
             PrintedPowerToughness = Printed(info),
@@ -152,20 +167,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     public static CardFace ForStackItem(StackItemView item, ICardInfoService cards, CardView? source = null)
     {
         ArgumentNullException.ThrowIfNull(item);
-        var info = cards.Get(item.Description);
-        if (item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase))
-        {
-            // A split half, a fused card or an adventure is on the stack as that face (its name,
-            // cost and types, engine #3813): show the face, not the whole card.
-            if (info == null || !string.Equals(info.Name, item.Description, StringComparison.OrdinalIgnoreCase))
-                if (cards.GetFace(item.Description) is { } face)
-                    return new CardFace(face.Name, face.ManaCost, face.TypeLine, face.OracleText,
-                        face.Power is { } fp && face.Toughness is { } ft ? $"{fp}/{ft}" : null, null, info?.Name ?? face.Name, false)
-                    {
-                        Tint = TintOf(face, face.TypeLine),
-                    };
-            if (info != null) return FromName(item.Description, cards);
-        }
+        // A split half, a fused card or an adventure is on the stack as that face (its name,
+        // cost and types, engine #3813): show the face, not the whole card.
+        if (item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase) && cards.PrintedSpell(item.Description) is { } info)
+            return Named(item.Description, info, null, null);
         // The description is the title (it stays when the small frame drops its rules text);
         // the kind is the type line.
         return new CardFace(item.Description, "", Humanize(item.Kind), item.RulesText ?? "", null, null, null, false)

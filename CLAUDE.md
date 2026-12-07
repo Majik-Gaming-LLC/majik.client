@@ -116,9 +116,15 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - The X chooser's words come from the spell being cast (`Ui.Interaction.XCopy`): a "pay X life"
   spell (Toxic Deluge, CR 119.4) reads "X is the life you pay for Toxic Deluge" and "You have N
   life."; otherwise the engine's mana bound (gallery 39b).
-- A split half, fused card or adventure on the stack is named for its face (engine #3813):
-  `CardFace.ForStackItem` draws that face (`ICardInfoService.GetFace`: the face's part of the
-  joined cost and type line) when the whole-card lookup misses.
+- Names to printed text and pictures (#176, `Cards/CardLookup`; look nothing up by `Get` alone for
+  a name the engine gives): `Printed(name)` for a card object (either face's name of a double-faced
+  card gives that face only, CR 712.8a / 712.8e, engine #4417; a split or adventure card stays whole),
+  `PrintedSpell(name)` for a spell (a split half, fused card or adventure is on the stack as its face,
+  engine #3813), `ImageName(info, name)` for the picture (a face of a one-sided card is on the card's
+  one picture) and `WithBackFaces(deck)` for the prefetch. The pool's one power / toughness is the
+  first face's; a back face never prints it, nor a mana cost. The pool has no cost or colours for a
+  double-faced card (the snapshot supplies the front's cost and the colours) and no rules text for any
+  multi-face card (bg9m9r/majik: see #176).
 - Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
   deck, seed, strategy)` (#45), the same bot the engine's full-game gate plays; who plays first
   when no one chose is `BotSeat.FirstPlayerSlot(seed)`.
@@ -131,7 +137,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `Cards/ScryfallImageCache` (`ICardImageCache`) fetches card images. Scryfall's rules, which
   it enforces: a generic `User-Agent` (`MajikClient/0.1`) and an `Accept` header on every
   request; at most 10 requests a second (at least 100 ms apart); honour 429 / Retry-After;
-  cache forever and never re-download. Only the card name is sent. `RequestCount` and
+  cache forever and never re-download. Only the card name is sent (a back face is asked for by its
+  card's front name and cached under its own, from `card_faces[1]`). `RequestCount` and
   `Cached(names)` report what a run fetched and what is on disk. Tests use a fake
   `HttpMessageHandler`; automated tests never touch the network.
 

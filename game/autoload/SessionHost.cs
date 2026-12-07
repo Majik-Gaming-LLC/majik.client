@@ -258,8 +258,7 @@ public partial class SessionHost : Node
         _starting = Task.Run(() => LocalGameSession.Start(options));
         // Both decks' images, fetched while the engine starts; the match waits for them up to
         // ImageWait, then starts anyway and late images pop in as they arrive.
-        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.OpponentDeck))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        ImageNames = DeckImageNames(options);
         _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
         _imageDeadline = Time.GetTicksMsec() + (ulong)ImageWait.TotalMilliseconds;
         GoTo(Screens.Loading);
@@ -469,8 +468,7 @@ public partial class SessionHost : Node
         Online = status;
         StartError = null;
         _abandonStart = false;
-        ImageNames = BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.OpponentDeck))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        ImageNames = DeckImageNames(options);
         _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
         _imageDeadline = Time.GetTicksMsec() + (ulong)ImageWait.TotalMilliseconds;
         _ready = session;
@@ -490,6 +488,11 @@ public partial class SessionHost : Node
     /// <summary>How long the loading screen waits for card images; --await-images (design review)
     /// waits for all of them.</summary>
     public static TimeSpan ImageWait => Instance?.Args.Has("await-images") == true ? TimeSpan.FromSeconds(300) : TimeSpan.FromSeconds(12);
+
+    // Both decks, and the back face of every double-faced card in them (#176).
+    private static IReadOnlyList<string> DeckImageNames(LocalGameOptions options) =>
+        CardInfoService.Shared.WithBackFaces(
+            BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.OpponentDeck)));
 
     /// <summary>The card names of the match being started (for the loading screen's progress).</summary>
     public IReadOnlyList<string> ImageNames { get; private set; } = [];

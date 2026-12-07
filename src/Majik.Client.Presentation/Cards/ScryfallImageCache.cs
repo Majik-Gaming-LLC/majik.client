@@ -29,8 +29,9 @@ public interface ICardImageCache
 /// <see cref="ICardImageCache"/> over the public Scryfall API. Names are resolved with
 /// <c>POST https://api.scryfall.com/cards/collection</c> (up to 75 names a request): every
 /// lookup goes through one batcher, so names asked for close together (a deck select screen,
-/// a match's cards, <see cref="PrefetchAsync"/>) share a request instead of one each. The
-/// "normal" image (front face of a double-faced card) is then fetched from the address
+/// a match's cards, <see cref="PrefetchAsync"/>) share a request instead of one each. A face
+/// name that is not a card's own or front name (a back face, CR 712) is asked for by its card.
+/// The "normal" image (of the named face of a double-faced card) is then fetched from the address
 /// Scryfall returns (cards.scryfall.io) and written to <c>{dir}/{key}.jpg</c>.
 /// Scryfall's rules: a descriptive User-Agent and an Accept header on every request, and no
 /// more than 10 requests a second to api.scryfall.com (this class spaces those by at least
@@ -49,6 +50,7 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     private readonly string _dir;
     private readonly HttpClient _http;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly ICardInfoService _cards;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, string> _urls = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _missing = new(StringComparer.OrdinalIgnoreCase);
@@ -60,9 +62,11 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     /// <param name="cacheDirectory">Where images live (created if missing).</param>
     /// <param name="handler">HTTP handler (tests pass a fake; the default is a real one).</param>
     /// <param name="delay">How to wait (tests pass a recorder).</param>
+    /// <param name="cards">Which card a face name belongs to; the default is the engine's pool.</param>
     public ScryfallImageCache(string cacheDirectory, HttpMessageHandler? handler = null,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, ICardInfoService? cards = null)
     {
+        _cards = cards ?? CardInfoService.Shared;
         _dir = cacheDirectory ?? throw new ArgumentNullException(nameof(cacheDirectory));
         Directory.CreateDirectory(_dir);
         _http = new HttpClient(handler ?? new HttpClientHandler(), disposeHandler: true) { Timeout = TimeSpan.FromSeconds(20) };
@@ -252,38 +256,52 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         }
     }
 
+    /// <summary>The name Scryfall is asked for: the card itself for a face name it would not
+    /// know the card by (the front name of a double-faced card, the whole name otherwise).</summary>
+    private string LookupName(string name)
+    {
+        if (_cards.Get(name) != null || _cards.GetFace(name) is not { FaceOfCard: { } whole } face) return name;
+        return face.IsDoubleFaced ? whole.Split(" // ")[0] : whole;
+    }
+
     /// <summary>One collection request: learn image addresses and which names do not exist.</summary>
     private async Task ResolveAsync(IReadOnlyList<string> names, CancellationToken ct)
     {
         try
         {
-            var body = JsonSerializer.Serialize(new { identifiers = names.Select(n => new { name = n }) });
+            var lookup = names.Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(n => n, LookupName, StringComparer.OrdinalIgnoreCase);
+            var body = JsonSerializer.Serialize(new { identifiers = lookup.Values.Distinct(StringComparer.OrdinalIgnoreCase).Select(n => new { name = n }) });
             using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, CollectionUrl)
             {
                 Content = new StringContent(body, Encoding.UTF8, "application/json"),
             }, ct).ConfigureAwait(false);
             if (response is not { IsSuccessStatusCode: true }) return;
             using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
-            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (doc.RootElement.TryGetProperty("data", out var data))
             {
-                foreach (var card in data.EnumerateArray())
+                var cards = data.EnumerateArray()
+                    .Select(c => (Card: c, Full: c.TryGetProperty("name", out var n) ? n.GetString() ?? "" : ""))
+                    .ToList();
+                foreach (var asked in lookup.Keys)
                 {
-                    if (ImageOf(card) is not { } url || !card.TryGetProperty("name", out var n)) continue;
-                    var full = n.GetString() ?? "";
-                    var front = full.Split(" // ")[0];
-                    foreach (var asked in names.Where(a => a.Equals(full, StringComparison.OrdinalIgnoreCase) || a.Equals(front, StringComparison.OrdinalIgnoreCase)))
-                    {
+                    // A card of that name first; only then a card with a face of that name.
+                    var face = 0;
+                    var hit = cards.FindIndex(c => asked.Equals(c.Full, StringComparison.OrdinalIgnoreCase)
+                        || asked.Equals(c.Full.Split(" // ")[0], StringComparison.OrdinalIgnoreCase));
+                    if (hit < 0)
+                        hit = cards.FindIndex(c => (face = Array.FindIndex(c.Full.Split(" // "), p => asked.Equals(p, StringComparison.OrdinalIgnoreCase))) > 0);
+                    if (hit >= 0 && ImageOf(cards[hit].Card, face) is { } url)
                         lock (_lock) _urls[asked] = url;
-                        found.Add(asked);
-                    }
                 }
             }
             if (doc.RootElement.TryGetProperty("not_found", out var missing))
             {
                 foreach (var m in missing.EnumerateArray())
                     if (m.TryGetProperty("name", out var n) && n.GetString() is { } name)
-                        lock (_lock) _missing.Add(name);
+                        lock (_lock)
+                            foreach (var asked in lookup.Where(l => l.Value.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                                _missing.Add(asked.Key);
             }
         }
         catch (JsonException)
@@ -296,12 +314,14 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         }
     }
 
-    private static string? ImageOf(JsonElement card)
+    /// <summary>The picture of face <paramref name="face"/>: its own on a double-faced card, else
+    /// the card's one picture. Never another face's.</summary>
+    private static string? ImageOf(JsonElement card, int face)
     {
-        if (card.TryGetProperty("image_uris", out var uris) && uris.TryGetProperty("normal", out var normal)) return normal.GetString();
-        if (card.TryGetProperty("card_faces", out var faces) && faces.GetArrayLength() > 0
-            && faces[0].TryGetProperty("image_uris", out var faceUris) && faceUris.TryGetProperty("normal", out var faceNormal))
+        if (card.TryGetProperty("card_faces", out var faces) && faces.GetArrayLength() > face
+            && faces[face].TryGetProperty("image_uris", out var faceUris) && faceUris.TryGetProperty("normal", out var faceNormal))
             return faceNormal.GetString();
+        if (card.TryGetProperty("image_uris", out var uris) && uris.TryGetProperty("normal", out var normal)) return normal.GetString();
         return null;
     }
 

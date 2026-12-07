@@ -174,6 +174,59 @@ public sealed class ScryfallImageCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task BackFace_GetsTheSecondFacesImage_CachedUnderItsOwnName()
+    {
+        // #176: Scryfall is asked for the card by its front name; the back face's picture is card_faces[1].
+        _fake.DoubleFaced("Delver of Secrets // Insectile Aberration");
+        using var cache = Cache();
+
+        var path = await cache.GetAsync("Insectile Aberration");
+
+        path.Should().NotBeNull();
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Delver of Secrets\"}]}");
+        _fake.Requests[1].Uri.AbsolutePath.Should().EndWith("back.jpg");
+        cache.TryGetCached("Insectile Aberration").Should().Be(path);
+        cache.TryGetCached("Delver of Secrets").Should().BeNull("the front is a picture of its own");
+    }
+
+    [Fact]
+    public async Task Prefetch_OfBothFaces_AsksOnce_AndDownloadsEachPicture()
+    {
+        _fake.DoubleFaced("Delver of Secrets // Insectile Aberration");
+        using var cache = Cache();
+        string[] names = ["Delver of Secrets", "Insectile Aberration"];
+
+        await cache.PrefetchAsync(names);
+        foreach (var n in names) await cache.GetAsync(n);
+
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Delver of Secrets\"}]}");
+        _fake.Requests.Select(r => r.Uri.AbsolutePath).Skip(1).Should().Equal("/normal/front.jpg", "/normal/back.jpg");
+        cache.Cached(names).Should().Be((2, 2));
+    }
+
+    [Fact]
+    public async Task FaceOfAOneSidedCard_GetsTheCardsOnePicture()
+    {
+        _fake.Card("Wear // Tear");
+        using var cache = Cache();
+
+        (await cache.GetAsync("Tear")).Should().NotBeNull();
+
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Wear // Tear\"}]}");
+    }
+
+    [Fact]
+    public async Task BackFaceOfACardScryfallDoesNotHave_IsRememberedAndNotAskedAgain()
+    {
+        using var cache = Cache();
+
+        (await cache.GetAsync("Insectile Aberration")).Should().BeNull();
+        (await cache.GetAsync("Insectile Aberration")).Should().BeNull();
+
+        _fake.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task TooManyRequests_BacksOff_AndRetries()
     {
         _fake.Card("Lightning Bolt");

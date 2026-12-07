@@ -160,7 +160,8 @@ public sealed record CardView(
     bool IsFaceDown = false,
     CardView? FaceDownCard = null,
     bool IsRevealed = false,
-    IReadOnlyList<string>? Keywords = null)
+    IReadOnlyList<string>? Keywords = null,
+    IReadOnlyList<string>? Colors = null)
 {
     /// <summary>A face-down / hidden card (opponent's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;

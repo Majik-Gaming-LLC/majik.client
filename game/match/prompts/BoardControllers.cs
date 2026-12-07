@@ -1,3 +1,4 @@
+using Majik.Client.Presentation.Cards;
 using Godot;
 using Majik.Client.Game.Theme;
 using Majik.Client.Game.Ui;
@@ -76,7 +77,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
         // A permanent (#114): every ability it has, offered ones live and the rest greyed with the
         // engine's reason; a lone offered ability, or a permanent with only mana abilities, still acts on
         // the click (#135: any other ability, offered or greyed, opens the menu).
-        var rows = AbilityMenu.For(prompt, card, Vm.Cards.Get(card.Name)?.OracleText);
+        var rows = AbilityMenu.For(prompt, card, Vm.Cards.Printed(card.Name)?.OracleText);
         if (AbilityMenu.ActsAtOnce(rows))
         {
             Submit(rows.First(r => r.Enabled).Command!);
@@ -109,7 +110,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     {
         if (View.FindCard(cardInstanceId) is not { } card) return;
         var zone = View.You.Graveyard.Contains(card) ? "Graveyard" : View.You.Exile.Contains(card) ? "Exile" : "Hand";
-        var rows = CardActions.For(prompt, card, Vm.Cards.Get(card.Name)?.OracleText, zone);
+        var rows = CardActions.For(prompt, card, Vm.Cards.Printed(card.Name)?.OracleText, zone);
         if (rows.Count == 1) Submit(rows[0].Command);
         else if (rows.Count > 1) AskHow(card.Name, rows);
     }
