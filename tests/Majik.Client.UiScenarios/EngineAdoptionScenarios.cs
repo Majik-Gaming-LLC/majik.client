@@ -144,11 +144,10 @@ public sealed class EngineAdoptionScenarios(ClientProcess client, ITestOutputHel
         // Engine #3716: Seasoned Pyromancer's ability works from the graveyard (CR 113.6).
         using var app = Launch(On(Boards.GraveyardAbility));
         app.Pile("Grave").Click();
-        app.Modal.Card("Seasoned Pyromancer").Should().Glow(Glow.Playable);
-        app.Modal.Card("Consider").Should().Glow(Glow.None);
-        app.Screen.ShouldMatchGolden("graveyard-ability-viewer");
+        app.Fan.Card("Seasoned Pyromancer").Should().Glow(Glow.Playable);
+        app.Fan.Card("Consider").Should().Glow(Glow.None);
         app.Layout.ShouldBeClean();
-        app.Modal.Card("Seasoned Pyromancer").Click();
+        app.Fan.Card("Seasoned Pyromancer").Click();
         app.State.Commands.Should().ContainSingle(c => Is(c, "ActivateAbility"));
     }
 
@@ -158,10 +157,9 @@ public sealed class EngineAdoptionScenarios(ClientProcess client, ITestOutputHel
         using var app = Launch(On(Boards.GraveyardAbility));
         app.Pile("Grave").Focus();
         app.Keyboard.Enter();
-        app.Modal.Card("Seasoned Pyromancer").Should().HaveFocus();
-        app.Keyboard.Enter();
+        app.Keyboard.Press("Right").Enter();
         app.State.Commands.Should().ContainSingle(c => Is(c, "ActivateAbility"));
-        app.State.ModalOpen.Should().BeFalse("the viewer closes when its card is used");
+        app.State.ModalOpen.Should().BeFalse("the fan closes when its card is used");
     }
 
     [UiScenarioFact]

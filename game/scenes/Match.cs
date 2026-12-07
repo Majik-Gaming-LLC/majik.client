@@ -98,6 +98,7 @@ public partial class Match : Control
     private readonly List<Control> _tabRing = new();
 
     private FanView? _fan;
+    private PileRef? _browsing;
 
     /// <summary>The zone fan on screen (#166), taking input or held for a next pick; null when none.</summary>
     public FanView? Fan => _fan != null && IsInstanceValid(_fan) && !_fan.HasMeta(ModalShell.ClosingMeta) && !_fan.IsQueuedForDeletion() ? _fan : null;
@@ -108,9 +109,14 @@ public partial class Match : Control
     {
         if (Fan is { } open && (ReferenceEquals(open.Prompt, prompt) || FanContinuity.Continues(open.Prompt, prompt))) return open;
         CloseFan();
+        return NewFan();
+    }
+
+    private FanView NewFan()
+    {
         var fan = new FanView
         {
-            Origin = () => YourPlate.LibraryButton.GetGlobalRect(),
+            Origin = _ => YourPlate.LibraryButton.GetGlobalRect(),
             Destination = WhereIs,
             Covered = () => Reveal.Open != null || ModalShells().Any(),
         };
@@ -121,10 +127,118 @@ public partial class Match : Control
         return fan;
     }
 
-    private void CloseFan()
+    public void CloseFan()
     {
+        _browsing = null;
         Fan?.Close();
         _fan = null;
+    }
+
+    // ── Graveyard and exile piles (#153) ─────────────────────────────────
+
+    /// <summary>A pile is open to look at.</summary>
+    public bool IsBrowsing => _browsing != null && Fan != null;
+
+    /// <summary>The pile's button on its owner's plate.</summary>
+    public ZonePile PileControl(PileRef pile)
+    {
+        var plate = pile.OwnerId == Vm.View.You.Id ? YourPlate : OppPlate;
+        return pile.Zone == PickHomes.Graveyard ? plate.GraveButton : plate.ExileButton;
+    }
+
+    /// <summary>Where each card of a pile fan flies from and back to.</summary>
+    public Func<Guid, Rect2> PileOrigin(ZoneFanModel model)
+    {
+        var piles = model.Groups.SelectMany(g => g.Cards.Select(c => (c.Key, g.Pile))).ToDictionary(x => x.Key, x => x.Pile);
+        var first = model.Groups[0].Pile;
+        return id => PileControl(piles.GetValueOrDefault(id, first)).GetGlobalRect();
+    }
+
+    /// <summary>Where a fan beside the live board stands (the modal layer's coordinates): along the
+    /// foot of the centre column, over your hand, or above it when the pick offers a card there.</summary>
+    public Majik.Client.Ui.Layout.Box BesideArea(PromptModel prompt)
+    {
+        var band = HandBand.GetGlobalRect();
+        var origin = ModalLayer.GetGlobalRect().Position;
+        var hand = Vm.View.You.Hand.Select(c => c.InstanceId).ToHashSet();
+        var bottom = PickHomes.Candidates(prompt).Any(hand.Contains) ? band.Position.Y - origin.Y : ModalLayer.Size.Y;
+        return new Majik.Client.Ui.Layout.Box(band.Position.X - origin.X, 0, band.Size.X, bottom);
+    }
+
+    /// <summary>A click on a pile: the prompt's own fan is put away or brought back, else the pile
+    /// opens to browse.</summary>
+    private void OpenPile(PlayerView player, string zone)
+    {
+        var pile = new PileRef(player.Id, zone);
+        if (!Vm.IsSubmitting && _controller.TogglePile(pile))
+        {
+            Restyle();
+            return;
+        }
+        Browse(pile);
+    }
+
+    private void Browse(PileRef pile)
+    {
+        if (ZoneFan.Browse(Vm.View, pile, Vm.CurrentPrompt) == null) return;
+        CloseFan();
+        _browsing = pile;
+        var fan = NewFan();
+        fan.ClickedAway += () => CloseBrowse();
+        fan.Picked += PickBrowsed;
+        ShowBrowse(fan);
+        fan.SetButtons(BrowseClose());
+        fan.FocusFan();
+        _controller.Refresh();
+    }
+
+    // Glass, not gold: looking answers nothing, and the cluster's button stays the big one.
+    private Button BrowseClose()
+    {
+        var close = Button("Close", V.Secondary, () => CloseBrowse());
+        close.AddChild(new Keycap { Key = "Esc" });
+        return close;
+    }
+
+    // The browsed pile as it is now; at priority its castable cards are lit.
+    private void ShowBrowse(FanView fan)
+    {
+        if (_browsing is not { } pile) return;
+        if (ZoneFan.Browse(Vm.View, pile, Vm.CurrentPrompt) is not { } model)
+        {
+            CloseBrowse();
+            return;
+        }
+        var lit = model.ChoosableCount > 0;
+        var cards = model.Cards.Select(card => new FanCard(card.Key, card.Face(Vm.Cards))).ToList();
+        fan.Origin = PileOrigin(model);
+        fan.Show(null, new FanData(model.Eyebrow, "", FanCopy.BrowseSub(cards.Count), null, false, cards, model.Choosable)
+        {
+            Mode = FanMode.Browse,
+            Hint = FanCopy.BrowseHint(lit ? _controller.PileVerb(pile.OwnerId, pile.Zone) : null),
+            Offer = CardGlow.Playable,
+            Deck = false,
+        });
+    }
+
+    // A lit card of a browsed pile: the browse closes and the prompt acts on it, as for a click on
+    // the board (cast it, or ask which way).
+    private void PickBrowsed(Guid id)
+    {
+        if (Vm.IsSubmitting) return;
+        var controller = _controller;
+        CloseBrowse();
+        if (_controller == controller) controller.PilePicked(id);
+    }
+
+    /// <summary>Close a browsed pile (nothing happens when none is open).</summary>
+    public void CloseBrowse(bool refresh = true)
+    {
+        if (_browsing == null) return;
+        CloseFan();
+        if (!refresh) return;
+        _controller.Refresh();
+        Restyle();
     }
 
     // Where a card that left the library is now (global): the hand, the battlefield, the stack, a pile.
@@ -158,6 +272,8 @@ public partial class Match : Control
             .Concat(new[] { OppPlate, YourPlate }.Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
             .Concat(OppPlate.LitZones)
             .Concat(YourPlate.LitZones)
+            // A fan beside the live board takes its turn in the ring.
+            .Concat(Fan is { Held: false, Mode: FanMode.Beside } beside ? [beside] : Array.Empty<Control>())
             .Concat(Cluster.TabOrder)
             .ToList();
         // #29: focus can rest on a control outside the ring (a button turned disabled under it, a
@@ -193,8 +309,8 @@ public partial class Match : Control
     {
         if (ModalLayer.GetChildren().OfType<ModalShell>().LastOrDefault(m => m.Visible && !m.IsQueuedForDeletion()) is not { } modal)
         {
-            // The zone fan keeps focus the same way: itself and its buttons.
-            if (Fan is { Held: false } fan && focused != fan && !fan.IsAncestorOf(focused)) fan.GrabFocus();
+            // A zone fan with the screen keeps focus the same way: itself and its buttons.
+            if (Fan is { TakesScreen: true } fan && focused != fan && !fan.IsAncestorOf(focused)) fan.GrabFocus();
             return;
         }
         if (modal.IsAncestorOf(focused)) return;
@@ -319,12 +435,12 @@ public partial class Match : Control
         AddChild(ModalLayer);
         // A modal covers the board: a preview left from the hover under it goes (Godot re-checks
         // hover only on the next mouse move).
-        ModalLayer.ChildEnteredTree += _ => _preview.Show(null);
+        ModalLayer.ChildEnteredTree += child => { if (child is not FanView { Mode: FanMode.Beside }) _preview.Show(null); };
 
         OppPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
         YourPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
-        OppPlate.ZoneClicked += ShowZone;
-        YourPlate.ZoneClicked += ShowZone;
+        OppPlate.ZoneClicked += OpenPile;
+        YourPlate.ZoneClicked += OpenPile;
         Cluster.Concede += () => _ = Vm.Concede();
         Cluster.TabOrderChanged += LinkTabRing;
     }
@@ -343,11 +459,14 @@ public partial class Match : Control
     /// <summary>Gallery: act as if the pointer were over the card or stack object <paramref name="key"/>.</summary>
     public void DebugHover(Guid key) => OnBoardHover(Board.NodeOf(key));
 
+    // Something over the board takes the pointer: a modal, a menu, or a fan with the screen.
+    private bool Covered => ModalLayer.GetChildren().Any(c => c is not FanView fan || fan.TakesScreen);
+
     private void OnBoardHover(CardNode? node)
     {
         // The preview floats beside the hovered card and goes when the pointer leaves it; never
         // under an open modal.
-        _preview.Show(ModalLayer.GetChildCount() > 0 ? null : node?.Face, node);
+        _preview.Show(Covered ? null : node?.Face, node);
         var stackHover = node is { Zone: BoardZone.Stack } ? node.Key : (Guid?)null;
         if (stackHover != _hoverStack)
         {
@@ -387,14 +506,17 @@ public partial class Match : Control
             _shownPrompt = prompt;
             _controller.Exit();
             _controller = PromptController.For(this, prompt);
+            // A browsed pile stays through your priority and while waiting; a pick closes it.
+            if (prompt != null && prompt is not PriorityPrompt) CloseBrowse(refresh: false);
             _controller.Enter();
             // Any other prompt closes the fan at once; while waiting it is held (see _Process).
-            if (prompt != null && _controller is not FanController) CloseFan();
+            if (prompt != null && !_controller.OwnsFan && !IsBrowsing) CloseFan();
         }
         else
         {
             _controller.Refresh();
         }
+        if (IsBrowsing) ShowBrowse(Fan!);
         Cue(Vm.LastEvents);
         ShowDamage(Vm.LastEvents);
         Redraw();
@@ -586,6 +708,7 @@ public partial class Match : Control
 
     private void RenderPlates(MatchView v)
     {
+        OppPlate.Cards = YourPlate.Cards = Vm.Cards;
         // #92: a pile holding cards the prompt lets you act on is lit with their count (gold to
         // cast, cyan to choose), for either player.
         var (oppGrave, oppChoose) = _controller.Pile(v.Opponent.Id, PickHomes.Graveyard);
@@ -847,22 +970,6 @@ public partial class Match : Control
     /// <summary>A control's rect in board coordinates.</summary>
     public Rect2 BoardRect(Control c) => new(c.GetGlobalRect().Position - Board.GetGlobalRect().Position, c.GetGlobalRect().Size);
 
-    private void ShowZone(PlayerView player, string zone)
-    {
-        var cards = zone == PickHomes.Graveyard ? player.Graveyard : player.Exile;
-        // Cards the prompt lets you act on in this pile are lit and answered from the viewer, as a
-        // click on the board would be: cast (gold) at priority, picked (cyan) for a target or a
-        // choice (#92). A viewer left open past its prompt does nothing.
-        var controller = _controller;
-        var (lit, choose) = controller.Pile(player.Id, zone);
-        ModalLayer.AddChild(new ZoneViewer(player.Id == Vm.View.You.Id ? "Your" : $"{player.Name}'s", zone, cards, Vm.Cards,
-            lit.ToHashSet(),
-            lit.Count == 0 ? null : id => { if (_controller == controller && !Vm.IsSubmitting) controller.PilePicked(id); },
-            controller.PileVerb(player.Id, zone),
-            choose,
-            (controller as TargetsController)?.Chosen.ToHashSet()));
-    }
-
     /// <summary>The centre of the pile (graveyard / exile button) holding <paramref name="cardInstanceId"/>,
     /// in board coordinates, or null when no pile holds it: an arrow to a target in a pile ends there.</summary>
     public Vector2? PileCentre(Guid cardInstanceId)
@@ -900,7 +1007,9 @@ public partial class Match : Control
         }
         if (key.Keycode == Key.Space)
         {
-            _controller.Primary();
+            // Over a browsed pile Space closes it, never passes.
+            if (IsBrowsing) CloseBrowse();
+            else _controller.Primary();
             GetViewport().SetInputAsHandled();
         }
         else if (key.Keycode == Key.F6 && !key.CtrlPressed && !key.AltPressed && !key.ShiftPressed)
@@ -916,7 +1025,7 @@ public partial class Match : Control
         }
         else if (key.Keycode == Key.Escape)
         {
-            if (ModalLayer.GetChildren().OfType<ZoneViewer>().LastOrDefault() is { } viewer) viewer.Close();
+            if (IsBrowsing && !ModalShells().Any()) CloseBrowse();
             else _controller.Cancel();
             GetViewport().SetInputAsHandled();
         }
@@ -973,8 +1082,8 @@ public partial class Match : Control
 
     private Control? FirstFocusable()
     {
-        if (Fan is { Held: false } fan && !ModalShells().Any()) return fan;
-        var modal = ModalLayer.GetChildCount() > 0;
+        if (Fan is { TakesScreen: true } fan && !ModalShells().Any()) return fan;
+        var modal = Covered;
         var cards = (modal ? ModalLayer : (Node)Board).FindChildren("*", nameof(CardNode), true, false).OfType<CardNode>()
             .Where(c => c.FocusMode == FocusModeEnum.All && c.IsVisibleInTree())
             .OrderBy(c => c.Zone == BoardZone.Hand ? 1 : 0).ThenBy(c => c.GlobalPosition.Y).ThenBy(c => c.GlobalPosition.X)
@@ -1021,12 +1130,17 @@ public partial class Match : Control
             _controller.CardClicked(node);
             return;
         }
-        // A card in a pile: open that pile's viewer, as a click on the pile does.
+        // A card already in the fan: click it. Else open its pile, as a click on the pile does.
+        if (Fan?.Has(key) == true)
+        {
+            Fan.DebugSelect(key);
+            return;
+        }
         var v = Vm.View;
         foreach (var player in new[] { v.You, v.Opponent })
         {
-            if (player.Graveyard.Any(c => c.InstanceId == key)) ShowZone(player, PickHomes.Graveyard);
-            else if (player.Exile.Any(c => c.InstanceId == key)) ShowZone(player, PickHomes.Exile);
+            if (player.Graveyard.Any(c => c.InstanceId == key)) OpenPile(player, PickHomes.Graveyard);
+            else if (player.Exile.Any(c => c.InstanceId == key)) OpenPile(player, PickHomes.Exile);
             else continue;
             return;
         }

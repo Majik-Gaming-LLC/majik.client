@@ -1,4 +1,5 @@
 using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Interaction;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
@@ -119,6 +120,53 @@ public class FanPickTests
         pick.Focus.Should().Be(0.5);
         pick.PointAt(null);
         pick.Focus.Should().Be(3);
+    }
+
+    // ── Several picks, casts, browsing ──────────────────────────────────
+
+    [Fact]
+    public void AControllersMarks_AreAllGold_AndTheRestKeepTheirOffer()
+    {
+        var pick = Pick(0, 1, 3);
+        pick.Mark([Ids[3], Ids[0]]);
+
+        pick.ChosenIndices.Should().BeEquivalentTo([0, 3]);
+        pick.Selected.Should().Be(Ids[0], "the last one chosen");
+        pick.Glow(0).Should().Be(CardGlow.Playable);
+        pick.Glow(1).Should().Be(CardGlow.Selectable);
+        pick.Glow(2).Should().Be(CardGlow.None);
+
+        pick.Mark([]);
+        pick.ChosenIndices.Should().BeEmpty();
+        pick.Glow(0).Should().Be(CardGlow.Selectable);
+    }
+
+    [Fact]
+    public void Casting_GlowsGoldOnEveryCastableCard_EvenWhenAllAre()
+    {
+        var pick = new FanPick(Ids, Ids.ToHashSet(), offer: CardGlow.Playable, glowAll: true, dims: false);
+
+        pick.Risen.Should().BeEmpty();
+        Enumerable.Range(0, Ids.Length).Should().OnlyContain(i => pick.Glow(i) == CardGlow.Playable && !pick.Dimmed(i));
+    }
+
+    [Fact]
+    public void Browsing_DimsNothing()
+    {
+        var pick = new FanPick(Ids, new HashSet<Guid>(), dims: false);
+
+        Enumerable.Range(0, Ids.Length).Should().OnlyContain(i => !pick.Dimmed(i) && pick.Glow(i) == CardGlow.None);
+    }
+
+    [Fact]
+    public void OverALiveBoard_ThePointerLeaving_ClearsTheMagnifier()
+    {
+        var pick = new FanPick(Ids, Ids.ToHashSet(), returnsToChosen: false);
+        pick.Click(2);
+        pick.PointAt(1);
+        pick.PointAt(null);
+
+        pick.Focus.Should().BeNull();
     }
 
     // ── Words ───────────────────────────────────────────────────────────

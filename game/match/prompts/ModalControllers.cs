@@ -624,57 +624,6 @@ public static class DefectLog
     }
 }
 
-/// <summary>A viewer for a graveyard or exile (Esc or Close). Cards the current prompt lets you act
-/// on are lit and clickable: gold to cast or use at priority, cyan to pick for a target or card
-/// choice (#92, <c>choose</c>); picks already made show as chosen.</summary>
-public partial class ZoneViewer : ModalShell
-{
-    /// <param name="castable">Cards the prompt lets you act on in this zone: lit, clickable and in
-    /// the Tab order; <paramref name="onCast"/> answers with one (after the viewer closes).</param>
-    /// <param name="choose">The lit cards are picks (cyan), not casts (gold).</param>
-    /// <param name="chosen">Picks already made (shown brighter; clicking one takes it back).</param>
-    public ZoneViewer(string owner, string zone, IReadOnlyList<CardView> cards, ICardInfoService info,
-        IReadOnlyCollection<Guid>? castable = null, Action<Guid>? onCast = null, string verb = "cast",
-        bool choose = false, IReadOnlyCollection<Guid>? chosen = null)
-    {
-        var name = zone == "Graveyard" ? "graveyard" : "exile";
-        castable ??= [];
-        chosen ??= [];
-        var lit = cards.Count(c => castable.Contains(c.InstanceId));
-        var sub = $"{cards.Count} card{(cards.Count == 1 ? "" : "s")}" + (lit > 0 ? $" · {lit} you can {verb}" : "");
-        var hint = lit > 0
-            ? choose ? $"Click a glowing card to {verb} it, then confirm on the board." : $"Click a glowing card to {verb} it."
-            : zone == "Graveyard" ? "Top of the graveyard first." : "";
-        Set(owner + " " + name, sub, hint);
-        PanelWidth = 900;
-        var size = cards.Count > 12 ? Tokens.CardModalSmall : Tokens.CardModal;
-        var flow = new HFlowContainer { Alignment = FlowContainer.AlignmentMode.Center };
-        flow.AddThemeConstantOverride("h_separation", 12);
-        CardTile? first = null;
-        foreach (var c in cards.Reverse())
-        {
-            var id = c.InstanceId;
-            if (!castable.Contains(id) || onCast == null)
-            {
-                flow.AddChild(new CardTile(CardFace.From(c, info), size));
-                continue;
-            }
-            var tile = ModalController.Tagged(new CardTile(CardFace.From(c, info), size, () => { Close(); onCast(id); }), id.ToString());
-            if (choose && chosen.Contains(id)) tile.SetLook(CardGlow.Chosen, false, "Target");
-            else tile.SetLook(choose ? CardGlow.Selectable : CardGlow.Playable, false);
-            flow.AddChild(tile);
-            first ??= tile;
-        }
-        // The first lit card takes focus, so Enter acts on it.
-        if (first != null) first.Ready += () => first.FocusCard();
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(860, Mathf.Min(520, (size.Y + 40) * Mathf.CeilToInt(cards.Count / 7f))) };
-        flow.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        scroll.AddChild(flow);
-        Body.AddChild(scroll);
-        AddButton("Close", V.Primary, Close);
-    }
-}
-
 /// <summary>Library search on the zone fan (#166, CR 701.19): the screen's <see cref="FanView"/>
 /// shows the whole library in order; "Take X" (Space) or "Find nothing". Esc does nothing.</summary>
 public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) : PromptController(screen)
@@ -682,23 +631,27 @@ public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) 
     private FanView? _fan;
     private Button? _take;
 
+    public override bool OwnsFan => true;
+
     public override void Enter()
     {
         Cluster.Set("Answer the question", "");
         Cluster.SetPrimary("Answer above", null);
         Cluster.SetSecondary();
         _fan = Screen.OpenFan(prompt);
-        _fan.SelectionChanged += Buttons;
+        _fan.Picked += OnPicked;
         Show();
         _fan.FocusFan();
     }
+
+    private void OnPicked(Guid id) => Buttons();
 
     public override void Refresh() => Show();
 
     public override void Exit()
     {
         if (_fan == null || !GodotObject.IsInstanceValid(_fan)) return;
-        _fan.SelectionChanged -= Buttons;
+        _fan.Picked -= OnPicked;
         _fan.Hold();
         _fan = null;
     }
@@ -714,7 +667,8 @@ public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) 
         var rejection = Screen.Rejection;
         var resolving = prompt.CanCancelCast ? null : OptionalChoice.Resolving(Vm.Resolving, View);
         _fan.Show(prompt, new FanData(FanCopy.LibraryEyebrow, prompt.Text, FanCopy.LibrarySub(eligible.Count, Cards.Count),
-            rejection ?? resolving, rejection != null, Cards, eligible), Vm.Cards);
+            rejection ?? resolving, rejection != null,
+            Cards.Select(c => new FanCard(c.InstanceId, CardFace.FromName(c.Name, Vm.Cards, c.Power, c.Toughness))).ToList(), eligible));
         Buttons();
     }
 

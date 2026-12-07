@@ -1,5 +1,6 @@
 using Godot;
 using Majik.Client.Game.Theme;
+using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Ui.Paint;
 using static Majik.Client.Game.Theme.UiKit;
@@ -8,8 +9,8 @@ using V = Majik.Client.Game.Theme.NightglassTheme.V;
 namespace Majik.Client.Game.Table;
 
 /// <summary>The player plate (left side): life ring, name, a status line (hand size or mana
-/// pool), and Library / Grave / Exile zone buttons. The life ring is a real button: it is how a
-/// player is chosen as a target.</summary>
+/// pool), the library's count and the graveyard and exile piles (<see cref="ZonePile"/>, #153). The
+/// life ring is a real button: it is how a player is chosen as a target.</summary>
 public partial class PlayerPlate : VBoxContainer
 {
     private readonly bool _isYou;
@@ -19,10 +20,8 @@ public partial class PlayerPlate : VBoxContainer
     private readonly HBoxContainer _pips;
     private readonly PanelContainer _library;
     private readonly Label _libraryCount;
-    private readonly Button _grave;
-    private readonly Button _exile;
-    private readonly Label _graveCastable;
-    private readonly Label _exileCastable;
+    private readonly ZonePile _grave;
+    private readonly ZonePile _exile;
     private PlayerView? _player;
     private readonly Label _priority;
     private string _ringState = "";
@@ -53,10 +52,11 @@ public partial class PlayerPlate : VBoxContainer
         _library = Panel(V.Info, VBox(0, Label("Library", V.Muted, HorizontalAlignment.Center), _libraryCount));
         _library.TooltipText = "Cards left in the library";
         _library.MouseFilter = MouseFilterEnum.Pass;
-        _grave = ZoneButton("Grave", () => ZoneClicked?.Invoke(_player!, "Graveyard"));
-        _exile = ZoneButton("Exile", () => ZoneClicked?.Invoke(_player!, "Exile"));
-        _graveCastable = CastableBadge(_grave);
-        _exileCastable = CastableBadge(_exile);
+        _library.CustomMinimumSize = new Vector2(0, Tokens.PileHeight);
+        _grave = new ZonePile("Grave");
+        _grave.Pressed += () => ZoneClicked?.Invoke(_player!, "Graveyard");
+        _exile = new ZonePile("Exile");
+        _exile.Pressed += () => ZoneClicked?.Invoke(_player!, "Exile");
         var zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
         AddChild(zones);
         SetRing("");
@@ -67,39 +67,17 @@ public partial class PlayerPlate : VBoxContainer
 
     public Control LibraryButton => _library;
 
+    /// <summary>Printed card data, for the faces on the piles.</summary>
+    public ICardInfoService? Cards { get; set; }
+
     /// <summary>The current prompt lets this player be picked (audit).</summary>
     public bool IsSelectable { get; private set; }
-    public Control GraveButton => _grave;
-    public Control ExileButton => _exile;
+    public ZonePile GraveButton => _grave;
+    public ZonePile ExileButton => _exile;
     public Button LifeRing => _life;
 
     /// <summary>The graveyard / exile piles that hold cards you can cast or choose now (in the Tab ring).</summary>
-    public IEnumerable<Control> LitZones => new[] { _grave, _exile }
-        .Where(b => (b.ThemeTypeVariation == V.ZoneLit || b.ThemeTypeVariation == V.ZoneTarget) && !b.Disabled);
-
-    /// <summary>The count of cards the prompt lets you cast from a pile, a gold disc on its corner.</summary>
-    private static Label CastableBadge(Button zone)
-    {
-        var badge = new Label
-        {
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-            CustomMinimumSize = new Vector2(Tokens.ZoneBadge, Tokens.ZoneBadge), MouseFilter = MouseFilterEnum.Ignore, Visible = false,
-        };
-        badge.AddThemeColorOverride("font_color", Tokens.TextOnGold);
-        badge.AddThemeFontSizeOverride("font_size", Tokens.FontBodyMin);
-        badge.SetAnchorsPreset(LayoutPreset.TopRight);
-        badge.Position = new Vector2(-Tokens.ZoneBadge + 4, -6);
-        zone.AddChild(badge);
-        return badge;
-    }
-
-    private static Button ZoneButton(string title, Action onPressed)
-    {
-        var b = new Button { ThemeTypeVariation = V.Zone, CustomMinimumSize = new Vector2(0, 48), FocusMode = FocusModeEnum.All };
-        b.Text = title + "\n0";
-        b.Pressed += onPressed;
-        return b;
-    }
+    public IEnumerable<Control> LitZones => new[] { _grave, _exile }.Where(p => p.IsLit);
 
     /// <summary>Show <paramref name="player"/>; <paramref name="selectable"/> lights the life ring
     /// cyan (a legal target / choice), <paramref name="chosen"/> brighter. A pile with cards the
@@ -115,12 +93,8 @@ public partial class PlayerPlate : VBoxContainer
         // "Bot · Burn", as the mockup writes it.
         _name.Text = _isYou ? "You" : player.Name.Replace(" — ", " · ");
         _libraryCount.Text = player.LibraryCount.ToString();
-        _grave.Text = $"Grave\n{player.GraveyardCount}";
-        _exile.Text = $"Exile\n{player.ExileCount}";
-        _grave.Disabled = player.GraveyardCount == 0;
-        _exile.Disabled = player.ExileCount == 0;
-        Lit(_grave, _graveCastable, castableFromGrave, choose);
-        Lit(_exile, _exileCastable, castableFromExile, choose);
+        _grave.Render(player.Graveyard, Cards, castableFromGrave, choose);
+        _exile.Render(player.Exile, Cards, castableFromExile, choose);
         _status.Text = statusOverride ?? (_isYou ? "" : $"{player.HandCount} card{(player.HandCount == 1 ? "" : "s")} in hand");
         _status.ThemeTypeVariation = statusOverride != null ? V.Warning : V.Muted;
         // A selectable player's caption ("Legal target") is cyan, the colour of what can be picked.
@@ -131,20 +105,6 @@ public partial class PlayerPlate : VBoxContainer
         _life.Disabled = false;
         _priority.Visible = hasPriority;
         SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
-    }
-
-    // Gold ring and glow plus the count when the priority prompt offers casts from this pile; cyan
-    // when a target or choice prompt has legal picks in it.
-    private static void Lit(Button zone, Label badge, int count, bool choose)
-    {
-        zone.ThemeTypeVariation = count == 0 ? V.Zone : choose ? V.ZoneTarget : V.ZoneLit;
-        badge.Text = count.ToString();
-        badge.Visible = count > 0;
-        var colour = choose ? Tokens.Cyan : Tokens.Gold;
-        badge.AddThemeStyleboxOverride("normal", NightglassTheme.Box(colour, colour, 0, Tokens.ZoneBadge / 2));
-        zone.TooltipText = count == 0 ? ""
-            : choose ? $"{count} card{(count == 1 ? "" : "s")} you can choose from here"
-            : $"{count} card{(count == 1 ? "" : "s")} you can cast from here";
     }
 
     private void RenderPips(Majik.Core.Api.Dtos.ManaPoolDto mana)

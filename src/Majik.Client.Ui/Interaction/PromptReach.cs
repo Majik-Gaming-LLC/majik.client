@@ -24,7 +24,7 @@ public sealed record Unreachable(string PromptKind, string? Card, string Choice,
 /// Presentation / Ui model the match screen draws (<see cref="PromptSurfaces"/>,
 /// <see cref="PickHomes"/>, <see cref="HandPick"/>). Two rules: every legal choice the prompt
 /// identifies (target, card choice, option, revealed or searched card, priority action) has a
-/// clickable home (board, hand, stack, a lit pile and its viewer, the zone fan, or the prompt's panel), and there
+/// clickable home (board, hand, stack, a lit pile and the fan it opens into, the zone fan, or the prompt's panel), and there
 /// is always at least one available action (a choice, pass, done, decline, "No target" or cancel). Choices the
 /// prompt carries without ids (modes, X, piles, trigger order) live in the prompt's own panel,
 /// which every surface but <see cref="PromptSurface.Unknown"/> draws. Godot-free, so the
@@ -53,6 +53,16 @@ public static class PromptReach
                 problems.Add(new Unreachable(kind, card, NameOf(id, prompt, view, state), ZoneOf(id, state)));
         if (!HasAction(prompt, view)) problems.Add(new Unreachable(kind, card, NoAction, ""));
         return problems;
+    }
+
+    /// <summary>A prompt that opens a pile in the fan also offers something outside it (a permanent,
+    /// a card in hand, a player, a stack object): the board stays bright and clickable and the fan
+    /// stands at its foot (#153).</summary>
+    public static bool BoardStaysLive(PromptModel prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        var inPiles = ZoneFan.PileCandidates(prompt).Select(c => c.InstanceId).ToHashSet();
+        return PickHomes.Candidates(prompt).Any(id => !inPiles.Contains(id));
     }
 
     /// <summary>Every choice the prompt identifies by id: <see cref="PickHomes.Candidates"/>, plus a

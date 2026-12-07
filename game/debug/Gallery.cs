@@ -420,7 +420,26 @@ public static class DemoBoards
         events.Select(e => new EventDto(Guid.NewGuid(), e.Type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(e.Payload,
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), ++_seq)).ToList();
 
-    public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot)
+    public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot) =>
+        Boards(me, bot).Select(s => Placed(s.Item1, s.Item2, s.Item3));
+
+    // The engine says where every card is (#4398: Zone and OwnerId, on the state and on a prompt's
+    // candidates), so the scripted boards do too.
+    private static (string, GameStateDto, PromptDto) Placed(string name, GameStateDto state, PromptDto prompt)
+    {
+        static ZoneDto In(ZoneDto zone, string where, Guid owner) => Z(zone.Cards.Select(c => c with { Zone = where, OwnerId = owner }));
+        var players = state.Players.Select(p => p with
+        {
+            Hand = In(p.Hand, "Hand", p.Id), Battlefield = In(p.Battlefield, "Battlefield", p.Id),
+            Graveyard = In(p.Graveyard, "Graveyard", p.Id), Exile = In(p.Exile, "Exile", p.Id),
+        }).ToList();
+        var placed = players.SelectMany(p => p.Hand.Cards.Concat(p.Battlefield.Cards).Concat(p.Graveyard.Cards).Concat(p.Exile.Cards))
+            .Where(c => c.InstanceId != Guid.Empty).DistinctBy(c => c.InstanceId).ToDictionary(c => c.InstanceId);
+        var candidates = prompt.Candidates?.Select(c => placed.TryGetValue(c.InstanceId, out var at) ? c with { Zone = at.Zone, OwnerId = at.OwnerId } : c).ToList();
+        return (name, state with { Players = players }, prompt with { Candidates = candidates });
+    }
+
+    private static IEnumerable<(string, GameStateDto, PromptDto)> Boards(Guid me, Guid bot)
     {
         // A mid-game board: Prowess (you) against Burn (the bot).
         var swiftspear = C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2);
@@ -444,15 +463,16 @@ public static class DemoBoards
         GameStateDto State(IEnumerable<CardSnapshotDto>? myHand = null, IEnumerable<CardSnapshotDto>? myField = null,
             IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4,
             IEnumerable<CardSnapshotDto>? myGrave = null, IEnumerable<CardSnapshotDto>? oppHandCards = null,
-            IEnumerable<CardSnapshotDto>? oppGrave = null) =>
+            IEnumerable<CardSnapshotDto>? oppGrave = null, IEnumerable<CardSnapshotDto>? myExile = null,
+            IEnumerable<CardSnapshotDto>? oppExile = null) =>
             new(Game, 6, "PreCombatMain", me,
                 [
                     new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, oppHandCards != null ? Z(oppHandCards) : Hiddens(oppHand),
                         Z(oppField ?? [guide, eidolon, .. oppLands]), Z(oppGrave ?? [C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
-                        Hiddens(44), Z([])),
+                        Hiddens(44), Z(oppExile ?? [])),
                     new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
                         Z(myField ?? [swiftspear, drc, slickshot, .. myLands]), Z(myGrave ?? [C("Consider", "{U}", ["Instant"])]), library,
-                        Z([])),
+                        Z(myExile ?? [])),
                 ],
                 stack ?? [], me, Seq: 100);
 
@@ -1150,18 +1170,76 @@ public static class DemoBoards
                 ManaPayment = new ManaPaymentViewDto(null, dismember.InstanceId, "Dismember", "{1}{B/P}{B/P}", "{1}{B/P}{B/P}", AutoPayAvailable: false,
                     PhyrexianPips: ["{B/P}", "{B/P}"], LifeTotal: 17),
             });
-        // #92: an ability's only legal target is a card in the bot's graveyard (Agatha's Soul
-        // Cauldron, "exile target card from a graveyard"). The bot's Grave pile is lit cyan with the
-        // count; 42m opens its viewer, the card lit to choose. No cancel: the engine offers none at
+        // #92, #153: an ability's only legal target is a card in the bot's graveyard (Agatha's Soul
+        // Cauldron, "exile target card from a graveyard"). The pile is lit cyan with the count and
+        // opens in the zone fan by itself; the legal card rises. No cancel: the engine offers none at
         // an activation's targets (bg9m9r/majik#4343).
         var cauldron = C("Agatha's Soul Cauldron", "{2}", ["Legendary", "Artifact"], tapped: true);
         var theirBolt = C("Lightning Bolt", "{R}", ["Instant"]);
-        var cauldronBoard = State(myField: [swiftspear, drc, cauldron, .. myLands], myGrave: [],
-            oppGrave: [C("Rift Bolt", "{2}{R}", ["Sorcery"]), theirBolt]) with { PriorityPlayerId = null };
+        var theirGraveyard = new[]
+        {
+            C("Mountain", "", ["Land"]), C("Rift Bolt", "{2}{R}", ["Sorcery"]), theirBolt, C("Lava Spike", "{R}", ["Sorcery"]), C("Searing Blaze", "{R}{R}", ["Instant"]),
+        };
+        var cauldronBoard = State(myField: [swiftspear, drc, cauldron, .. myLands], myGrave: [], oppGrave: theirGraveyard) with { PriorityPlayerId = null };
         var cauldronTargets = P(me, "ChooseTargetsCommand") with { Label = "target card from a graveyard", Candidates = [theirBolt] };
         yield return ("42l-target-in-their-graveyard", cauldronBoard, cauldronTargets);
-        Clicks["42m-target-graveyard-viewer"] = theirBolt.InstanceId;
-        yield return ("42m-target-graveyard-viewer", cauldronBoard, cauldronTargets);
+        // A click on a pile opens it to look through: the board stays bright, nothing is choosable.
+        Clicks["42m-browse-their-graveyard"] = theirBolt.InstanceId;
+        ModalHovers["42m-browse-their-graveyard"] = 2;
+        yield return ("42m-browse-their-graveyard", State(oppGrave: theirGraveyard), P(me, "PassPriorityCommand"));
+        // "Up to two target cards in graveyards" (Faerie Macabre): both graveyards, labelled, two chosen.
+        var consider = C("Consider", "{U}", ["Instant"]);
+        var myGraveyard = new[] { C("Expressive Iteration", "{U}{R}", ["Sorcery"]), consider, C("Mishra's Bauble", "{0}", ["Artifact"]) };
+        yield return ("42p-target-two-graveyards", State(myGrave: myGraveyard, oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+            P(me, "ChooseTargetsCommand") with
+            {
+                Label = "up to two target cards in graveyards",
+                Candidates = [.. myGraveyard, .. theirGraveyard],
+                TargetsView = new TargetsViewDto(0, 2, 0, 1),
+            });
+        // A card choice from your graveyard, several at once.
+        var manyGrave = new[]
+        {
+            C("Lava Dart", "{R}", ["Instant"]), C("Mountain", "", ["Land"]), C("Expressive Iteration", "{U}{R}", ["Sorcery"]),
+            C("Island", "", ["Land"]), C("Consider", "{U}", ["Instant"]), C("Lightning Bolt", "{R}", ["Instant"]),
+        };
+        var spells = manyGrave.Where(x => !x.Types.Contains("Land")).ToList();
+        yield return ("42q-choose-two-from-graveyard", State(myGrave: manyGrave) with { PriorityPlayerId = null }, P(me, "ChoiceCommand") with
+        {
+            Label = "Return up to two instant or sorcery cards",
+            ChoiceView = new ChoiceViewDto("PickN", 0, 2),
+            ChoiceOptions = spells.Select(x => new ChoiceOptionDto(x.InstanceId, "Card", x.Name)).ToList(),
+            Candidates = spells,
+        });
+        // A target on the table or in a graveyard: the board stays bright, the fan stands at its foot.
+        yield return ("42r-target-board-or-graveyard", State(oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+            P(me, "ChooseTargetsCommand") with
+            {
+                ExpectedKinds = ["ChooseTargetsCommand", "CancelCastCommand"],
+                Label = "target creature or card in a graveyard",
+                Candidates = [guide, eidolon, theirBolt],
+                TargetsView = new TargetsViewDto(1, 1, 0, 1),
+            });
+        // A card castable from exile: its pile is gold; opened, the card is lit and a click casts it.
+        var inExile = C("Reckless Impulse", "{1}{R}", ["Sorcery"]);
+        var exileBoard = State(myExile: [C("Rift Bolt", "{2}{R}", ["Sorcery"]), inExile, C("Mountain", "", ["Land"])]);
+        var castFromExile = P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [inExile.InstanceId], [],
+                [new CastOptionDto("exile", inExile.InstanceId, "Exile", "Normal", "{1}{R}", "Cast Reckless Impulse")]),
+        };
+        yield return ("42s-cast-from-exile-pile", exileBoard, castFromExile);
+        Clicks["42t-cast-from-exile-fan"] = inExile.InstanceId;
+        yield return ("42t-cast-from-exile-fan", exileBoard, castFromExile);
+        // A target in your land row or in a graveyard: the fan lies over the lands, and the lit pile
+        // puts it away.
+        yield return ("42u-target-land-or-graveyard", State(oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+            P(me, "ChooseTargetsCommand") with
+            {
+                Label = "target land or card in a graveyard",
+                Candidates = [myLands[3], theirBolt],
+                TargetsView = new TargetsViewDto(1, 1, 0, 1),
+            });
         // A target that is an ability on the stack (engine #3680, StackCandidateDto.Kind).
         var guideTrigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger") { SourceCardId = guide.InstanceId };
         var consign = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Consign to Memory") { Targets = [], IsBeingCast = true };
