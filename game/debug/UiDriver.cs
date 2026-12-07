@@ -107,6 +107,7 @@ public partial class UiDriver : Node
         _current = null;
         vm.Submitted -= OnSubmitted;
         vm.Submitted += OnSubmitted;
+        _pileUse = PileUse(want);
         foreach (var s in Plan(prompt, want)) _steps.Enqueue(s);
         _phase = 1; // settle
         _frames = 0;
@@ -120,6 +121,30 @@ public partial class UiDriver : Node
     private string? _lastAction;
 
     private static string KindOf(PromptModel p) => p.GetType().Name.Replace("Prompt", "");
+
+    // What the planned answer takes from a graveyard or exile (#153), or null. Read before the
+    // answer: afterwards the card has left the pile.
+    private string? _pileUse;
+
+    private string? PileUse(GameCommand want)
+    {
+        var v = _vm!.View;
+        string? Zone(Guid id) => new[] { v.You, v.Opponent }.Any(p => p.Graveyard.Any(c => c.InstanceId == id)) ? "graveyard"
+            : new[] { v.You, v.Opponent }.Any(p => p.Exile.Any(c => c.InstanceId == id)) ? "exile" : null;
+        string? Picks(string kind, IReadOnlyList<Guid> ids)
+        {
+            var zones = ids.Select(Zone).OfType<string>().ToList();
+            return zones.Count == 0 ? null : $"{kind}({string.Join("+", zones.Distinct())}{(zones.Count > 1 ? ", several" : "")})";
+        }
+        return want switch
+        {
+            CastSpellCommand c => Zone(c.CardInstanceId) is { } z ? $"Cast({z})" : null,
+            ActivateAbilityCommand a => Zone(a.PermanentInstanceId) is { } z ? $"Ability({z})" : null,
+            ChooseTargetsCommand t => Picks("Targets", t.TargetInstanceIds),
+            ChoiceCommand c => Picks("Choice", c.SelectedInstanceIds),
+            _ => null,
+        };
+    }
 
     // ── What to press for an answer ──────────────────────────────────────
     /// <summary>The graveyard or exile button (either player's) whose pile holds <paramref name="id"/>, or null.</summary>
@@ -174,9 +199,11 @@ public partial class UiDriver : Node
                 yield return Tagged($"cast:{c.CastOptionId}", "how to cast it") with { OnlyIfUnanswered = true };
                 break;
             case ActivateAbilityCommand a:
-                // An ability of a graveyard card (engine #3716): open the glowing pile first.
+                // An ability of a graveyard or exiled card (engine #3716): open the glowing pile first.
                 if (_vm!.View.You.Graveyard.Any(x => x.InstanceId == a.PermanentInstanceId))
                     yield return new Step("the glowing pile", () => _match!.YourPlate.GraveButton);
+                else if (_vm!.View.You.Exile.Any(x => x.InstanceId == a.PermanentInstanceId))
+                    yield return new Step("the glowing pile", () => _match!.YourPlate.ExileButton);
                 yield return CardOrTile(a.PermanentInstanceId);
                 yield return Tagged($"ability:{a.AbilityId}|", "its ability in the menu") with { OnlyIfUnanswered = true };
                 break;
@@ -749,7 +776,16 @@ public partial class UiDriver : Node
 
     private void Finish()
     {
-        if (_sent != null && !_auto && Failures.All(f => f.Frame != _frame)) Count(Exercised);
+        if (_sent != null && !_auto && Failures.All(f => f.Frame != _frame))
+        {
+            Count(Exercised);
+            if (_pileUse != null)
+            {
+                Count(Exercised, _pileUse);
+                GD.Print($"[via-ui] from a pile: {_pileUse} (turn {_vm!.View.TurnNumber})");
+            }
+        }
+        _pileUse = null;
         _auto = false;
         _phase = 0;
         _vm!.Submitted -= OnSubmitted;

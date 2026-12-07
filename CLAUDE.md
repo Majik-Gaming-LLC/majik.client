@@ -303,7 +303,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `PickHomesTests` (Ui) and `GraveyardTargetHomeTests` (Session, FullGame: Agatha's Soul Cauldron with
   its target in the bot's graveyard); `PickHomes.Unhomed` must stay empty. The layout audit's
   `answerable` counts a lit pile and the fan's choosable cards; the via-UI driver clicks the card in the fan
-  (opening the lit pile first if it was put away).
+  (opening the lit pile first if it was put away). Anything it takes from a graveyard or exile is also counted in the exercised list (`Cast(graveyard)`,
+  `Targets(graveyard)`, "..., several") and printed as `[via-ui] from a pile: ...`.
   The engine offers no cancel at an ability's targets yet (bg9m9r/majik#4343): only Clear. Gallery 42l.
 - Target counts (#116, engine #4356 `PromptDto.TargetsView`): `TargetsPrompt.MinTargets` / `MaxTargets` /
   `Step`; `TargetPick` confirms at any count from the minimum to the maximum (capped at the candidates
