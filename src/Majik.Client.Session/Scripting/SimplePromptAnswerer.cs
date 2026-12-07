@@ -51,16 +51,20 @@ public sealed class SimplePromptAnswerer
     /// (Thorough only) is shared across games: each way to cast a card and each ability of a card
     /// is tried least-used first, so a census reaches every one. <paramref name="seed"/> (the game's
     /// seed) decides which "up to" targets prompts are answered with no target: every other one,
-    /// the first with none when the seed is even (#116).</summary>
+    /// the first with none when the seed is even (#116). Optional picks from outside the game or
+    /// exile alternate the same way, counted on their own (#169).</summary>
     public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive, AnswerUsage? usage = null, int seed = 0)
     {
         Policy = policy;
         _usage = usage ?? new AnswerUsage();
         _upToSeen = seed;
+        _optionalPicksSeen = seed;
     }
 
     // "Up to" targets prompts answered so far, offset by the seed: an even count answers none.
     private int _upToSeen;
+    // The same for optional picks from outside the game or exile.
+    private int _optionalPicksSeen;
 
     private readonly AnswerUsage _usage;
     private bool _illegalXTried;
@@ -368,7 +372,7 @@ public sealed class SimplePromptAnswerer
         return new ChooseFromRevealedCommand(pick);
     }
 
-    private static ChoiceCommand Choice(PromptDto prompt)
+    private ChoiceCommand Choice(PromptDto prompt)
     {
         if (prompt.ChoiceView is not { } view)
             throw new UnanswerablePromptException(prompt, "choice prompt without ChoiceView");
@@ -380,10 +384,13 @@ public sealed class SimplePromptAnswerer
         // engine accepts back; Candidates only carries the card snapshots.
         if (prompt.ChoiceOptions is not { } options)
             throw new UnanswerablePromptException(prompt, "choice prompt without ChoiceOptions");
-        // "Order" ranks every option; everything else picks the first Min of them.
+        // "Order" ranks every option; everything else picks the first Min of them, except an optional
+        // pick from outside the game or exile (below).
         var needed = string.Equals(view.Kind, "Order", StringComparison.OrdinalIgnoreCase)
             ? options.Count
             : Math.Max(0, view.Min);
+        if (Policy != AnswerPolicy.Passive && IsOptionalWish(prompt, view, options) && _optionalPicksSeen++ % 2 != 0)
+            needed = 1;
         if (needed > options.Count)
             throw new UnanswerablePromptException(prompt,
                 $"{view.Kind} needs at least {view.Min} pick(s) but the prompt offers {options.Count} option(s)");
@@ -398,6 +405,13 @@ public sealed class SimplePromptAnswerer
                 $"{view.Kind} needs {needed} pick(s) but only {pickable.Count} option(s) can be chosen");
         return new ChoiceCommand(view.Kind, pickable.Take(needed).Select(o => o.Id).ToList());
     }
+
+    // CR 400.11b, 406.3, 608.2d: "you may" take one card from outside the game or from exile (Karn,
+    // the Great Creator −2, the Wishes; engine #4400 sends minimum 0). Taking nothing every time would
+    // leave that path unplayed (#169). Other minimum-0 choices keep taking nothing.
+    private static bool IsOptionalWish(PromptDto prompt, ChoiceViewDto view, IReadOnlyList<ChoiceOptionDto> options) =>
+        view is { Min: 0, Max: 1 } && options.Count > 0
+        && options.All(o => prompt.Candidates?.Any(c => c.InstanceId == o.Id && c.Zone is "Sideboard" or "Exile") == true);
 
     // CR 601.2d — at least 1 to each target, the rest spread as evenly as possible, first targets first.
     private static ChooseDamageDivisionCommand DamageDivision(PromptDto prompt)
@@ -419,7 +433,8 @@ public enum AnswerPolicy
     Passive,
 
     /// <summary>Plays lands, casts the first castable card, attacks with everything eligible;
-    /// never blocks. Otherwise as passive.</summary>
+    /// never blocks; takes a card at every other optional pick from outside the game or exile.
+    /// Otherwise as passive.</summary>
     Active,
 
     /// <summary>As active, and also activates each non-mana ability offered (fetch lands,
