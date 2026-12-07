@@ -124,7 +124,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   one picture) and `WithBackFaces(deck)` for the prefetch. The pool's one power / toughness is the
   first face's; a back face never prints it, nor a mana cost. The pool has no cost or colours for a
   double-faced card (the snapshot supplies the front's cost and the colours) and no rules text for any
-  multi-face card (bg9m9r/majik#4528), so a back face's text frame has no rules text until it does.
+  multi-face card (bg9m9r/majik#4528), so a back face's text frame has no rules text until it does. Guard:
+  `TransformedFaceInAGameTests` (FullGame, real engine #4417).
 - Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
   deck, seed, strategy)` (#45), the same bot the engine's full-game gate plays; who plays first
   when no one chose is `BotSeat.FirstPlayerSlot(seed)`.
