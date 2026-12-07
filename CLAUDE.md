@@ -696,6 +696,10 @@ written as `FINDING` in the full-game output and as `via-ui: no-op casts` in a v
 Add an entry only with the exact failure text and a repro (none today: since engine d8a8563a a
 cast with no choosable mode or no target offers `CancelCastCommand`, and the scripted player takes
 the cast back).
+Active and Thorough also take the first card at every other optional pick (minimum 0, maximum 1)
+whose candidates are all in the `Sideboard` or `Exile` zone (Karn, the Great Creator −2, the Wishes,
+#169; alternating by seed like "up to" targets); every other minimum-0 choice takes nothing. Guard:
+`KarnWishPickTests` (FullGame).
 `AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
 step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
 `DeckPromptCensusTests`. With an `AnswerUsage` shared across games it tries each way to cast a
