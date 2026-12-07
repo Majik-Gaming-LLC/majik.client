@@ -11,6 +11,7 @@ namespace Majik.Client.UiScenarios.Driver;
 public static class Boards
 {
     public const string TargetWithStack = "42-choose-target-with-stack";
+    public const string LibrarySearch = "35-fan-search-narrow";
     public const string TargetRefused = "44-choose-target-refused";
     public const string DeclareBlockers = "05-declare-blockers";
     public const string ModeUnavailable = "33d-modal-list-mode-unavailable";

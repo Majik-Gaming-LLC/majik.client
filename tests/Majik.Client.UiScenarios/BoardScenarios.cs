@@ -16,6 +16,31 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     private static ScreenNode Only(IEnumerable<ScreenNode> nodes, Func<ScreenNode, bool> where) => nodes.Single(where);
 
     [UiScenarioFact]
+    public void LibrarySearch_TwoPicksInARow_KeepOneFan_AndTheTakenCardLeaves()
+    {
+        using var app = Launch(On(Boards.LibrarySearch));
+        var first = app.Call("fan");
+        ((int)first["cards"]!).Should().Be(44);
+        app.Layout.ShouldBeClean();
+
+        // Esc does not decline a search; the first arrow step lands on the first choosable card.
+        app.Keyboard.Escape();
+        app.State.Commands.Should().BeEmpty();
+        app.Call("search-again");
+        app.Keyboard.Press("Right").Enter();
+        app.State.Commands.Should().BeEmpty("a pick is confirmed, not sent at once");
+        app.Keyboard.Space();
+        app.WaitUntilIdle();
+
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("ChooseLibraryPick", StringComparison.Ordinal));
+        var second = app.Call("fan");
+        ((string?)second["node"]).Should().Be((string?)first["node"], "the same fan stays up for the next pick");
+        ((int)second["cards"]!).Should().Be(43);
+        app.Button("Find nothing").Click();
+        app.State.Commands.Should().HaveCount(2);
+    }
+
+    [UiScenarioFact]
     public void Targets_ACreature_ThenThePlayer()
     {
         using var app = Launch(On(Boards.TargetWithStack));
