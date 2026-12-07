@@ -423,6 +423,10 @@ public static class Tokens
     public const int PillHeight = 44;
     /// <summary>The castable-count disc on a graveyard / exile pile.</summary>
     public const int ZoneBadge = 18;
+
+    // A graveyard / exile pile on the plate (#153): its height, the fanned top cards and the caption.
+    public const float PileHeight = 82, PileStep = 8, PileTilt = 6, PileCardTop = 7, PileCaption = 21;
+    public static readonly Vector2 PileCard = new(33, 46);
     /// <summary>A permanent's ability menu (#114): wide enough for a whole ability's text.</summary>
     public const int AbilityMenuWidth = 420;
     /// <summary>The ability menu's cost column (mana, {T}, a loyalty badge, short cost words).</summary>
@@ -452,6 +456,7 @@ public static class Tokens
         FanTrackSeconds = 0.09, FanHoldSeconds = 0.35;
     // The fan's primary button: wide enough for its keycap beside the label.
     public const float FanPrimaryWidth = 300;
+    public static readonly Color FanGlass = new(0.03f, 0.04f, 0.07f, 0.78f);
 
     /// <summary>One gentle glow pulse (seconds, there and back).</summary>
     public const double PulseSeconds = 1.6;

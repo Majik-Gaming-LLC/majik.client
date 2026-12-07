@@ -14,7 +14,7 @@ public enum PromptSurface
     ModalRow,
 
     /// <summary>The zone fan (#166): the zone's cards spread in an arc across the table, with no
-    /// window (library search).</summary>
+    /// window (library search; card picks from a graveyard or exile).</summary>
     Fan,
 
     /// <summary>Modal pattern 2: sort cards into two piles (scry, surveil, split into piles).</summary>
@@ -62,6 +62,8 @@ public static class PromptSurfaces
         if (c.IsYesNo) return PromptSurface.Question;
         if (Is(c, "SplitIntoPiles")) return PromptSurface.ModalPiles;
         if (c.IsOrderAll || Is(c, "OrderedPickN")) return PromptSurface.ModalList;
+        // Cards in a graveyard or exile are picked in the zone fan (#153).
+        if (ZoneFan.Opens(c)) return PromptSurface.Fan;
         // Card options show as cards; anything else (players, piles, values) as a list.
         return c.Cards.Count > 0 && c.Options.All(o => c.Cards.Any(card => card.InstanceId == o.Id))
             ? PromptSurface.ModalRow

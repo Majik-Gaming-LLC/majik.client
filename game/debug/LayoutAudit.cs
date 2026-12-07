@@ -92,7 +92,8 @@ public static class LayoutAudit
         if (match?.Vm is { } vm && match.Board != null)
         {
             var p = vm.Ended == null && !vm.IsSubmitting ? vm.CurrentPrompt : null;
-            var modal = match.ModalLayer.GetChildren().OfType<Control>().Any(c => c.Visible);
+            // A fan beside the live board is not a modal: the board and the cluster answer too.
+            var modal = match.ModalLayer.GetChildren().OfType<Control>().Any(c => c.Visible && c is not Table.FanView { Mode: Table.FanMode.Beside });
             var focus = root.GuiGetFocusOwner();
             var primary = match.Cluster.Primary;
             var answers = (primary.IsVisibleInTree() && !primary.Disabled ? 1 : 0)
@@ -100,7 +101,9 @@ public static class LayoutAudit
                 + Descendants(match.ModalLayer).OfType<CardNode>().Count(c => c.IsVisibleInTree() && c.FocusMode == Control.FocusModeEnum.All)
                 + match.Board.LiveNodes.Count(n => n.IsVisibleInTree() && IsActionable(n.GlowKind) && !n.IsDim)
                 + (match.YourPlate.IsSelectable ? 1 : 0) + (match.OppPlate.IsSelectable ? 1 : 0)
-                // A lit graveyard / exile pile: its viewer answers (a cast, or a target in it, #92).
+                // The zone fan's cards that can be chosen (#153).
+                + (match.Fan is { Held: false } fan ? fan.State().Count(c => c.Choosable) : 0)
+                // A lit graveyard / exile pile: its fan answers (a cast, or a target in it, #92).
                 + match.YourPlate.LitZones.Count() + match.OppPlate.LitZones.Count()
                 // A secondary action that answers the prompt (Cancel the cast, Pay with N chosen).
                 + match.Cluster.Secondary.Count(b => b.IsVisibleInTree() && !b.Disabled && b.Text != "Concede");

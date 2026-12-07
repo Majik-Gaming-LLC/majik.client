@@ -183,9 +183,15 @@ public partial class ScenarioHost : Node
         return Ok();
     }
 
-    /// <summary>The zone fan on screen: which one (its node id) and how many cards it holds.</summary>
+    /// <summary>The zone fan on screen: which one (its node id), how many cards it holds, how it
+    /// stands, its group labels and its chosen cards.</summary>
     private JsonObject Fan() => Match?.Fan is { } fan
-        ? Ok(new JsonObject { ["node"] = fan.GetInstanceId().ToString(), ["cards"] = fan.CardCount })
+        ? Ok(new JsonObject
+        {
+            ["node"] = fan.GetInstanceId().ToString(), ["cards"] = fan.CardCount, ["mode"] = fan.Mode.ToString(),
+            ["labels"] = new JsonArray(fan.Labels.Select(l => (JsonNode)l!).ToArray()),
+            ["chosen"] = new JsonArray(fan.State().Where(c => c.Chosen).Select(c => (JsonNode)c.Name!).ToArray()),
+        })
         : Ok(new JsonObject { ["node"] = null, ["cards"] = 0 });
 
     private double Elapsed(Op op) => _clock - op.Started;
@@ -204,6 +210,7 @@ public partial class ScenarioHost : Node
         "nodes" => Ok(new JsonObject { ["nodes"] = JsonSerializer.SerializeToNode(Collect().Nodes) }),
         "find" => Find(op),
         "click" => Click(op),
+        "click-away" => ClickAway(op),
         "hover" => Hover(op),
         "key" => KeyPress(op),
         "focus" => Focus(op),
@@ -444,7 +451,26 @@ public partial class ScenarioHost : Node
                     exclude.Add(pile);
                     if (pile.IsVisibleInTree()) Add(pile, ScreenNodeKind.Button, name, s => s with { Owner = owner });
                 }
-            foreach (var n in All(m.ModalLayer).OfType<CardNode>())
+            // The zone fan's cards, by their id ("fan"); its large preview is not one of them.
+            var fanCards = new HashSet<CardNode>();
+            if (m.Fan is { Held: false } fan)
+            {
+                var state = fan.State().ToDictionary(x => x.Id);
+                foreach (var n in All(fan).OfType<CardNode>().Where(n => state.ContainsKey(n.Key)))
+                {
+                    var card = state[n.Key];
+                    fanCards.Add(n);
+                    Add(n, ScreenNodeKind.Card, card.Name, s => s with
+                    {
+                        Id = n.Key,
+                        Zone = "fan",
+                        Glow = card.Glow.ToString(),
+                        GlowColour = n.GlowColourName,
+                        Dim = n.IsDim,
+                    });
+                }
+            }
+            foreach (var n in All(m.ModalLayer).OfType<CardNode>().Where(n => !fanCards.Contains(n)))
             {
                 var tag = n.GetParent() is Control t && t.HasMeta(ModalController.AnswerMeta) ? (string)t.GetMeta(ModalController.AnswerMeta) : null;
                 Add(n, ScreenNodeKind.Card, n.Face.Name, s => s with
@@ -535,6 +561,7 @@ public partial class ScenarioHost : Node
         // frames (on hover). After the click it may close; that is fine.
         var target = Again(op);
         if (target == null) return Fail($"\"{op.Node!.Name}\" went away before it could be clicked");
+        if (FanOf(target) is { } inFan) return ClickFanCard(op, inFan, ((CardNode)target).Key);
         var points = UiInput.PointsFor(target);
         switch (op.Stage)
         {
@@ -560,12 +587,69 @@ public partial class ScenarioHost : Node
         }
     }
 
+    // A click on the open fan where there is no card (#153: it closes a pile being looked through).
+    private JsonObject? ClickAway(Op op)
+    {
+        if (op.Stage == 3) return op.Frames >= 3 ? Ok() : null;
+        if (Match?.Fan is not { Held: false } fan) return Fail("no fan is open");
+        var point = fan.GetGlobalRect().Position + fan.Size * new Vector2(0.3f, 0.4f);
+        if (op.Stage == 0)
+        {
+            op.At = UiInput.PointInWindow(fan, new Vector2(0.3f, 0.4f), out _);
+            UiInput.Move(op.At);
+            op.Stage = 2;
+            op.Frames = 0;
+            return null;
+        }
+        if (op.Frames < 3 || fan.IsMoving) return null;
+        if (fan.IdAt(point) != null) return Fail("a fan card is where the click away would go");
+        var hovered = fan.GetViewport().GuiGetHoveredControl();
+        if (hovered != fan) return Fail($"the fan is covered there (by {hovered?.GetPath().ToString() ?? "nothing"})");
+        UiInput.Click(op.At, MouseButton.Left);
+        Remember(_actions, "click away from the fan");
+        op.Stage = 3;
+        op.Frames = 0;
+        return null;
+    }
+
+    // The zone fan a card node belongs to, or null.
+    private FanView? FanOf(Control c) => c is CardNode card && Match?.Fan is { } fan && fan.IsAncestorOf(card) && fan.Has(card.Key) ? fan : null;
+
+    private static Vector2 FanPoint(FanView fan, Guid id, Vector2 point) =>
+        UiInput.PointInWindow(fan, (point - fan.GetGlobalRect().Position) / fan.Size, out _);
+
+    // A card of the fan, as a player clicks it (#166): move to its place on the arc (the magnifier
+    // brings it up under the pointer), then click inside the card where it is now.
+    private JsonObject? ClickFanCard(Op op, FanView fan, Guid id)
+    {
+        if (fan.PointFor(id) is not Vector2 point) return Fail($"the fan has no place for \"{op.Node!.Name}\"");
+        if (op.Stage == 1)
+        {
+            op.At = FanPoint(fan, id, point);
+            UiInput.Move(op.At);
+            op.Stage = 2;
+            op.Frames = 0;
+            return null;
+        }
+        if (op.Frames < 3 || fan.IsMoving) return null;
+        if (fan.IdAt(point) != id) return Fail($"\"{op.Node!.Name}\" is not under the pointer once the magnifier is on it");
+        var hovered = fan.GetViewport().GuiGetHoveredControl();
+        if (hovered != fan) return Fail($"the fan is covered at \"{op.Node!.Name}\" (by {hovered?.GetPath().ToString() ?? "nothing"})");
+        UiInput.Click(op.At, MouseButton.Left);
+        Remember(_actions, $"click fan card \"{op.Node!.Name}\"");
+        op.Stage = 3;
+        op.Frames = 0;
+        return null;
+    }
+
     private JsonObject? Hover(Op op)
     {
         if (op.Stage == 0)
         {
             var (node, control) = Resolve(op.Req);
-            UiInput.Move(UiInput.PointInWindow(control, new Vector2(0.5f, 0.5f), out _));
+            UiInput.Move(FanOf(control) is { } fan && control is CardNode card && fan.PointFor(card.Key) is { } at
+                ? FanPoint(fan, card.Key, at)
+                : UiInput.PointInWindow(control, new Vector2(0.5f, 0.5f), out _));
             Remember(_actions, $"hover \"{node.Name}\"");
             op.Node = node;
             op.Stage = 1;

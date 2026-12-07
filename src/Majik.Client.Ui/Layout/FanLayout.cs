@@ -16,8 +16,11 @@ public sealed record FanGroup(int Count, string? Label = null);
 public sealed record FanGeometry(float CentreX, float CentreY, float Radius, float CardWidth, float CardHeight,
     Box Header, Box Preview, float ButtonsTop)
 {
-    /// <summary>The widest the arc opens.</summary>
-    public const float SpanDegrees = 50;
+    /// <summary>The widest the arc opens over a dimmed board, and at the foot of a live one.</summary>
+    public const float SpanDegrees = 50, CompactSpanDegrees = 30;
+
+    /// <summary>The angle the arc opens.</summary>
+    public float Span { get; init; } = SpanDegrees;
 
     public const float ButtonsHeight = 56;
 
@@ -29,6 +32,8 @@ public sealed record FanGeometry(float CentreX, float CentreY, float Radius, flo
 
     private const float Aspect = 156f / 218f;
     private const float HeaderTop = 12, HeaderHeight = 104, PreviewGap = 4, MaxPreviewWidth = 340, BottomMargin = 8;
+
+    private const float CompactBottom = 6, MaxCompactPreview = 240;
 
     /// <summary>The lifts are designed for a 134 px card and grow with it.</summary>
     private float Unit => CardHeight / 134f;
@@ -42,6 +47,31 @@ public sealed record FanGeometry(float CentreX, float CentreY, float Radius, flo
 
     /// <summary>The farthest a card reaches above the arc: a choosable, focused, selected one.</summary>
     public float Reach => RiseLift + FocusLift + SelectLift + CardHeight * FocusScale;
+
+    /// <summary>A smaller, flatter fan along the foot of <paramref name="area"/> (the centre column),
+    /// for a pick that also offers things on the board (#153): no header or buttons of its own (the
+    /// action cluster has them), and the large preview left of the column, clear of the board's
+    /// targets, only while a card is focused.</summary>
+    public static FanGeometry Compact(Box area)
+    {
+        var cardHeight = Math.Clamp(area.Height * 0.14f, 104, 150);
+        var cardWidth = cardHeight * Aspect;
+        var half = CompactSpanDegrees / 2 * MathF.PI / 180;
+        var reach = new FanGeometry(0, 0, 0, cardWidth, cardHeight, default, default, 0).Reach;
+        var side = reach * MathF.Sin(half) + cardWidth * FocusScale / 2 + 8;
+        var chord = Math.Max(cardWidth, Math.Min(area.Width - 2 * side, 1100));
+        var radius = chord / (2 * MathF.Sin(half));
+        var sag = radius * (1 - MathF.Cos(half));
+        // As in <see cref="For"/>: the end cards' outer corners dip below the arc.
+        var baseline = area.Bottom - CompactBottom - sag - cardWidth * FocusScale / 2 * MathF.Sin(half);
+        var previewWidth = Math.Clamp(area.X - 2 * PreviewGap, 0, MaxCompactPreview);
+        var previewHeight = previewWidth / Aspect;
+        var preview = new Box(Math.Max(0, area.X - previewWidth - PreviewGap), area.Y + (area.Height - previewHeight) / 2, previewWidth, previewHeight);
+        return new FanGeometry(area.CentreX, baseline + radius, radius, cardWidth, cardHeight, default, preview, baseline)
+        {
+            Span = CompactSpanDegrees,
+        };
+    }
 
     public static FanGeometry For(float width, float height)
     {
@@ -91,7 +121,7 @@ public sealed class FanLayout
         Count = groups.Sum(g => g.Count);
         var filled = groups.Count(g => g.Count > 0);
         _gap = geometry.CardWidth * 0.6;
-        var arc = (double)geometry.Radius * FanGeometry.SpanDegrees * Math.PI / 180;
+        var arc = (double)geometry.Radius * geometry.Span * Math.PI / 180;
         var gaps = Math.Max(0, filled - 1) * _gap;
         // A few cards sit side by side in the middle; many share the whole arc.
         _step = Count == 0 ? 0 : Math.Min((arc - gaps) / Count, geometry.CardWidth + 10);
@@ -137,10 +167,31 @@ public sealed class FanLayout
         return Rest(i) + (Rest(next) - Rest(i)) * Math.Clamp(focus - i, 0, 1);
     }
 
+    /// <summary>Where a group's label goes: the middle of its top edge, upright, over the foot of
+    /// the middle of its cards at rest (their names are at the top; under the arc the labels of the
+    /// end groups would run into the buttons). An end group's label, low on the arc, stops above the
+    /// button row. Null for an empty group.</summary>
+    public (float X, float Y)? LabelAnchor(int group)
+    {
+        var first = Array.IndexOf(_group, group);
+        if (first < 0) return null;
+        var last = Array.LastIndexOf(_group, group);
+        var g = Geometry;
+        var angle = ((Rest(first) + Rest(last)) / 2 - _total / 2) / g.Radius;
+        var radius = g.Radius + LabelHeight;
+        var y = (float)(g.CentreY - radius * Math.Cos(angle));
+        // A compact fan has no buttons of its own (and no header).
+        if (g.Header.Height > 0) y = Math.Min(y, g.ButtonsTop - LabelHeight - 2);
+        return ((float)(g.CentreX + radius * Math.Sin(angle)), y);
+    }
+
+    // A group label's height: its foot sits on the arc, where its cards stand.
+    private const float LabelHeight = 22;
+
     /// <summary>Where every card goes: <paramref name="focus"/> the fractional index under the
     /// magnifier (null = none), <paramref name="risen"/> the cards lifted out of the arc,
-    /// <paramref name="selected"/> the chosen one (lifted further, over its neighbours).</summary>
-    public IReadOnlyList<Placement> Place(double? focus, IReadOnlySet<int> risen, int? selected)
+    /// <paramref name="selected"/> the chosen ones (lifted further, over their neighbours).</summary>
+    public IReadOnlyList<Placement> Place(double? focus, IReadOnlySet<int> risen, IReadOnlySet<int>? selected)
     {
         ArgumentNullException.ThrowIfNull(risen);
         var placed = new Placement[Count];
@@ -153,15 +204,16 @@ public sealed class FanLayout
             var near = f is double at ? Math.Exp(-Math.Pow((i - at) / ScaleSigma, 2)) : 0;
             var angle = (mids[i] - _total / 2) / g.Radius;
             var scale = 1 + (FanGeometry.FocusScale - 1) * near;
-            var lift = (risen.Contains(i) ? g.RiseLift : 0) + near * g.FocusLift + (selected == i ? g.SelectLift : 0);
+            var chosen = selected?.Contains(i) == true;
+            var lift = (risen.Contains(i) ? g.RiseLift : 0) + near * g.FocusLift + (chosen ? g.SelectLift : 0);
             var (width, height) = (g.CardWidth * scale, g.CardHeight * scale);
             // Up the card from the arc: its lift, then half its height to the centre.
             var radius = g.Radius + lift + height / 2;
             var x = g.CentreX + radius * Math.Sin(angle);
             var y = g.CentreY - radius * Math.Cos(angle);
-            // The focused card is always on top (what the pointer chose is what it clicks); the
-            // selected one is over its neighbours.
-            var z = i + (int)Math.Round(near * 100) + (selected == i ? 20 : 0);
+            // The focused card is always on top (what the pointer chose is what it clicks); a
+            // chosen one is over its neighbours.
+            var z = i + (int)Math.Round(near * 100) + (chosen ? 20 : 0);
             placed[i] = new Placement(new Box((float)(x - width / 2), (float)(y - height / 2), (float)width, (float)height),
                 (float)(angle * 180 / Math.PI), z);
         }

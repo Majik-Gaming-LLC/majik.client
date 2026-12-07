@@ -52,8 +52,20 @@ public static class PriorityCopy
     /// ability can be used, it names that permanent.</summary>
     public static string Hint(PriorityPrompt prompt, MatchView view)
     {
-        var fromHand = prompt.PlayableLandIds.Count + prompt.CastableCardIds.Count > 0;
+        var piles = PickHomes.LitPiles(prompt, view);
+        var piled = piles.SelectMany(p => PickHomes.InPile(prompt, view, p.OwnerId, p.Zone)).ToHashSet();
+        var fromHand = prompt.PlayableLandIds.Concat(prompt.CastableCardIds).Any(id => !piled.Contains(id));
         var sources = AbilitySources(prompt, view);
+        // A lit graveyard or exile pile is named (#153).
+        if (piles.Count > 0)
+        {
+            var where = PickHomes.PileNames(piles, view);
+            var lit = "Your lit" + where["your".Length..];
+            if (!fromHand)
+                return $"Open your lit{where["your".Length..]} to {(view.Stack.Count > 0 ? "respond" : "play")} from {(piles.Count == 1 ? "it" : "them")}, or pass.";
+            return (view.Stack.Count > 0 ? "Click a glowing card to respond first, or pass." : "Click a glowing card to play it, or pass.")
+                + $" {lit} {(piles.Count == 1 ? "has" : "have")} more.";
+        }
         if (view.Stack.Count > 0)
             return fromHand ? "Click a glowing card to respond first, or pass."
                 : sources.Length > 0 ? $"Use {sources} to respond, or pass to let it resolve."

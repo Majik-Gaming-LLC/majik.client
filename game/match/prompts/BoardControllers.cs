@@ -87,7 +87,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 
     /// <summary>The cards in your <paramref name="zone"/> (graveyard / exile) the prompt lets you do
     /// something with: cast them (flashback, from exile), play them, or use an ability (engine #3716),
-    /// for the pile's count and the zone viewer to light (<see cref="PickHomes.InPile"/>).</summary>
+    /// for the pile's count and the cards its fan lights (<see cref="PickHomes.InPile"/>).</summary>
     public IReadOnlyList<Guid> CastableFrom(string zone) => PickHomes.InPile(prompt, View, View.You.Id, zone);
 
     public override (IReadOnlyList<Guid> Ids, bool Choose) Pile(Guid ownerId, string zone) =>
@@ -102,7 +102,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     /// a pitch cost, flashback, play it as a land, cycle it).</summary>
     public void Cast(Guid cardInstanceId) => Act(cardInstanceId);
 
-    /// <summary>Every lit card in <paramref name="zone"/> is only castable (the viewer says "cast"), not used for an ability.</summary>
+    /// <summary>Every lit card in <paramref name="zone"/> is only castable (the fan says "cast"), not used for an ability.</summary>
     public bool OnlyCasts(string zone) => CastableFrom(zone).All(id => !prompt.AbilitiesOf(id).Any(a => a.Kind != "Mana"));
 
     private void Act(Guid cardInstanceId)
@@ -176,28 +176,46 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 /// <summary>Choose targets (CR 601.2c): click glowing cards, players or spells; confirm at any count
 /// the requirement allows (<see cref="TargetPick"/>; "up to one" confirms with "No target", CR 115.1b,
 /// #116; the heading says "Target 1 of 2" when there are several requirements). A legal
-/// target in a graveyard or exile lights that pile (cyan, either player's); its viewer lists the
-/// card and a click there picks it like a click on the board (#92). While casting, Esc or Cancel
+/// target in a graveyard or exile lights that pile (cyan, either player's) and opens it in the zone
+/// fan by itself, where a click picks it like a click on the board (#92, #153). With nothing else to
+/// target the fan has the screen and its own buttons. While casting, Esc or Cancel
 /// takes the cast back; an ability's activation has no cancel at its targets yet (engine gap,
 /// bg9m9r/majik#4343).</summary>
 public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) : PromptController(screen)
 {
     private readonly TargetPick _pick = new(prompt);
     private Guid? _hover;
+    private PromptFan? _fan;
 
-    public override void Enter() => Show();
+    public override bool OwnsFan => ZoneFan.Opens(prompt);
+
+    public override void Enter()
+    {
+        if (ZoneFan.Opens(prompt)) _fan = new PromptFan(Screen, prompt, Pick);
+        Show();
+    }
 
     public override void Refresh() => Show();
 
+    public override void Exit() => _fan?.Release();
+
+    /// <summary>"2 of up to 2" while several can be chosen, else null.</summary>
+    private string? Counter => _pick.Max > 1 ? FanCopy.Counter(_pick.Selected.Count, _pick.Min, prompt.MaxTargets is null ? null : _pick.Max) : null;
+
     private void Show()
     {
+        if (_fan is { Beside: false })
+        {
+            ShowInFan(_fan);
+            return;
+        }
         var hint = _pick.IsFree
             ? "The engine sent no list of legal targets: click any card or player and the engine will check it."
-            : PickHomes.TargetHint(prompt, View);
+            : PickHomes.TargetHint(prompt, View, fanOpen: _fan is { Away: false } && !Screen.IsBrowsing);
         var chosen = _pick.Selected.Count == 0 ? null
             : "[b]Chosen:[/b] " + string.Join(", ", _pick.Selected.Select(NameOf));
         var hovered = _hover is Guid h && !_pick.Selected.Contains(h) ? $"[color=#{Tokens.CyanBright.ToHtml(false)}]{NameOf(h)}[/color]" : null;
-        var info = string.Join("\n", new[] { hovered, chosen }.Where(s => s != null));
+        var info = string.Join("\n", new[] { hovered, _fan != null ? Counter : null, chosen }.Where(s => s != null));
         Cluster.Set(prompt.Text, hint, info.Length > 0 ? info : null);
         // "No target" / "Choose none" with nothing chosen on an "up to" requirement (CR 115.1b, #116).
         Cluster.SetPrimary(_pick.PrimaryLabel(NameOf), _pick.CanConfirm ? () => Submit(_pick.Command()) : null);
@@ -206,6 +224,27 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         if (prompt.CanCancelCast)
             Cluster.SetSecondary(clear, new SecondaryAction(_pick.Selected.Count > 0 ? "Cancel" : "Cancel  ·  Esc", () => Submit(Intents.CancelCast())));
         else Cluster.SetSecondary(clear);
+        _fan?.Show(_pick.Selected, "");
+    }
+
+    // Nothing to target outside the piles: the fan has the screen, the words and the buttons.
+    private void ShowInFan(PromptFan fan)
+    {
+        Cluster.Set("Answer the question", "");
+        Cluster.SetPrimary("Answer above", null);
+        Cluster.SetSecondary();
+        var sub = Counter ?? (ZoneFan.For(prompt, View) is { } m ? FanCopy.ZoneSub(m.ChoosableCount, m.Cards.Count) : "");
+        var buttons = new List<Button> { PromptFan.ConfirmButton(_pick.PrimaryLabel(NameOf), _pick.CanConfirm, () => Submit(_pick.Command())) };
+        if (_pick.Selected.Count > 0 && _pick.Max > 1) buttons.Add(UiKit.Button("Clear", NightglassTheme.V.Secondary, Clear));
+        if (OptionalChoice.CancelLabel(prompt) is { } cancel)
+            buttons.Add(ModalController.Tagged(UiKit.Button(cancel, NightglassTheme.V.Secondary, () => Submit(Intents.CancelCast())), "cancel-cast"));
+        fan.Show(_pick.Selected, sub, buttons.ToArray());
+    }
+
+    public override void Primary()
+    {
+        if (_fan is { Beside: false }) _fan.Confirm();
+        else base.Primary();
     }
 
     private void Clear()
@@ -233,16 +272,15 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
         }
     }
 
+    public override bool TogglePile(PileRef pile)
+    {
+        if (_fan?.Toggle(pile) != true) return false;
+        Show();
+        return true;
+    }
+
     public override (IReadOnlyList<Guid> Ids, bool Choose) Pile(Guid ownerId, string zone) =>
         (PickHomes.InPile(prompt, View, ownerId, zone), true);
-
-    // The same toggle as a click on the board (#92).
-    public override void PilePicked(Guid cardInstanceId) => Pick(cardInstanceId);
-
-    public override string PileVerb(Guid ownerId, string zone) => "choose";
-
-    /// <summary>The targets picked so far (the pile viewer shows them as chosen).</summary>
-    public IReadOnlyList<Guid> Chosen => _pick.Selected;
 
     public override void PlayerClicked(Guid playerId)
     {
@@ -298,6 +336,12 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
 
     public override void DebugStage()
     {
+        // In the fan a pick is staged (as many as may be chosen); on the board a hover.
+        if (_fan != null)
+        {
+            foreach (var c in ZoneFan.PileCandidates(prompt).Take(Math.Min(_pick.Max, 2))) _fan.DebugPick(c.InstanceId);
+            return;
+        }
         _hover = _pick.Candidates.FirstOrDefault(id => View.FindCard(id) != null);
         if (_hover == Guid.Empty) _hover = _pick.Candidates.FirstOrDefault();
         Show();

@@ -44,6 +44,7 @@ public abstract class PromptController : IBoardOverlay
             },
             PromptSurface.ModalRow => new CardRowController(screen, prompt),
             PromptSurface.Fan when prompt is LibraryPickPrompt l => new FanController(screen, l),
+            PromptSurface.Fan when prompt is ChoicePrompt z => new ZoneChoiceController(screen, z),
             PromptSurface.ModalPiles => new PilesController(screen, prompt),
             PromptSurface.ModalList => new ListController(screen, prompt),
             PromptSurface.Number => new NumberController(screen, prompt),
@@ -87,11 +88,18 @@ public abstract class PromptController : IBoardOverlay
     /// (cyan), else a cast or use (gold).</summary>
     public virtual (IReadOnlyList<Guid> Ids, bool Choose) Pile(Guid ownerId, string zone) => ([], false);
 
-    /// <summary>A lit card was clicked in a pile's viewer: answered as a click on the board would be.</summary>
+    /// <summary>A lit card was clicked in a browsed pile: answered as a click on the board would be.</summary>
     public virtual void PilePicked(Guid cardInstanceId) { }
 
-    /// <summary>The verb the pile viewer uses for its lit cards ("cast", "use", "choose").</summary>
+    /// <summary>The verb for the lit cards of a browsed pile ("cast", "use").</summary>
     public virtual string PileVerb(Guid ownerId, string zone) => "cast";
+
+    /// <summary>The prompt shows the zone fan itself: the screen leaves a held one to it.</summary>
+    public virtual bool OwnsFan => false;
+
+    /// <summary>A click on a pile this prompt shows in its own fan (#153): true when handled (the fan
+    /// was put away or brought back); else the pile opens to browse.</summary>
+    public virtual bool TogglePile(PileRef pile) => false;
 
     /// <summary>Autoplay screenshots: put the screen in a representative mid-choice state.</summary>
     public virtual void DebugStage() { }

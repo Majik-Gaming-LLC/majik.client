@@ -107,6 +107,7 @@ public partial class UiDriver : Node
         _current = null;
         vm.Submitted -= OnSubmitted;
         vm.Submitted += OnSubmitted;
+        _pileUse = PileUse(want);
         foreach (var s in Plan(prompt, want)) _steps.Enqueue(s);
         _phase = 1; // settle
         _frames = 0;
@@ -121,6 +122,31 @@ public partial class UiDriver : Node
 
     private static string KindOf(PromptModel p) => p.GetType().Name.Replace("Prompt", "");
 
+    // What the planned answer takes from a graveyard or exile (#153), or null. Read before the
+    // answer: afterwards the card has left the pile.
+    private string? _pileUse;
+
+    private string? PileUse(GameCommand want)
+    {
+        var v = _vm!.View;
+        string? Zone(Guid id) => new[] { v.You, v.Opponent }.Any(p => p.Graveyard.Any(c => c.InstanceId == id)) ? "graveyard"
+            : new[] { v.You, v.Opponent }.Any(p => p.Exile.Any(c => c.InstanceId == id)) ? "exile" : null;
+        string? Picks(string kind, IReadOnlyList<Guid> ids)
+        {
+            var zones = ids.Select(Zone).OfType<string>().ToList();
+            return zones.Count == 0 ? null : $"{kind}({string.Join("+", zones.Distinct())}{(zones.Count > 1 ? ", several" : "")})";
+        }
+        return want switch
+        {
+            PlayLandCommand l => Zone(l.LandInstanceId) is { } z ? $"Land({z})" : null,
+            CastSpellCommand c => Zone(c.CardInstanceId) is { } z ? $"Cast({z})" : null,
+            ActivateAbilityCommand a => Zone(a.PermanentInstanceId) is { } z ? $"Ability({z})" : null,
+            ChooseTargetsCommand t => Picks("Targets", t.TargetInstanceIds),
+            ChoiceCommand c => Picks("Choice", c.SelectedInstanceIds),
+            _ => null,
+        };
+    }
+
     // ── What to press for an answer ──────────────────────────────────────
     /// <summary>The graveyard or exile button (either player's) whose pile holds <paramref name="id"/>, or null.</summary>
     private Control? PileHolding(Guid id)
@@ -133,6 +159,23 @@ public partial class UiDriver : Node
         }
         return null;
     }
+
+    // Your own graveyard or exile pile holding the card you are about to play, cast or use.
+    private Control? YourPileHolding(Guid id) =>
+        _vm!.View.You.Graveyard.Any(c => c.InstanceId == id) ? _match!.YourPlate.GraveButton
+        : _vm.View.You.Exile.Any(c => c.InstanceId == id) ? _match!.YourPlate.ExileButton : null;
+
+    private bool InFan(Guid id) => _match!.Fan is { Held: false } fan && fan.Has(id);
+
+    // A card of the board lying wholly under a fan that stands beside it (#153: your lands): a
+    // player clicks the lit pile to put the cards away, then the card.
+    private Step PutTheFanAway(Guid id) => new("the lit pile, to see the table", () =>
+    {
+        if (_match!.Fan is not { Held: false, Mode: FanMode.Beside } fan || fan.Has(id) || Card(id) is not { } card) return Skip;
+        var covered = UiInput.PointsFor(card).All(p => fan.IdAt(card.GetGlobalTransformWithCanvas() * (card.Size * p)) != null);
+        if (!covered || _prompt == null || ZoneFan.For(_prompt, _match.Vm.View) is not { } model) return Skip;
+        return _match.PileControl(model.Groups[0].Pile);
+    });
 
     private IEnumerable<Step> Plan(PromptModel prompt, GameCommand want)
     {
@@ -147,24 +190,21 @@ public partial class UiDriver : Node
                 yield return primary;
                 break;
             case PlayLandCommand l:
+                if (YourPileHolding(l.LandInstanceId) is { } landPile) yield return new Step("the glowing pile", () => landPile);
                 yield return CardOrTile(l.LandInstanceId);
                 // A land with an ability it can use from the hand (cycling): the sheet asks which.
                 yield return Tagged("land", "play it as a land") with { OnlyIfUnanswered = true };
                 break;
             case CastSpellCommand c:
                 // From a graveyard or exile (flashback): open the glowing pile, then its card.
-                var you = _vm!.View.You;
-                Control? pile = you.Graveyard.Any(x => x.InstanceId == c.CardInstanceId) ? _match!.YourPlate.GraveButton
-                    : you.Exile.Any(x => x.InstanceId == c.CardInstanceId) ? _match!.YourPlate.ExileButton : null;
-                if (pile != null) yield return new Step("the glowing pile", () => pile);
+                if (YourPileHolding(c.CardInstanceId) is { } castPile) yield return new Step("the glowing pile", () => castPile);
                 yield return CardOrTile(c.CardInstanceId);
                 // Several ways to cast: the sheet asks which.
                 yield return Tagged($"cast:{c.CastOptionId}", "how to cast it") with { OnlyIfUnanswered = true };
                 break;
             case ActivateAbilityCommand a:
-                // An ability of a graveyard card (engine #3716): open the glowing pile first.
-                if (_vm!.View.You.Graveyard.Any(x => x.InstanceId == a.PermanentInstanceId))
-                    yield return new Step("the glowing pile", () => _match!.YourPlate.GraveButton);
+                // An ability of a graveyard or exiled card (engine #3716): open the glowing pile first.
+                if (YourPileHolding(a.PermanentInstanceId) is { } abilityPile) yield return new Step("the glowing pile", () => abilityPile);
                 yield return CardOrTile(a.PermanentInstanceId);
                 yield return Tagged($"ability:{a.AbilityId}|", "its ability in the menu") with { OnlyIfUnanswered = true };
                 break;
@@ -186,11 +226,16 @@ public partial class UiDriver : Node
             case ChooseTargetsCommand t:
                 foreach (var id in t.TargetInstanceIds)
                 {
-                    // A target in a graveyard or exile (#92): open the lit pile, then its card.
-                    if (PileHolding(id) is { } targetPile) yield return new Step("the lit pile", () => targetPile) { OnlyIfUnanswered = true };
-                    yield return new Step($"target {NameOf(id)}", () => Player(id) ?? Card(id) ?? Tile(id)) { OnlyIfUnanswered = true };
+                    // A target in a graveyard or exile (#92, #153): the fan opens by itself; else the
+                    // lit pile first, then its card.
+                    if (PileHolding(id) is { } targetPile)
+                        yield return new Step("the lit pile", () => InFan(id) ? Skip : targetPile) { OnlyIfUnanswered = true };
+                    yield return PutTheFanAway(id) with { OnlyIfUnanswered = true };
+                    yield return new Step($"target {NameOf(id)}", () => Player(id) ?? Card(id) ?? Tile(id), Card: id) { OnlyIfUnanswered = true };
                 }
-                yield return primary with { OnlyIfUnanswered = true };
+                // A fan over a dimmed board has the confirm button; else the cluster. Space presses either.
+                yield return new Step("the confirm action", () => _match!.Fan is { TakesScreen: true } ? ModalPrimary() : _match!.Cluster.Primary,
+                    Key: Key.Space) { OnlyIfUnanswered = true };
                 break;
             case ChooseXCommand x:
                 foreach (var s in StepTo("", x.X)) yield return s;
@@ -261,9 +306,14 @@ public partial class UiDriver : Node
                 yield return new Step(yes ? a.Yes : a.No, () => ModalButton(yes ? a.Yes : a.No));
                 break;
             case ChoiceCommand c:
-                foreach (var id in c.SelectedInstanceIds) yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) ?? Card(id) };
-                // Cards from your own hand are picked on the board (a discard): the cluster's button confirms.
-                yield return (ModalButtons().Any() ? modalPrimary : primary) with { OnlyIfUnanswered = true };
+                foreach (var id in c.SelectedInstanceIds)
+                {
+                    yield return PutTheFanAway(id);
+                    yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) ?? Card(id) ?? Player(id) };
+                }
+                // Cards picked on the board (a discard from your hand, a pick beside the zone fan): the
+                // cluster's button confirms.
+                yield return new Step("the confirm button", () => ModalPrimary() ?? _match!.Cluster.Primary) { OnlyIfUnanswered = true };
                 break;
             case ChooseDamageDivisionCommand d:
                 foreach (var a in d.Allocations) foreach (var s in StepTo($":{a.TargetId}", a.Amount)) yield return s;
@@ -533,7 +583,7 @@ public partial class UiDriver : Node
         var at = UiInput.PointInWindow(target, points[_point], out var window);
         if (_clickStage == 0)
         {
-            // A card scrolled out of a list (a pile viewer's second row): turn the wheel over the
+            // A card scrolled out of a list (its second row): turn the wheel over the
             // list, as a player would, until it is in view.
             if (UiInput.ScrolledAway(target) is { } list)
             {
@@ -599,6 +649,12 @@ public partial class UiDriver : Node
         if (_frames < 2 || fan.IsMoving) return;
         _frames = 0;
         if (++_tabs > 140) { Fail(step.What, fan, "not reachable with the arrow keys"); return; }
+        // Beside the board the arrows belong to the fan only once Tab has reached it.
+        if (fan.Mode == FanMode.Beside && !fan.HasFocus())
+        {
+            SendKey(Key.Tab);
+            return;
+        }
         switch (fan.StepsTo(id))
         {
             case 0 when fan.HasFocus():
@@ -721,7 +777,16 @@ public partial class UiDriver : Node
 
     private void Finish()
     {
-        if (_sent != null && !_auto && Failures.All(f => f.Frame != _frame)) Count(Exercised);
+        if (_sent != null && !_auto && Failures.All(f => f.Frame != _frame))
+        {
+            Count(Exercised);
+            if (_pileUse != null)
+            {
+                Count(Exercised, _pileUse);
+                GD.Print($"[via-ui] from a pile: {_pileUse} (turn {_vm!.View.TurnNumber})");
+            }
+        }
+        _pileUse = null;
         _auto = false;
         _phase = 0;
         _vm!.Submitted -= OnSubmitted;
