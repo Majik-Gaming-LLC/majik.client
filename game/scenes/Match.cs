@@ -1,3 +1,4 @@
+using Majik.Client.Presentation.Cards;
 using Godot;
 using Majik.Client.Ui.Layout;
 using Majik.Client.Game.Autoload;
@@ -804,7 +805,7 @@ public partial class Match : Control
         IdentityOf(p.Hand.Concat(p.Lands).Concat(p.NonLands).Concat(p.Graveyard).Where(c => !c.IsHidden).Select(c => c.Name));
 
     private FrameTint IdentityOf(IEnumerable<string> names) =>
-        DeckIdentity.Of(names.Select(n => Vm.Cards.Get(n) is { } info
+        DeckIdentity.Of(names.Select(n => Vm.Cards.Printed(n) is { } info
             ? (info.ColorIdentity, info.TypeLine.Contains("Land", StringComparison.Ordinal))
             : ((string?)null, false)));
 

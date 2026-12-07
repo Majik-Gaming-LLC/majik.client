@@ -51,7 +51,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
     }
 
     [Fact]
-    public async Task SplitCard_IsLookedUpAndKeyedByItsCombinedName()
+    public async Task SplitCard_IsAskedByItsFirstHalf_AndKeyedByItsCombinedName()
     {
         _fake.Card("Wear // Tear");
         using var cache = Cache();
@@ -59,7 +59,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
         var path = await cache.GetAsync("Wear // Tear");
 
         path.Should().NotBeNull();
-        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Wear // Tear\"}]}");
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Wear\"}]}");
         cache.TryGetCached("Wear // Tear").Should().Be(path);
         ScryfallImageCache.KeyFor("Wear // Tear").Should().StartWith("wear-tear-").And.NotBe(ScryfallImageCache.KeyFor("Wear"));
     }
@@ -174,6 +174,67 @@ public sealed class ScryfallImageCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task BackFace_GetsTheSecondFacesImage_CachedUnderItsOwnName()
+    {
+        // #176: Scryfall is asked for the card by its front name; the back face's picture is card_faces[1].
+        _fake.DoubleFaced("Delver of Secrets // Insectile Aberration");
+        using var cache = Cache();
+
+        var path = await cache.GetAsync("Insectile Aberration");
+
+        path.Should().NotBeNull();
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Delver of Secrets\"}]}");
+        _fake.Requests[1].Uri.AbsolutePath.Should().EndWith("back.jpg");
+        cache.TryGetCached("Insectile Aberration").Should().Be(path);
+        cache.TryGetCached("Delver of Secrets").Should().BeNull("the front is a picture of its own");
+    }
+
+    [Fact]
+    public async Task Prefetch_OfBothFaces_AsksOnce_AndDownloadsEachPicture()
+    {
+        _fake.DoubleFaced("Delver of Secrets // Insectile Aberration");
+        using var cache = Cache();
+        string[] names = ["Delver of Secrets", "Insectile Aberration"];
+
+        await cache.PrefetchAsync(names);
+        foreach (var n in names) await cache.GetAsync(n);
+
+        _fake.Requests[0].Body.Should().Be("{\"identifiers\":[{\"name\":\"Delver of Secrets\"}]}");
+        _fake.Requests.Select(r => r.Uri.AbsolutePath).Skip(1).Should().Equal("/normal/front.jpg", "/normal/back.jpg");
+        cache.Cached(names).Should().Be((2, 2));
+    }
+
+    [Theory]
+    [InlineData("Wear // Tear", "Wear", "Tear")]
+    [InlineData("Brazen Borrower // Petty Theft", "Brazen Borrower", "Petty Theft")]
+    [InlineData("Akki Lavarunner // Tok-Tok, Volcano Born", "Akki Lavarunner", "Tok-Tok, Volcano Born")]
+    public async Task OneSidedCard_ByEitherFaceOrBothNames_GetsItsOnePicture(string card, string first, string second)
+    {
+        // Split, adventure and flip: Scryfall answers a face name and never the joined one.
+        _fake.Card(card);
+        using var cache = Cache();
+
+        (await cache.GetAsync(second)).Should().NotBeNull();
+        (await cache.GetAsync(card)).Should().NotBeNull("CardFace.ImageName asks by the whole name");
+
+        var asked = $"{{\"identifiers\":[{{\"name\":\"{first}\"}}]}}";
+        _fake.Requests.Where(r => r.Uri.Host == "api.scryfall.com").Select(r => r.Body).Should().Equal(asked, asked);
+        _fake.Requests.Where(r => r.Uri.Host == "cards.scryfall.io").Select(r => Uri.UnescapeDataString(r.Uri.AbsolutePath))
+            .Should().Equal($"/normal/{card}.jpg", $"/normal/{card}.jpg");
+    }
+
+    [Fact]
+    public async Task BackFaceOfACardScryfallDoesNotHave_IsRememberedAndNotAskedAgain()
+    {
+        using var cache = Cache();
+
+        (await cache.GetAsync("Insectile Aberration")).Should().BeNull();
+        (await cache.GetAsync("Insectile Aberration")).Should().BeNull();
+
+        _fake.Requests.Should().HaveCount(1);
+    }
+
+    [Fact]
     public async Task TooManyRequests_BacksOff_AndRetries()
     {
         _fake.Card("Lightning Bolt");
@@ -245,7 +306,8 @@ public sealed class ScryfallImageCacheTests : IDisposable
 
     private sealed record Seen(Uri Uri, string UserAgent, string Accept, string Body);
 
-    /// <summary>Answers like Scryfall's collection endpoint and image host.</summary>
+    /// <summary>Answers like Scryfall's collection endpoint and image host: a card is found by
+    /// one face's name, never by the joined "A // B" of a multi-face card.</summary>
     private sealed class FakeScryfall : HttpMessageHandler
     {
         public static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 0xFF, 0xD9];
@@ -281,7 +343,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
                 var missing = new List<string>();
                 foreach (var a in asked)
                 {
-                    var hit = _cards.FirstOrDefault(c => c.Key.Equals(a, StringComparison.OrdinalIgnoreCase) || c.Key.Split(" // ")[0].Equals(a, StringComparison.OrdinalIgnoreCase));
+                    var hit = _cards.FirstOrDefault(c => c.Key.Split(" // ").Contains(a, StringComparer.OrdinalIgnoreCase));
                     if (hit.Value != null) data.Add(hit.Value);
                     else missing.Add($"{{\"name\":\"{a}\"}}");
                 }

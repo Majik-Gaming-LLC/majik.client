@@ -178,6 +178,15 @@ public class MatchViewBuilderTests
     }
 
     [Fact]
+    public void Card_CarriesTheSnapshotsColours()
+    {
+        var card = Creature("Delver of Secrets", 1, 1) with { Colors = ["Blue"] };
+        var state = State(Me, Player(Me, "Me", battlefield: Zone(card)), Player(Bot, "Bot"));
+
+        MatchViewBuilder.Build(state, Me, null).You.Battlefield.Single().Colors.Should().Equal("Blue");
+    }
+
+    [Fact]
     public void FaceDown_ForTheOpponent_IsOnlyWhatTheDtoGives_ForTheController_CarriesTheRealCard()
     {
         var real = Creature("Gurmag Angler", 5, 5);

@@ -78,4 +78,62 @@ public class CardInfoServiceTests
         stomp.Power.Should().BeNull("the adventure is an instant");
         _cards.GetFace("Not A Card Name").Should().BeNull();
     }
+
+    [Fact]
+    public void BackFace_HasItsOwnTypeLine_AndNothingOfTheFronts()
+    {
+        // #176: engine #4417 names a transformed permanent after its back face (CR 712.8e).
+        _cards.Get("Insectile Aberration").Should().BeNull("Get finds whole and front names only");
+
+        var back = _cards.GetFace("Insectile Aberration")!;
+
+        back.Name.Should().Be("Insectile Aberration");
+        back.TypeLine.Should().Be("Creature — Human Insect");
+        back.ManaCost.Should().BeEmpty();
+        back.IsDoubleFaced.Should().BeTrue();
+        back.IsBackFace.Should().BeTrue();
+        back.FaceOfCard.Should().Be("Delver of Secrets // Insectile Aberration");
+    }
+
+    [Fact]
+    public void SecondFace_NeverReusesTheFirstFacesPowerToughnessOrText()
+    {
+        // The pool's one power/toughness and loyalty are the first face's.
+        _cards.GetFace("Akki Lavarunner")!.Power.Should().Be("1");
+        var flipped = _cards.GetFace("Tok-Tok, Volcano Born")!;
+        flipped.TypeLine.Should().Contain("Creature");
+        flipped.Power.Should().BeNull();
+        flipped.Toughness.Should().BeNull();
+
+        var whole = new CardInfo("A // B", "", "Creature — Ant // Creature — Bee", "Front text\n//\nBack text", "1", "1") { IsDoubleFaced = true, Loyalty = 4 };
+        var b = CardInfoService.FaceOf(whole, "B", 1)!;
+        b.OracleText.Should().Be("Back text");
+        (b.Power, b.Toughness, b.Loyalty).Should().Be((null, null, null));
+    }
+
+    [Fact]
+    public void Printed_IsTheNamedFaceOfADoubleFacedCard_AndTheWholeOfAOneSidedOne()
+    {
+        _cards.Printed("Insectile Aberration")!.TypeLine.Should().Be("Creature — Human Insect");
+        // CR 712.8a: front face up, it has only the front face's characteristics.
+        _cards.Printed("Delver of Secrets")!.TypeLine.Should().Be("Creature — Human Wizard");
+        _cards.Printed("Soporific Springs")!.TypeLine.Should().Be("Land");
+        _cards.Printed("Sink into Stupor")!.TypeLine.Should().Be("Instant");
+        // Split and adventure cards are printed on one side: the card shows both.
+        _cards.Printed("Brazen Borrower")!.TypeLine.Should().Contain(" // ");
+        _cards.Printed("Wear // Tear")!.ManaCost.Should().Be("{1}{R} // {W}");
+        _cards.Printed("Petty Theft")!.TypeLine.Should().Contain("Adventure");
+        _cards.Printed("Lightning Bolt")!.ManaCost.Should().Be("{R}");
+        // A card of its own beats a face of the same name.
+        _cards.Printed("Blood Crypt")!.TypeLine.Should().NotContain(" // ");
+        _cards.Printed("Definitely Not A Magic Card").Should().BeNull();
+    }
+
+    [Fact]
+    public void DeckImageNames_IncludeBackFaces_OfDoubleFacedCardsOnly()
+    {
+        _cards.WithBackFaces(["Delver of Secrets", "Lightning Bolt", "Brazen Borrower", "Wear // Tear", "Sink into Stupor", "Delver of Secrets"])
+            .Should().Equal("Delver of Secrets", "Insectile Aberration", "Lightning Bolt", "Brazen Borrower", "Wear // Tear",
+                "Sink into Stupor", "Soporific Springs");
+    }
 }

@@ -504,7 +504,7 @@ public sealed class NumberController : ModalController
             var p = (ChooseXPrompt)Prompt;
             // The spell being cast says what X is (mana, or life for Toxic Deluge).
             var casting = View.Stack.FirstOrDefault(s => s.IsBeingCast && s.ControllerId == View.ViewerId)?.Description;
-            var rules = casting is null ? null : (Cards.Get(casting) ?? Cards.GetFace(casting))?.OracleText;
+            var rules = casting is null ? null : Cards.PrintedSpell(casting)?.OracleText;
             var (text, info) = XCopy.For(p.Text, p.Max, casting, rules, View.You.Life);
             shell.Set("Choose X", text, info);
             shell.Body.AddChild(Stepper(_x.Value.ToString(), () => { _x.Decrease(); Rebuild(); }, () => { _x.Increase(); Rebuild(); },

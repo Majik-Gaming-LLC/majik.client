@@ -31,6 +31,9 @@ public sealed class CardInfoService : ICardInfoService
                     Colors = Letters(e.Colors),
                     ColorIdentity = Letters(e.ColorIdentity),
                     Loyalty = e.Loyalty,
+                    // The pool keeps a card's top-level fields: a double-faced card has no cost
+                    // of its own, a split, flip or adventure card has.
+                    IsDoubleFaced = e.Name.Contains(" // ", StringComparison.Ordinal) && string.IsNullOrEmpty(e.ManaCost),
                 }
                 : null);
     }
@@ -57,7 +60,9 @@ public sealed class CardInfoService : ICardInfoService
     });
 
     /// <summary>Face <paramref name="index"/> of <paramref name="whole"/>: the matching part of the
-    /// joined cost, type line and rules text ("{1}{R} // {W}", "Instant // Instant").</summary>
+    /// joined cost, type line and rules text ("{1}{R} // {W}", "Instant // Instant"). The pool's one
+    /// power, toughness and loyalty are the first face's, so another face has none here (the current
+    /// values come from the snapshot).</summary>
     public static CardInfo? FaceOf(CardInfo? whole, string faceName, int index)
     {
         if (whole == null) return null;
@@ -66,13 +71,16 @@ public sealed class CardInfoService : ICardInfoService
             var parts = joined.Split(separator);
             return parts.Length > i ? parts[i].Trim() : i == 0 ? joined : "";
         }
-        var type = Part(whole.TypeLine, " // ", index);
-        var creature = type.Contains("Creature", StringComparison.Ordinal);
-        return new CardInfo(faceName, Part(whole.ManaCost, " // ", index), type, Part(whole.OracleText, "\n//\n", index),
-            creature ? whole.Power : null, creature ? whole.Toughness : null)
+        var first = index == 0;
+        return new CardInfo(faceName, Part(whole.ManaCost, " // ", index), Part(whole.TypeLine, " // ", index),
+            Part(whole.OracleText, "\n//\n", index), first ? whole.Power : null, first ? whole.Toughness : null)
         {
             Colors = whole.Colors,
             ColorIdentity = whole.ColorIdentity,
+            Loyalty = first ? whole.Loyalty : null,
+            IsDoubleFaced = whole.IsDoubleFaced,
+            FaceOfCard = whole.Name,
+            IsBackFace = !first,
         };
     }
 
