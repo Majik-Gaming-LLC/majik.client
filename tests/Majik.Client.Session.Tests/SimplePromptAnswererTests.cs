@@ -351,6 +351,65 @@ public class SimplePromptAnswererTests
     private static List<ChoiceOptionDto> Options(string kind, params string[] labels) =>
         labels.Select(l => new ChoiceOptionDto(Guid.NewGuid(), kind, l)).ToList();
 
+    // A card pick as the engine sends it: one option per candidate card, by its instance id.
+    private static PromptDto CardPick(int min, int max, params string[] zones)
+    {
+        var cards = zones.Select(z => Card(z) with { Zone = z }).ToArray();
+        return Prompt(nameof(ChoiceCommand)) with
+        {
+            Candidates = cards,
+            ChoiceOptions = cards.Select(c => new ChoiceOptionDto(c.InstanceId, "Card", c.Name)).ToList(),
+            ChoiceView = new ChoiceViewDto("PickOne", min, max),
+        };
+    }
+
+    private static IReadOnlyList<Guid> Picked(SimplePromptAnswerer answerer, PromptDto prompt) =>
+        answerer.Answer(prompt, State()).Should().BeOfType<ChoiceCommand>().Subject.SelectedInstanceIds;
+
+    [Theory]
+    [InlineData(AnswerPolicy.Active)]
+    [InlineData(AnswerPolicy.Thorough)]
+    public void OptionalPickFromOutsideTheGameOrExile_TakesACard_EveryOtherTimeBySeed(AnswerPolicy policy)
+    {
+        // #169: Karn, the Great Creator −2 and the Wishes ("you may", engine #4400).
+        var prompt = CardPick(0, 1, "Sideboard", "Exile");
+        var first = new[] { prompt.Candidates![0].InstanceId };
+        var odd = new SimplePromptAnswerer(policy, seed: 1);
+        var even = new SimplePromptAnswerer(policy, seed: 2);
+
+        Picked(odd, prompt).Should().Equal(first);
+        Picked(odd, prompt).Should().BeEmpty("\"Choose none\" stays covered");
+        Picked(odd, prompt).Should().Equal(first);
+        Picked(even, prompt).Should().BeEmpty();
+        Picked(even, prompt).Should().Equal(first);
+        Picked(new SimplePromptAnswerer(policy, seed: 1), CardPick(0, 1, "Exile")).Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void OptionalPickFromOutsideTheGame_Passive_TakesNothing()
+    {
+        var passive = new SimplePromptAnswerer(AnswerPolicy.Passive, seed: 1);
+        Picked(passive, CardPick(0, 1, "Sideboard")).Should().BeEmpty();
+        Picked(passive, CardPick(0, 1, "Sideboard")).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(1, "Graveyard")]
+    [InlineData(1, "Library")]
+    [InlineData(1, "Hand")]
+    [InlineData(1, "Sideboard", "Battlefield")]
+    [InlineData(2, "Exile", "Exile")] // "up to two": not this rule
+    public void OtherOptionalCardPicks_StillTakeNothing(int max, params string[] zones) =>
+        Picked(new SimplePromptAnswerer(AnswerPolicy.Thorough, seed: 1), CardPick(0, max, zones)).Should().BeEmpty();
+
+    [Fact]
+    public void OptionalValueChoice_StillTakesNothing() =>
+        Picked(new SimplePromptAnswerer(AnswerPolicy.Thorough, seed: 1), Prompt(nameof(ChoiceCommand)) with
+        {
+            ChoiceOptions = Options("Value", "a"),
+            ChoiceView = new ChoiceViewDto("PickOne", 0, 1),
+        }).Should().BeEmpty();
+
     [Theory]
     [InlineData(5, 2, new[] { 3, 2 })]
     [InlineData(4, 2, new[] { 2, 2 })]
