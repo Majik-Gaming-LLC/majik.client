@@ -384,8 +384,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   action cluster, the log column or the stack's words; the note (face-down, on the stack, what
   changed) goes under it. The left column keeps the hint "Hover any card to enlarge it". Audit rule
   `preview-clear` (hard); arrows and board text under the floating preview are not findings.
-  Card-picking modals (#149: scry, surveil, reveal, split into piles, the hand and card choices, a
-  graveyard / exile viewer) show the same panel: every `ModalShell` owns a `PreviewPanel` (`ModalShell.Preview`,
+  Card-picking modals (#149: scry, surveil, reveal, split into piles, the hand and card choices)
+  show the same panel: every `ModalShell` owns a `PreviewPanel` (`ModalShell.Preview`,
   over its panel, `KeepClear` = every visible button of the modal), and a `CardTile` shows the preview of its card
   on hover or keyboard focus (`CardNode.Hovered` fires on both) and hides it when either ends. A rebuild of the
   modal's body (a click toggling a pick) shows it again for the tile with the same key when the pointer is still on
