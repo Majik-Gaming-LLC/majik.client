@@ -18,7 +18,7 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
 - **Play against the bot**: pick one of the built-in decks, then the bot's deck. The bot uses the
   heuristic policy. Every prompt the engine raises has a screen.
 - **Play online**: see below.
-- **Decks**: the built-in decks only (25 archetypes, for example Burn, Prowess, Yawgmoth, Boros
+- **Decks**: the built-in decks only (23 archetypes, for example Burn, Prowess, Yawgmoth, Boros
   Energy, Affinity, Azorius Control). There is no deck builder yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
@@ -92,7 +92,7 @@ dotnet test    Majik.Client.sln --no-build --filter "Category!=FullGame"   # ski
 ```
 
 The `FullGame` category (`FullGameTests`) plays a scripted-human game for every ordered pair of
-built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,750 games, about 80 s
+built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,174 games, about 80 s
 on a 16-thread machine). `DeckPromptCensusTests` plays the Yawgmoth and Burn decks, main deck and
 sideboard, until every card has been cast or played, and checks that every prompt the engine raises
 has a screen (never `UnknownPrompt`). The UI scenario tests skip unless `MAJIK_UI_SCENARIOS=1`

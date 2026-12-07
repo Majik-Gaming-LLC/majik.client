@@ -698,7 +698,7 @@ xUnit + FluentAssertions. Session tests start real engine games, so they share t
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the
 scripted human (`SimplePromptAnswerer`) against the bot under both `AnswerPolicy.Active`
 (plays lands, casts, attacks with everything eligible) and `AnswerPolicy.Passive`: every
-ordered deck pair x seeds 1-3 x both policies (3,750 games), split over eight
+ordered deck pair x seeds 1-3 x both policies (3,174 games), split over eight
 `FullGameTests_ShardN` classes so xUnit runs them in parallel; about 80 s on 16 threads. Known
 engine defects that stop a game are listed in `tests/Majik.Client.Session.Tests/KnownStuckGames.cs`
 and skipped with a reason. With the engine's default combat budget a game is reproducible per
@@ -736,7 +736,10 @@ seats: 20 main-deck games, then sideboard-heavy games (`SessionTestHooks.AliceDe
 plus the cards a missing fact needs) until every card of the human's 75 was cast or played and
 every `Required` fact was reached (Toxic Deluge's X and its "Cannot cast" notice, an opponent's
 Sheoldred's Edict pick, a modal spell's mode then targets, Grist's three loyalty abilities, an
-ability Agatha's Soul Cauldron granted, Tear and fused Wear // Tear), at most 60. `EngineGaps`
+ability Agatha's Soul Cauldron granted, Tear and fused Wear // Tear), at most 60. A fused cast needs
+both targets and its mana at once, so the census calls `AnswerUsage.WaitForFuse` (each half is cast
+once, then held until the fused cast) and, once only that fact is missing, gives the human its lands
+and that card. `EngineGaps`
 lists facts an engine defect keeps out of reach (printed; reaching one fails the test so it moves to
 `Required`). Every prompt must classify (never `UnknownPrompt`). The output is a census (prompt
 kinds, options, choices, X chosen against the engine's maximum), a per-card table (`CARD name |
