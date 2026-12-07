@@ -136,6 +136,16 @@ public partial class UiDriver : Node
 
     private bool InFan(Guid id) => _match!.Fan is { Held: false } fan && fan.Has(id);
 
+    // A card of the board lying wholly under a fan that stands beside it (#153: your lands): a
+    // player clicks the lit pile to put the cards away, then the card.
+    private Step PutTheFanAway(Guid id) => new("the lit pile, to see the table", () =>
+    {
+        if (_match!.Fan is not { Held: false, Mode: FanMode.Beside } fan || fan.Has(id) || Card(id) is not { } card) return Skip;
+        var covered = UiInput.PointsFor(card).All(p => fan.IdAt(card.GetGlobalTransformWithCanvas() * (card.Size * p)) != null);
+        if (!covered || _prompt == null || ZoneFan.For(_prompt, _match.Vm.View) is not { } model) return Skip;
+        return _match.PileControl(model.Groups[0].Pile);
+    });
+
     private IEnumerable<Step> Plan(PromptModel prompt, GameCommand want)
     {
         var primary = new Step("the primary action", () => _match!.Cluster.Primary, Key: Key.Space);
@@ -192,6 +202,7 @@ public partial class UiDriver : Node
                     // lit pile first, then its card.
                     if (PileHolding(id) is { } targetPile)
                         yield return new Step("the lit pile", () => InFan(id) ? Skip : targetPile) { OnlyIfUnanswered = true };
+                    yield return PutTheFanAway(id) with { OnlyIfUnanswered = true };
                     yield return new Step($"target {NameOf(id)}", () => Player(id) ?? Card(id) ?? Tile(id), Card: id) { OnlyIfUnanswered = true };
                 }
                 // A fan over a dimmed board has the confirm button; else the cluster. Space presses either.
@@ -267,7 +278,11 @@ public partial class UiDriver : Node
                 yield return new Step(yes ? a.Yes : a.No, () => ModalButton(yes ? a.Yes : a.No));
                 break;
             case ChoiceCommand c:
-                foreach (var id in c.SelectedInstanceIds) yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) ?? Card(id) ?? Player(id) };
+                foreach (var id in c.SelectedInstanceIds)
+                {
+                    yield return PutTheFanAway(id);
+                    yield return CardOrTile(id) with { Find = () => (Control?)ByTag(id.ToString()) ?? Tile(id) ?? Card(id) ?? Player(id) };
+                }
                 // Cards picked on the board (a discard from your hand, a pick beside the zone fan): the
                 // cluster's button confirms.
                 yield return new Step("the confirm button", () => ModalPrimary() ?? _match!.Cluster.Primary) { OnlyIfUnanswered = true };

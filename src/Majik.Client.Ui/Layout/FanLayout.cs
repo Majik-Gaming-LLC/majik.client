@@ -169,7 +169,8 @@ public sealed class FanLayout
 
     /// <summary>Where a group's label goes: the middle of its top edge, upright, over the foot of
     /// the middle of its cards at rest (their names are at the top; under the arc the labels of the
-    /// end groups would run into the buttons). Null for an empty group.</summary>
+    /// end groups would run into the buttons). An end group's label, low on the arc, stops above the
+    /// button row. Null for an empty group.</summary>
     public (float X, float Y)? LabelAnchor(int group)
     {
         var first = Array.IndexOf(_group, group);
@@ -178,7 +179,10 @@ public sealed class FanLayout
         var g = Geometry;
         var angle = ((Rest(first) + Rest(last)) / 2 - _total / 2) / g.Radius;
         var radius = g.Radius + LabelHeight;
-        return ((float)(g.CentreX + radius * Math.Sin(angle)), (float)(g.CentreY - radius * Math.Cos(angle)));
+        var y = (float)(g.CentreY - radius * Math.Cos(angle));
+        // A compact fan has no buttons of its own (and no header).
+        if (g.Header.Height > 0) y = Math.Min(y, g.ButtonsTop - LabelHeight - 2);
+        return ((float)(g.CentreX + radius * Math.Sin(angle)), y);
     }
 
     // A group label's height: its foot sits on the arc, where its cards stand.

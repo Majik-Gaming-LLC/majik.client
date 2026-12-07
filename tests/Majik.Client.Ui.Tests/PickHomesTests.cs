@@ -175,7 +175,7 @@ public class PickHomesTests
         var (prompt, view) = Build(b.State(), Targets(b.TheirGrave, b.TheirField));
 
         PickHomes.TargetHint((TargetsPrompt)prompt, view, fanOpen: true).Should()
-            .Be("Everything outlined in blue is a legal target, on the table and in the cards below.");
+            .Be("Everything outlined in blue is a legal target, on the table and in the cards below. The lit pile puts the cards away.");
     }
 
     [Fact]

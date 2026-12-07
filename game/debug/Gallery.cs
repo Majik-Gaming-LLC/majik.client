@@ -1231,6 +1231,15 @@ public static class DemoBoards
         yield return ("42s-cast-from-exile-pile", exileBoard, castFromExile);
         Clicks["42t-cast-from-exile-fan"] = inExile.InstanceId;
         yield return ("42t-cast-from-exile-fan", exileBoard, castFromExile);
+        // A target in your land row or in a graveyard: the fan lies over the lands, and the lit pile
+        // puts it away.
+        yield return ("42u-target-land-or-graveyard", State(oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+            P(me, "ChooseTargetsCommand") with
+            {
+                Label = "target land or card in a graveyard",
+                Candidates = [myLands[3], theirBolt],
+                TargetsView = new TargetsViewDto(1, 1, 0, 1),
+            });
         // A target that is an ability on the stack (engine #3680, StackCandidateDto.Kind).
         var guideTrigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", bot, "Goblin Guide trigger") { SourceCardId = guide.InstanceId };
         var consign = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Consign to Memory") { Targets = [], IsBeingCast = true };

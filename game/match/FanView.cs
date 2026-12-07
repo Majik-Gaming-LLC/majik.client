@@ -229,7 +229,11 @@ public partial class FanView : Control
         _behind.Visible = data.Mode == FanMode.Pick;
         _header.Visible = _buttons.Visible = _hint.Visible = !beside;
         _headerGlass.Visible = _hintGlass.Visible = data.Mode == FanMode.Browse;
-        if (same) return;
+        if (same)
+        {
+            FitGlass();
+            return;
+        }
         var focused = _pick?.FocusedIndex is int f && f < _slots.Count ? _slots[f].Id : (Guid?)null;
         _pick = new FanPick(data.Cards.Select(c => c.Id).ToList(), data.Choosable, data.Offer,
             // A cast, and a pick beside lit permanents, glow even when every card can be chosen.
@@ -281,13 +285,24 @@ public partial class FanView : Control
         _buttons.Size = new Vector2(Size.X, FanGeometry.ButtonsHeight);
         _hint.Position = new Vector2(0, geometry.ButtonsTop + FanGeometry.ButtonsHeight + 6);
         _hint.Size = new Vector2(Size.X, 0);
-        var words = Mathf.Min(width, 720);
-        _headerGlass.Position = new Vector2((Size.X - words) / 2, geometry.Header.Y);
-        _headerGlass.Size = new Vector2(words, 62);
-        _hintGlass.Position = new Vector2((Size.X - words) / 2, _hint.Position.Y);
-        _hintGlass.Size = new Vector2(words, 20);
+        FitGlass();
         PlaceLabels(groups);
         Arrange(Tokens.FanFlightSeconds, stagger: true);
+    }
+
+    // The glass behind a browsed pile's words is only as wide as they are: wider, it would lie over
+    // the plates and the action cluster, which stay live and bright.
+    private void FitGlass()
+    {
+        if (_layout == null) return;
+        float Wide(params Label[] lines) => Mathf.Min(Size.X - 16,
+            lines.Where(l => l.Visible).Max(l => l.GetThemeFont("font").GetStringSize(l.Text, fontSize: l.GetThemeFontSize("font_size")).X) + 32);
+        var header = Wide(_eyebrow, _sub);
+        _headerGlass.Position = new Vector2((Size.X - header) / 2, _layout.Geometry.Header.Y);
+        _headerGlass.Size = new Vector2(header, 62);
+        var hint = Wide(_hint);
+        _hintGlass.Position = new Vector2((Size.X - hint) / 2, _hint.Position.Y);
+        _hintGlass.Size = new Vector2(hint, 20);
     }
 
     // Each run's name under its cards. One run is named by the eyebrow, except beside the board,

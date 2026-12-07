@@ -261,6 +261,21 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     }
 
     [UiScenarioFact]
+    public void ALandUnderTheFan_IsClickedOnceTheLitPilePutsTheCardsAway()
+    {
+        using var app = Launch(On(Boards.TargetLandOrGraveyard));
+        ((string?)app.FanState["mode"]).Should().Be("Beside");
+        app.State.Hint.Should().Contain("The lit pile puts the cards away");
+        app.Pile("Grave", "opponent").Click();
+        app.Fan.Card("Lightning Bolt").Should().NotExist();
+        app.Board.Card("Spirebluff Canal").Click();
+        app.Prompt.Should().WithPrimary("Target Spirebluff Canal");
+        app.State.Commands.Should().BeEmpty();
+        app.Primary.Click();
+        app.State.Commands.Should().ContainSingle(c => c.StartsWith("ChooseTargets", StringComparison.Ordinal));
+    }
+
+    [UiScenarioFact]
     public void ACardCastFromExile_IsClickedInItsPile()
     {
         using var app = Launch(On(Boards.CastFromExile));

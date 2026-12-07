@@ -151,7 +151,7 @@ public sealed class ZoneChoiceController : PromptController
         var cancel = OptionalChoice.CancelLabel(_prompt);
         if (_fan.Beside)
         {
-            var where = _fan.Away ? "Open the lit pile to choose there." : "Choose on the table or in the cards below.";
+            var where = _fan.Away ? "Open the lit pile to choose there." : "Choose on the table or in the cards below. The lit pile puts them away.";
             Cluster.Set(_prompt.Text, where, _pick.Max > 1 ? FanCopy.Counter(_pick.Picked.Count, _pick.Min, _pick.Max) : null);
             Cluster.SetPrimary(Label, _pick.CanConfirm ? Confirm : null);
             if (cancel != null) Cluster.SetSecondary(new SecondaryAction(cancel, () => Submit(Intents.CancelCast())));

@@ -268,8 +268,23 @@ public class FanLayoutTests
         Spoke(first).Should().BeApproximately((placed[0].RotationDegrees + placed[29].RotationDegrees) / 2, 0.1f);
         first.Y.Should().BeGreaterThan(placed[15].Rect.CentreY, "on the lower half").And.BeLessThan(placed[15].Rect.Bottom);
         var second = fan.LabelAnchor(1)!.Value;
-        Spoke(second).Should().BeApproximately(placed[30].RotationDegrees, 0.1f);
-        (second.Y + 22).Should().BeLessThan(h, "an end group's label drops with its cards, never off the window");
+        var spoke = placed[30].RotationDegrees * MathF.PI / 180;
+        second.X.Should().BeApproximately(geometry.CentreX + (geometry.Radius + 22) * MathF.Sin(spoke), 0.5f);
+        (second.Y + 22).Should().BeLessThan(geometry.ButtonsTop, "an end group's label drops with its cards, never beside the buttons");
+    }
+
+    [Theory]
+    [MemberData(nameof(Canvases))]
+    public void NoGroupSplit_PutsALabelInTheButtonRow(float w, float h)
+    {
+        var geometry = FanGeometry.For(w, h);
+
+        foreach (var (a, b) in new[] { (1, 59), (59, 1), (8, 40), (1, 1), (40, 3) })
+        {
+            var fan = new FanLayout(geometry, [new FanGroup(a, "Your graveyard"), new FanGroup(b, "Bot's exile")]);
+            foreach (var group in new[] { 0, 1 })
+                (fan.LabelAnchor(group)!.Value.Y + 22).Should().BeLessThan(geometry.ButtonsTop, $"{a} + {b} cards");
+        }
     }
 
     [Theory]

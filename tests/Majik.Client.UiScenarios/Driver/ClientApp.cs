@@ -48,6 +48,7 @@ public static class Boards
     public const string ChooseTwoFromGraveyard = "42q-choose-two-from-graveyard";
     public const string TargetBoardOrGraveyard = "42r-target-board-or-graveyard";
     public const string CastFromExile = "42s-cast-from-exile-pile";
+    public const string TargetLandOrGraveyard = "42u-target-land-or-graveyard";
 }
 
 /// <summary>What to launch: a seeded real game (<see cref="Deck"/>, <see cref="OpponentDeck"/>,

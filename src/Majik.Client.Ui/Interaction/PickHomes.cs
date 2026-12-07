@@ -156,7 +156,7 @@ public static class PickHomes
         ArgumentNullException.ThrowIfNull(view);
         var piles = LitPiles(prompt, view);
         if (piles.Count == 0) return "Everything outlined in blue is a legal target.";
-        if (fanOpen) return "Everything outlined in blue is a legal target, on the table and in the cards below.";
+        if (fanOpen) return "Everything outlined in blue is a legal target, on the table and in the cards below. The lit pile puts the cards away.";
         var where = PileNames(piles, view);
         var onBoard = Candidates(prompt).Any(id => HomeOf(id, prompt, view).Kind == PickHomeKind.Board);
         return onBoard
