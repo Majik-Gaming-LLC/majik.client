@@ -301,7 +301,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`PickHomes.TargetHint`) and the arrow ends at the pile. A candidate's pile is its snapshot's `Zone` and
   `OwnerId`. Priority keeps the gold pile through the same code. Guards:
   `PickHomesTests` (Ui) and `GraveyardTargetHomeTests` (Session, FullGame: Agatha's Soul Cauldron with
-  its target in the bot's graveyard); `PickHomes.Unhomed` must stay empty. The layout audit's
+  its target in the bot's graveyard) and `ExileCastHomeTests` (a Bonecrusher Giant cast from exile after its adventure, CR 715.3d); `PickHomes.Unhomed` must stay empty. The layout audit's
   `answerable` counts a lit pile and the fan's choosable cards; the via-UI driver clicks the card in the fan
   (opening the lit pile first if it was put away). Anything it takes from a graveyard or exile is also counted in the exercised list (`Cast(graveyard)`,
   `Targets(graveyard)`, "..., several") and printed as `[via-ui] from a pile: ...`.

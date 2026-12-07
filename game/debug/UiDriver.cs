@@ -138,6 +138,7 @@ public partial class UiDriver : Node
         }
         return want switch
         {
+            PlayLandCommand l => Zone(l.LandInstanceId) is { } z ? $"Land({z})" : null,
             CastSpellCommand c => Zone(c.CardInstanceId) is { } z ? $"Cast({z})" : null,
             ActivateAbilityCommand a => Zone(a.PermanentInstanceId) is { } z ? $"Ability({z})" : null,
             ChooseTargetsCommand t => Picks("Targets", t.TargetInstanceIds),
@@ -158,6 +159,11 @@ public partial class UiDriver : Node
         }
         return null;
     }
+
+    // Your own graveyard or exile pile holding the card you are about to play, cast or use.
+    private Control? YourPileHolding(Guid id) =>
+        _vm!.View.You.Graveyard.Any(c => c.InstanceId == id) ? _match!.YourPlate.GraveButton
+        : _vm.View.You.Exile.Any(c => c.InstanceId == id) ? _match!.YourPlate.ExileButton : null;
 
     private bool InFan(Guid id) => _match!.Fan is { Held: false } fan && fan.Has(id);
 
@@ -184,26 +190,21 @@ public partial class UiDriver : Node
                 yield return primary;
                 break;
             case PlayLandCommand l:
+                if (YourPileHolding(l.LandInstanceId) is { } landPile) yield return new Step("the glowing pile", () => landPile);
                 yield return CardOrTile(l.LandInstanceId);
                 // A land with an ability it can use from the hand (cycling): the sheet asks which.
                 yield return Tagged("land", "play it as a land") with { OnlyIfUnanswered = true };
                 break;
             case CastSpellCommand c:
                 // From a graveyard or exile (flashback): open the glowing pile, then its card.
-                var you = _vm!.View.You;
-                Control? pile = you.Graveyard.Any(x => x.InstanceId == c.CardInstanceId) ? _match!.YourPlate.GraveButton
-                    : you.Exile.Any(x => x.InstanceId == c.CardInstanceId) ? _match!.YourPlate.ExileButton : null;
-                if (pile != null) yield return new Step("the glowing pile", () => pile);
+                if (YourPileHolding(c.CardInstanceId) is { } castPile) yield return new Step("the glowing pile", () => castPile);
                 yield return CardOrTile(c.CardInstanceId);
                 // Several ways to cast: the sheet asks which.
                 yield return Tagged($"cast:{c.CastOptionId}", "how to cast it") with { OnlyIfUnanswered = true };
                 break;
             case ActivateAbilityCommand a:
                 // An ability of a graveyard or exiled card (engine #3716): open the glowing pile first.
-                if (_vm!.View.You.Graveyard.Any(x => x.InstanceId == a.PermanentInstanceId))
-                    yield return new Step("the glowing pile", () => _match!.YourPlate.GraveButton);
-                else if (_vm!.View.You.Exile.Any(x => x.InstanceId == a.PermanentInstanceId))
-                    yield return new Step("the glowing pile", () => _match!.YourPlate.ExileButton);
+                if (YourPileHolding(a.PermanentInstanceId) is { } abilityPile) yield return new Step("the glowing pile", () => abilityPile);
                 yield return CardOrTile(a.PermanentInstanceId);
                 yield return Tagged($"ability:{a.AbilityId}|", "its ability in the menu") with { OnlyIfUnanswered = true };
                 break;
