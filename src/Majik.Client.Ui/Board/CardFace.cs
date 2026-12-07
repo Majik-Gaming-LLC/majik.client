@@ -42,9 +42,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     private static FrameTint TintOf(CardInfo? info, string typeLine, IReadOnlyList<string>? current = null)
     {
         var land = typeLine.Contains("Land", StringComparison.Ordinal);
-        // The pool has no colours for a double-faced card: the state's, else the card's identity.
+        // The pool has no colours for a double-faced card: the state's, else the card's identity
+        // when it is one colour (two do not say which face has which).
         var colours = info is { IsDoubleFaced: true, Colors: "" }
-            ? current != null ? Letters(current) : info.ColorIdentity
+            ? current != null ? Letters(current) : info.ColorIdentity is { Length: 1 } only ? only : ""
             : info?.Colors;
         return FrameTint.For(land ? info?.ColorIdentity : colours, land);
     }

@@ -55,6 +55,8 @@ public class TransformedFaceTests
         CardFace.FromName("Sink into Stupor", Pool).Tint.Should().Be(FrameTint.For("U", false));
         CardFace.FromName("Insectile Aberration", Pool).Tint.Should().Be(FrameTint.For("U", false));
         CardFace.From(Delver() with { Colors = null }, Pool).Tint.Should().Be(FrameTint.For("U", false));
+        // A two-colour identity does not say which face is which colour: no guess.
+        CardFace.FromName("Ajani, Nacatl Pariah", Pool).Tint.Should().Be(FrameTint.For("", false));
         // The state's answer wins, colourless included.
         CardFace.From(Delver() with { Colors = [] }, Pool).Tint.Should().Be(FrameTint.For("", false));
     }
