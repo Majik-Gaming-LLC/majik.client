@@ -319,7 +319,28 @@ public partial class Keycap : Control
         }
     }
 
+    private bool _fitting;
+
+    /// <summary>The width a button sized by its content needs to show this key beside a centred label.</summary>
+    public float CentredWidth()
+    {
+        if (GetParent() is not Button button || !IsInsideTree()) return 0;
+        var label = button.GetThemeFont("font").GetStringSize(button.Text, HorizontalAlignment.Left, -1, button.GetThemeFontSize("font_size")).X;
+        var pad = Math.Max(_inset, button.GetThemeStylebox("normal").ContentMarginRight);
+        return Majik.Client.Ui.Interaction.KeycapFit.CentredWidth(label, CapSize(GetThemeDefaultFont()).X, _inset, Tokens.KeycapGap, pad);
+    }
+
+    // Fitting changes the button's margins and font, which can resize it and call back here: a
+    // content-sized button would recurse until the stack overflowed.
     private void Refit()
+    {
+        if (_fitting) return;
+        _fitting = true;
+        try { Fit(); }
+        finally { _fitting = false; }
+    }
+
+    private void Fit()
     {
         if (GetParent() is not Button button || !IsInsideTree()) return;
         _fittedFor = button.Text + "|" + button.Size.X;

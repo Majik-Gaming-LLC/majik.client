@@ -25,4 +25,9 @@ public static class KeycapFit
         }
         return new Result(fontSize, false);
     }
+
+    /// <summary>The narrowest button that shows the keycap and keeps the label centred at full size:
+    /// for a button sized by its content, which a shifted label would make grow and fit again.</summary>
+    public static float CentredWidth(float labelWidth, float keycapWidth, float inset, float gap, float? rightPad = null) =>
+        MathF.Ceiling(labelWidth + 2 * Math.Max(inset + keycapWidth + gap, rightPad ?? inset));
 }

@@ -57,4 +57,19 @@ public class KeycapFitTests
             (left + label).Should().BeLessThanOrEqualTo(w - 34 + 0.001f);
         }
     }
+
+    // A button sized by its content must not need the label shifted: the shift widens the content
+    // margin, the button grows, and the fit runs again (the fan's "Take <name>", #166).
+    [Theory]
+    [InlineData(20f, 34f)]
+    [InlineData(250f, 34f)]
+    [InlineData(600f, 34f)]
+    [InlineData(250f, 140f)]
+    public void CentredWidth_KeepsTheLabelCentred_WithTheKeycap(float label, float rightPad)
+    {
+        var width = KeycapFit.CentredWidth(label, keycapWidth: 60, inset: 34, gap: 8, rightPad: rightPad);
+
+        KeycapFit.Choose(width, label, 60, 34, 8, 26, 20, rightPad).Should().Be(new KeycapFit.Result(26, true, 0));
+        width.Should().BeLessThanOrEqualTo(label + 2 * Math.Max(102, rightPad) + 1);
+    }
 }
