@@ -28,16 +28,23 @@ public partial class PlayerPlate : VBoxContainer
     private readonly Control _zones;
     private string _ringState = "";
 
+    private const int LifeRingSize = 64, InfoGap = 12;
+
     public PlayerPlate(bool isYou)
     {
         _isYou = isYou;
         AddThemeConstantOverride("separation", 10);
-        _life = new Button { CustomMinimumSize = new Vector2(64, 64), FocusMode = FocusModeEnum.All, ThemeTypeVariation = V.LifeRing };
+        _life = new Button { CustomMinimumSize = new Vector2(LifeRingSize, LifeRingSize), FocusMode = FocusModeEnum.All, ThemeTypeVariation = V.LifeRing };
         _life.Pressed += () => { if (_player != null) LifeClicked?.Invoke(_player.Id); };
         _name = Label("", V.Eyebrow);
         _name.AddThemeColorOverride("font_color", Tokens.Text);
         _name.AddThemeFontSizeOverride("font_size", 15);
         _status = Label("", V.Muted, wrap: true);
+        // A wrapped label's minimum height is its line count at the width it has now. A plate
+        // made for a seat that joins a laid-out column (#190) would start at width 0, one word a
+        // line, and the column sorted with that height keeps it. Start at the width the plate
+        // gives it (the left column less the life ring and the gap).
+        _status.Size = new Vector2(Tokens.LeftColumn - LifeRingSize - InfoGap, 0);
         _pips = HBox(3);
         _priority = Label("Has priority", V.Small);
         _priority.AddThemeColorOverride("font_color", Tokens.Brass);
@@ -52,7 +59,7 @@ public partial class PlayerPlate : VBoxContainer
         info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.CustomMinimumSize = new Vector2(110, 0);
-        AddChild(HBox(12, _life, info));
+        AddChild(HBox(InfoGap, _life, info));
 
         _libraryCount = Label("0", V.Badge, HorizontalAlignment.Center);
         _library = Panel(V.Info, VBox(0, Label("Library", V.Muted, HorizontalAlignment.Center), _libraryCount));

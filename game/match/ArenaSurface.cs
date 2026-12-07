@@ -39,7 +39,7 @@ public partial class ArenaSurface : Control
             uniform vec2 shown_back;  uniform vec2 shown_front;   // y0, y1 of each rank
             uniform vec2 you_front; uniform vec2 you_back;
             uniform vec2 plate_you; uniform vec2 plate_shown; uniform vec2 hand_you;
-            uniform float active;          // +1 your turn, -1 theirs
+            uniform float active;          // +1 your turn, -1 the shown player's, 0 another player's
             uniform float flare;           // 0..1 attackers declared
             uniform float hit_you; uniform float hit_shown;
             uniform float t;
@@ -210,7 +210,7 @@ public partial class ArenaSurface : Control
 
     /// <summary>The layout (in this control's coordinates) and the state the floor reacts to.</summary>
     public void Layout(Rect2 field, float lineY, Rect2 shownBack, Rect2 shownFront, Rect2 youFront, Rect2 youBack,
-        Vector2 plateYou, Vector2 plateShown, Vector2 handYou, bool yourTurn, bool attacking,
+        Vector2 plateYou, Vector2 plateShown, Vector2 handYou, bool yourTurn, bool shownTurn, bool attacking,
         (bool Back, bool Front) shownEmpty, (bool Back, bool Front) youEmpty)
     {
         Set("size", Size);
@@ -223,7 +223,8 @@ public partial class ArenaSurface : Control
         Set("you_back", new Vector2(youBack.Position.Y, youBack.End.Y));
         Set("plate_you", plateYou);
         Set("plate_shown", plateShown);
-        Set("active", yourTurn ? 1f : -1f);
+        // Neither half is the active one while a player whose side is not drawn has the turn.
+        Set("active", yourTurn ? 1f : shownTurn ? -1f : 0f);
         _flareTarget = attacking ? 1f : 0f;
         if (Still) _flare = _flareTarget;
         _ghosts.Clear();

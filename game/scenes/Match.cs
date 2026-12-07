@@ -70,6 +70,7 @@ public partial class Match : Control
     private readonly List<PlayerPlate> _otherPlates = new();
     private VBoxContainer _otherColumn = null!;
     private Guid? _pinned;
+    private bool _platesChanged;
 
     /// <summary>The other player whose side of the table is drawn across from yours
     /// (<see cref="TableFocus"/>): the one picked with <see cref="ShowPlayer"/>, else the first in turn order.</summary>
@@ -118,7 +119,7 @@ public partial class Match : Control
             plate.ShowClicked += ShowPlayer;
             _otherPlates.Add(plate);
             _otherColumn.AddChild(plate);
-            if (_otherPlates.Count > 1) _columnSettling = 3;
+            _platesChanged = true;
         }
         while (_otherPlates.Count > want)
         {
@@ -126,7 +127,7 @@ public partial class Match : Control
             _otherPlates.RemoveAt(_otherPlates.Count - 1);
             _otherColumn.RemoveChild(gone);
             gone.QueueFree();
-            _columnSettling = 3;
+            _platesChanged = true;
         }
     }
     public ArrowLayer Arrows { get; private set; } = null!;
@@ -400,6 +401,14 @@ public partial class Match : Control
         var hintRoom = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
         hintRoom.AddChild(_previewHint);
         var left = VBox(14, _otherColumn, hintRoom, YourPlate, new Control().MinSize(0, 18)).MinSize(Tokens.LeftColumn, 0);
+        // A plate added or removed for another seat (#190) moves the blocks of the left column: once
+        // the column has sorted with the new set of plates, the glass moves behind them.
+        left.SortChildren += () =>
+        {
+            if (!_platesChanged) return;
+            _platesChanged = false;
+            Callable.From(() => { if (IsInsideTree()) UpdateGlass(); }).CallDeferred();
+        };
 
         // ── Centre: the battlefield rows and the hand band ──────────────
         Control Region(float h) => new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0, h) };
@@ -851,11 +860,11 @@ public partial class Match : Control
         _arena.Layout(field, lineY - o.Y, Local(_shownLands.GetGlobalRect()), Local(shownFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
             Centre(YourPlate.LifeRing) - o, Centre(ShownPlate.LifeRing) - o,
             new Vector2(centre.Position.X + centre.Size.X / 2 - o.X, _arena.Size.Y),
-            v.You.IsActive, attacking,
+            v.You.IsActive, shown.IsActive, attacking,
             (shown.Lands.Count == 0, shown.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
     }
 
-    // The text blocks over the arena get glass behind them (at layout, and when the preview changes).
+    // The text blocks over the arena get glass behind them (at layout, when the set of plates changes, and when the preview changes).
     private void UpdateGlass()
     {
         var o = _arena.GetGlobalRect().Position;
@@ -1173,20 +1182,10 @@ public partial class Match : Control
         return cards.FirstOrDefault(c => c.Zone != BoardZone.Hand) ?? cards.FirstOrDefault();
     }
 
-    private int _columnSettling;
-
     public override void _Process(double delta)
     {
         LinkTabRing();
         Reveal.Sync();
-        // A plate added or removed for another seat (#190): its wrapped labels report a taller
-        // minimum until they have their width, and the column sorted in that frame keeps the
-        // stale heights. Sort it again for a few frames, then move the glass behind its blocks.
-        if (_columnSettling > 0 && YourPlate.GetParent() is Container column)
-        {
-            column.QueueSort();
-            if (--_columnSettling == 0) Callable.From(() => { if (IsInsideTree()) UpdateGlass(); }).CallDeferred();
-        }
         if (Fan is { Held: true } held && (held.HeldFor > Tokens.FanHoldSeconds || Vm.Ended != null)) CloseFan();
         if (_endedFor < 0) return;
         _endedFor += delta;

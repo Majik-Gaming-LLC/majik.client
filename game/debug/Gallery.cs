@@ -64,6 +64,7 @@ public partial class Gallery : Node
                 match.DebugStage();
                 if (DemoBoards.Hovers.TryGetValue(_scenes[_index].Name, out var hover)) match.DebugHover(hover);
                 if (DemoBoards.Clicks.TryGetValue(_scenes[_index].Name, out var click)) match.DebugClick(click);
+                if (DemoBoards.Shows.TryGetValue(_scenes[_index].Name, out var show)) match.ShowPlayer(show);
                 if (DemoBoards.ModalHovers.TryGetValue(_scenes[_index].Name, out var tile)) match.DebugModalHover(tile);
                 if (DemoBoards.Cues.TryGetValue(_scenes[_index].Name, out var cue))
                 {
@@ -408,6 +409,9 @@ public static class DemoBoards
 
     /// <summary>Scenes captured after a click on a card (its key), e.g. to open the cast sheet.</summary>
     public static Dictionary<string, Guid> Clicks { get; } = new();
+
+    /// <summary>Scenes captured after "Show board" on another player's short plate (the player's id, #190).</summary>
+    public static Dictionary<string, Guid> Shows { get; } = new();
 
     /// <summary>Scenes captured with the pointer over a card or stack object (its key).</summary>
     public static Dictionary<string, Guid> Hovers { get; } = new();
@@ -1439,10 +1443,30 @@ public static class DemoBoards
             ],
         });
 
+        // Five seats, the most the engine seats (#4777): three short plates under the shown player's,
+        // every life ring lit by "any target". Then "Show board" on the last plate: Dee's side is
+        // drawn across from yours and the bot's plate goes short.
+        var dee = new PlayerDto(TableDee, "Dee", 40, false, ManaPoolDto.Empty, Hiddens(6),
+            Z([C("Serra Angel", "{3}{W}{W}", ["Creature"], 4, 4), C("Savannah Lions", "{W}", ["Creature"], 2, 1), Land("Plains", "W"), Land("Plains", "W"), Land("Plains", "W", true)]),
+            Z([C("Swords to Plowshares", "{W}", ["Instant"])]), Hiddens(45), Z([]));
+        var everyone = P(me, "ChooseTargetsCommand") with
+        {
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, soulScar],
+            PlayerCandidates =
+            [
+                new PlayerCandidateDto(bot, "Bot", 17), new PlayerCandidateDto(TableAnn, "Ann", 31), new PlayerCandidateDto(TableCy, "Cy", 9),
+                new PlayerCandidateDto(TableDee, "Dee", 40), new PlayerCandidateDto(me, "You", 20),
+            ],
+        };
+        yield return ("99-table-five-seats-target", Seated(ann, cy, dee), everyone);
+        Shows["99b-table-five-seats-show-board"] = TableDee;
+        yield return ("99b-table-five-seats-show-board", Seated(ann, cy, dee), priority);
+
         // Last, as before the table scenes: the game-over scenes stand on the last board shown.
         yield return turnOneScene;
     }
 
-    // The extra seats of the table scenes (96 to 98).
-    private static readonly Guid TableAnn = Guid.NewGuid(), TableCy = Guid.NewGuid();
+    // The extra seats of the table scenes (96 to 99b).
+    private static readonly Guid TableAnn = Guid.NewGuid(), TableCy = Guid.NewGuid(), TableDee = Guid.NewGuid();
 }

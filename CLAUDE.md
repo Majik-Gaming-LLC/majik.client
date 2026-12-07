@@ -65,7 +65,11 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   match screen (`Match.Shown`, `ShowPlayer`, `Seats`, `PlateOf`, `OtherPlates`) every other player has
   a `PlayerPlate` in the left column in turn order; the ones not shown are short (`Compact`: life
   ring, name, status, "Show board", and the piles only while one is lit), so every player can be
-  targeted from their plate. Gallery 96-98 (three and four seats). Guards:
+  targeted from their plate. A plate's wrapped status line starts at the width the plate gives it
+  (`PlayerPlate`): at width 0 it reports one word a line, and a column sorted with that height keeps
+  it; the glass moves behind the column's blocks when the set of plates changes. The arena lights a
+  half as active only for the viewer or the shown player. Gallery 96-98 (three and four seats), 99
+  (five seats, every life ring a target), 99b (five seats after "Show board"). Guards:
   `SingleOpponentGuardTests` (Session tests: no production name for one opponent and no "first other
   player" outside its listed files, each with a reason and an exact count) and `TableGameTests`
   (FullGame: real three- and four-seat games on the facade; the session layer seats two until #188).
