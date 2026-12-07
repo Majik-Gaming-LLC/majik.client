@@ -303,16 +303,15 @@ public class LocalGameSessionTests
     [Fact]
     public async Task Events_AreViewerMasked_AndSeqIsIncreasing()
     {
-        // The engine emits no event for opening hands or draw-step draws, so hidden-zone
-        // events are rare. Against EldraziBroodscale the bot tutors (Library -> Hand), which the
-        // engine masks per viewer. Scan a few seeds for a game that has one.
+        // The bot's draws (CardDrawnEvent) are hidden cards, which the engine masks per viewer.
+        // AzoriusControl draws a lot. Scan a few seeds for a game that has one.
         var maskedOpponentEvents = 0;
         for (var seed = 1; seed <= 5 && maskedOpponentEvents == 0; seed++)
         {
             var envelopes = new System.Collections.Concurrent.ConcurrentQueue<EventEnvelope>();
             Guid opponentId = Guid.Empty;
             await using var session = LocalGameSession.Start(
-                new LocalGameOptions("Tester", "Burn", "EldraziBroodscale", seed),
+                new LocalGameOptions("Tester", "Burn", "AzoriusControl", seed),
                 new SessionTestHooks(ConfigureFacade: f =>
                 {
                     opponentId = f.Bob.Id;

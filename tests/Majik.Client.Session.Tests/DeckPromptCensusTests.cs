@@ -16,7 +16,8 @@ namespace Majik.Client.Session.Tests;
 /// opponent's edict asks for (Sheoldred's Edict), and a modal spell's mode followed by its targets.
 /// <para>First the main decks (seeds 1-20); then sideboard-heavy variants (the bot plays its whole
 /// sideboard; the human plays every card of its 75 not yet seen, three copies each, then main-deck
-/// filler) until everything is seen or <see cref="MaxVariantGames"/> is reached. The output is a
+/// filler; once only a fused cast is missing, its lands and that card) until everything is seen or
+/// <see cref="MaxVariantGames"/> is reached. The output is a
 /// census (prompt kinds, options, choices), a per-card table (how often cast or played, the
 /// prompts it produced) and the bot's reversed casts per game.</para>
 /// </summary>
@@ -91,6 +92,8 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         var costs = new CastCostCheck();
         // Shared across games: each way to cast and each ability is tried least-used first.
         var usage = new AnswerUsage();
+        // The fused cast is a required fact, and needs an artifact and an enchantment at once (CR 702.102).
+        usage.WaitForFuse("Wear // Tear");
         var abilityPrompts = new SortedDictionary<string, SortedDictionary<string, int>>(StringComparer.Ordinal);
         void Count(string key) => census[key] = census.GetValueOrDefault(key) + 1;
         IEnumerable<string> Unseen() => seventyFive.Where(n => perCard[n].Uses == 0);
@@ -262,8 +265,11 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         for (; variants < MaxVariantGames && !Done(); variants++)
         {
             var seed = 101 + variants;
+            var onlyFuse = !Unseen().Any() && Missing().All(r => r.Fact.StartsWith("cast fuse: ", StringComparison.Ordinal));
             await Play(seed, new SessionTestHooks(
-                AliceDeckCards: Variant(deck, Unseen().Concat(Missing().SelectMany(r => r.Cards)).Distinct().ToList(), copies: 3, seed),
+                AliceDeckCards: onlyFuse
+                    ? LandsAnd(deck, Missing().First().Cards[0])
+                    : Variant(deck, Unseen().Concat(Missing().SelectMany(r => r.Cards)).Distinct().ToList(), copies: 3, seed),
                 BobDeckCards: Variant(botDeck, BuiltInDecks.GetSideboardNames(botDeck).Distinct().ToList(), copies: 2, seed)));
         }
 
@@ -322,6 +328,14 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
         foreach (var name in main.Where(n => !IsLand(n)).OrderBy(_ => rng.Next()))
             if (spells.Count < slots && Have(name) < 4) spells.Add(name);
         return [.. lands, .. spells];
+    }
+
+    /// <summary>A 60-card list of the deck's lands and one spell: with nothing else to spend mana on,
+    /// a fused cast has its mana when the bot has both targets.</summary>
+    private static List<string> LandsAnd(string deck, string spell)
+    {
+        var lands = BuiltInDecks.GetCardNames(deck).Where(IsLand).ToList();
+        return [.. lands, .. Enumerable.Repeat(spell, 60 - lands.Count)];
     }
 
     private static bool IsLand(string name) =>
