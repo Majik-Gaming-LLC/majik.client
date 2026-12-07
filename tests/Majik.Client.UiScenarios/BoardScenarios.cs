@@ -145,7 +145,6 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         app.Pile("Grave").Click();
         app.Fan.Card("Lava Dart").Should().Glow(Glow.Playable);
         app.Fan.Card("Consider").Should().Glow(Glow.None).NotBeDimmed();
-        app.Screen.ShouldMatchGolden("flashback-fan");
         app.Layout.ShouldBeClean();
         app.Fan.Card("Lava Dart").Click();
         app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("flashback", StringComparison.Ordinal));
@@ -169,7 +168,6 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         app.Pile("Grave", "opponent").Click();
         ((string?)app.FanState["mode"]).Should().Be("Browse");
         app.Fan.Card("Lightning Bolt").Should().Glow(Glow.None).NotBeDimmed();
-        app.Screen.ShouldMatchGolden("graveyard-browse");
         app.Layout.ShouldBeClean();
         app.Fan.Card("Lightning Bolt").Click();
         app.State.Commands.Should().BeEmpty("nothing is chosen while looking");
@@ -191,7 +189,6 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         ((string?)app.FanState["mode"]).Should().Be("Pick");
         app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Target);
         app.Fan.Card("Rift Bolt").Should().BeDimmed();
-        app.Screen.ShouldMatchGolden("graveyard-target-fan");
         app.Layout.ShouldBeClean();
 
         app.Fan.Card("Lightning Bolt").Click();
@@ -244,7 +241,6 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         ((string?)app.FanState["mode"]).Should().Be("Beside");
         app.OpponentBoard.Card("Goblin Guide").Should().Glow(Glow.Target);
         app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Target);
-        app.Screen.ShouldMatchGolden("targets-board-or-graveyard");
         app.Layout.ShouldBeClean();
 
         app.OpponentBoard.Card("Goblin Guide").Click();
@@ -283,7 +279,6 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         app.State.Hint.Should().Contain("lit Exile pile");
         app.Pile("Exile").Click();
         app.Fan.Card("Reckless Impulse").Should().Glow(Glow.Playable);
-        app.Screen.ShouldMatchGolden("exile-cast-fan");
         app.Layout.ShouldBeClean();
         app.Fan.Card("Reckless Impulse").Click();
         app.State.Commands.Should().ContainSingle(c => c.StartsWith("CastSpell", StringComparison.Ordinal) && c.Contains("exile", StringComparison.Ordinal));

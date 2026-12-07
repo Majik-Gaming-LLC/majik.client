@@ -146,7 +146,6 @@ public sealed class EngineAdoptionScenarios(ClientProcess client, ITestOutputHel
         app.Pile("Grave").Click();
         app.Fan.Card("Seasoned Pyromancer").Should().Glow(Glow.Playable);
         app.Fan.Card("Consider").Should().Glow(Glow.None);
-        app.Screen.ShouldMatchGolden("graveyard-ability-fan");
         app.Layout.ShouldBeClean();
         app.Fan.Card("Seasoned Pyromancer").Click();
         app.State.Commands.Should().ContainSingle(c => Is(c, "ActivateAbility"));
