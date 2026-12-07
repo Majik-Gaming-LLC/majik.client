@@ -213,9 +213,10 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
         app.Fan.Card("Lightning Bolt").Should().Glow(Glow.Playable);
         app.Button("Confirm 2 targets").Should().BeEnabled();
         app.Layout.ShouldBeClean();
-        // A second click takes a card out again.
+        // A second click takes a card out again. Every card here can be chosen, so none glows for it.
         app.Fan.Card("Consider").Click();
-        app.Fan.Card("Consider").Should().Glow(Glow.Target);
+        app.Fan.Card("Consider").Should().Glow(Glow.None).NotBeDimmed();
+        app.Button("Target Lightning Bolt").Should().BeEnabled();
         app.Fan.Card("Consider").Click();
         app.State.Commands.Should().BeEmpty();
         app.Button("Confirm 2 targets").Click();

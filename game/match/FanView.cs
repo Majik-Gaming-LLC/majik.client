@@ -294,9 +294,10 @@ public partial class FanView : Control
     // the plates and the action cluster, which stay live and bright.
     private void FitGlass()
     {
-        if (_layout == null) return;
+        // Only a browsed pile has the glass (beside the board the words are not even shown).
+        if (_layout == null || _data?.Mode != FanMode.Browse) return;
         float Wide(params Label[] lines) => Mathf.Min(Size.X - 16,
-            lines.Where(l => l.Visible).Max(l => l.GetThemeFont("font").GetStringSize(l.Text, fontSize: l.GetThemeFontSize("font_size")).X) + 32);
+            lines.Max(l => l.GetThemeFont("font").GetStringSize(l.Text, fontSize: l.GetThemeFontSize("font_size")).X) + 32);
         var header = Wide(_eyebrow, _sub);
         _headerGlass.Position = new Vector2((Size.X - header) / 2, _layout.Geometry.Header.Y);
         _headerGlass.Size = new Vector2(header, 62);
