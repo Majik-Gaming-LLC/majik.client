@@ -25,7 +25,7 @@ param(
     [Parameter(Mandatory)][string]$Notes,
     [Parameter(Mandatory)][string]$Zip,
     [Parameter(Mandatory)][string]$Target,
-    [string]$Repo = 'bg9m9r/majik.client',
+    [string]$Repo = 'Majik-Gaming-LLC/majik.client',
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'

@@ -181,7 +181,7 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
 /// fan by itself, where a click picks it like a click on the board (#92, #153). With nothing else to
 /// target the fan has the screen and its own buttons. While casting, Esc or Cancel
 /// takes the cast back; an ability's activation has no cancel at its targets yet (engine gap,
-/// bg9m9r/majik#4343).</summary>
+/// Majik-Gaming-LLC/majik#4343).</summary>
 public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) : PromptController(screen)
 {
     private readonly TargetPick _pick = new(prompt);

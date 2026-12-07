@@ -27,7 +27,7 @@ public sealed record AbilityMenuRow(string Cost, string Text, string? From, bool
 /// offers), then every activated and loyalty ability in printed order, then the abilities lent by
 /// other cards (Agatha's Soul Cauldron), each with its cost, its text and, when lent, its source.
 /// Abilities the engine does not offer now are listed greyed with the engine's reason
-/// (<see cref="PriorityPrompt.Unavailable"/>, engine bg9m9r/majik#4362). Legality is only the
+/// (<see cref="PriorityPrompt.Unavailable"/>, engine Majik-Gaming-LLC/majik#4362). Legality is only the
 /// engine's: a row is enabled exactly when the prompt lists its ability. Display only.
 /// </summary>
 public static partial class AbilityMenu

@@ -594,7 +594,7 @@ public static class DemoBoards
         });
         var revealed = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2) };
         // Revealed hand cards (CR 701.20, #33): the engine sends a card the viewer may see in full,
-        // in its hand position (bg9m9r/majik#3637); the rest stay backs. Only the state decides.
+        // in its hand position (Majik-Gaming-LLC/majik#3637); the rest stay backs. Only the state decides.
         var oppKnown = new[] { C("Searing Blaze", "{R}{R}", ["Instant"]), C("Skewer the Critics", "{2}{R}", ["Sorcery"]),
             C("Boros Charm", "{R}{W}", ["Instant"]), C("Lightning Helix", "{R}{W}", ["Instant"]), Land("Sacred Foundry", "RW") };
         yield return ("36b-opp-hand-one-revealed", State(oppHandCards: [Hidden(), Hidden(), oppKnown[0], Hidden(), Hidden()]), P(me, "PassPriorityCommand"));
@@ -1173,7 +1173,7 @@ public static class DemoBoards
         // #92, #153: an ability's only legal target is a card in the bot's graveyard (Agatha's Soul
         // Cauldron, "exile target card from a graveyard"). The pile is lit cyan with the count and
         // opens in the zone fan by itself; the legal card rises. No cancel: the engine offers none at
-        // an activation's targets (bg9m9r/majik#4343).
+        // an activation's targets (Majik-Gaming-LLC/majik#4343).
         var cauldron = C("Agatha's Soul Cauldron", "{2}", ["Legendary", "Artifact"], tapped: true);
         var theirBolt = C("Lightning Bolt", "{R}", ["Instant"]);
         var theirGraveyard = new[]
