@@ -24,7 +24,7 @@ public sealed record Unreachable(string PromptKind, string? Card, string Choice,
 /// Presentation / Ui model the match screen draws (<see cref="PromptSurfaces"/>,
 /// <see cref="PickHomes"/>, <see cref="HandPick"/>). Two rules: every legal choice the prompt
 /// identifies (target, card choice, option, revealed or searched card, priority action) has a
-/// clickable home (board, hand, stack, a lit pile and its viewer, or the prompt's panel), and there
+/// clickable home (board, hand, stack, a lit pile and its viewer, the zone fan, or the prompt's panel), and there
 /// is always at least one available action (a choice, pass, done, decline, "No target" or cancel). Choices the
 /// prompt carries without ids (modes, X, piles, trigger order) live in the prompt's own panel,
 /// which every surface but <see cref="PromptSurface.Unknown"/> draws. Godot-free, so the

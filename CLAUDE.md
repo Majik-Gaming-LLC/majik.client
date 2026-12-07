@@ -265,6 +265,22 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `RequirementsToObey` (CR 508.1d, 509.1c). The scripted player declares the nearest legal attack and block
   (`CombatChecks.LegalAttack` / `LegalBlock`). An older engine without the fields checks nothing.
   Gallery 56, 56b, 57, 57b.
+- Zone fan (#166, design `../docs/superpowers/specs/2026-12-06-zone-fan-design.md`; step 2: library search only):
+  `PromptSurface.Fan` (a `LibraryPickPrompt`; `PickHomeKind.Fan`) is `match/FanView` + `prompts/FanController`:
+  no window, the board dimmed and blurred behind, the whole library in true order along an arc with the large
+  preview above. Geometry, magnifier and hit-testing are pure (`Ui.Layout.FanLayout`; groups ready for several
+  zones); focus, stepping, selection, copy and "stays open" are `Ui.Interaction.FanPick`, `FanCopy`, `FanContinuity`.
+  The magnifier is anchored: the card the pointer focuses is under the pointer. Choosable cards rise and glow
+  cyan, the rest dim (all choosable: none rise or dim); the selected one is gold. Click or Enter selects, "Take
+  <name>" / Space confirms, "Find nothing" declines, Esc does nothing (it cancels only a cast the engine lists),
+  wheel and left / right step through every card. The screen owns the fan (`Match.OpenFan`): the next search of
+  the same zone and owner (`CardSnapshotDto.Zone` / `OwnerId`) keeps it up, the taken card flying to where it
+  went; with no next pick within `Tokens.FanHoldSeconds` it closes (the view model has no prompt between picks).
+  Close it with `Close()`, never `QueueFree`. Fan cards are laid out once and their wrapper is moved (a card
+  re-sized every frame would re-bake its face). The via-UI driver clicks a card by id (focus, then its current
+  rect) or steps to it with the arrows. Gallery 35, 35b, 35d, 35e (60 cards), 35f.
+- A button sized by its content takes its keycap width from `Keycap.CentredWidth` (a shifted label widens a
+  content margin, which would grow the button and fit it again).
 - Picks in a pile (#92, class): `Ui.Interaction.PickHomes` is the one place that says where each
   legal candidate of a prompt is clicked: the board (battlefield, your hand, a revealed opponent hand
   card, the stack, a player), a pile (either player's graveyard or exile) or the prompt's modal. A
@@ -356,13 +372,13 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   action cluster, the log column or the stack's words; the note (face-down, on the stack, what
   changed) goes under it. The left column keeps the hint "Hover any card to enlarge it". Audit rule
   `preview-clear` (hard); arrows and board text under the floating preview are not findings.
-  Card-picking modals (#149: library search, scry, surveil, reveal, split into piles, the hand and card choices, a
+  Card-picking modals (#149: scry, surveil, reveal, split into piles, the hand and card choices, a
   graveyard / exile viewer) show the same panel: every `ModalShell` owns a `PreviewPanel` (`ModalShell.Preview`,
   over its panel, `KeepClear` = every visible button of the modal), and a `CardTile` shows the preview of its card
   on hover or keyboard focus (`CardNode.Hovered` fires on both) and hides it when either ends. A rebuild of the
   modal's body (a click toggling a pick) shows it again for the tile with the same key when the pointer is still on
   it. Audit: the modal's preview stays on the window and clear of its card and the modal's buttons (`preview-clear`,
-  `ModalPreviewOverlayArea`). Gallery 30b, 31b, 35e (many cards), 35f, 36e, 38b.
+  `ModalPreviewOverlayArea`). Gallery 30b, 31b, 36e, 38b.
 - `Majik.Client.Ui.Layout`: `StackLayout` (anchored) centres the top object on the combat line
   at the right of the stack column, older objects fanning upward, all inside the column; the
   "On the stack" caption sits over the highest entry and the info line under the top card, or

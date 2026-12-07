@@ -96,6 +96,52 @@ public partial class Match : Control
 
     private readonly List<Control> _tabRing = new();
 
+    private FanView? _fan;
+
+    /// <summary>The zone fan on screen (#166), taking input or held for a next pick; null when none.</summary>
+    public FanView? Fan => _fan != null && IsInstanceValid(_fan) && !_fan.HasMeta(ModalShell.ClosingMeta) && !_fan.IsQueuedForDeletion() ? _fan : null;
+
+    /// <summary>The fan for <paramref name="prompt"/>: the one held from the pick before when this
+    /// one continues it (<see cref="FanContinuity"/>), else a new one.</summary>
+    public FanView OpenFan(PromptModel prompt)
+    {
+        if (Fan is { } open && (ReferenceEquals(open.Prompt, prompt) || FanContinuity.Continues(open.Prompt, prompt))) return open;
+        CloseFan();
+        var fan = new FanView
+        {
+            Origin = () => YourPlate.LibraryButton.GetGlobalRect(),
+            Destination = WhereIs,
+            Covered = () => Reveal.Open != null || ModalShells().Any(),
+        };
+        _fan = fan;
+        ModalLayer.AddChild(fan);
+        // Under any modal already up (a reveal waiting for OK).
+        ModalLayer.MoveChild(fan, 0);
+        return fan;
+    }
+
+    private void CloseFan()
+    {
+        Fan?.Close();
+        _fan = null;
+    }
+
+    // Where a card that left the library is now (global): the hand, the battlefield, the stack, a pile.
+    // Where a card that left the fan went, or null (still in the library). The board renders after
+    // the prompt's controller, so a card that just arrived may have no node yet: its row then.
+    private Rect2? WhereIs(Guid id)
+    {
+        var view = Vm.View;
+        if (TargetRect(id, view) is { } found) return new Rect2(found.Rect.Position + Board.GetGlobalRect().Position, found.Rect.Size);
+        var row = view.You.Hand.Any(c => c.InstanceId == id) ? Board.HandBand
+            : view.You.Lands.Any(c => c.InstanceId == id) ? Board.YourLands
+            : view.You.NonLands.Any(c => c.InstanceId == id) ? Board.YourFront
+            : null;
+        if (row == null) return null;
+        var size = Tokens.CardBattlefield;
+        return new Rect2(row.GetGlobalRect().GetCenter() - size / 2, size);
+    }
+
     /// <summary>#164: the reveal or look notice, kept on screen until acknowledged.</summary>
     public RevealNoticeLayer Reveal { get; private set; } = null!;
 
@@ -144,7 +190,12 @@ public partial class Match : Control
     /// (Shift+Tab to its last) instead of leaving for the board behind the scrim.</summary>
     private void KeepFocusInModal(Control focused)
     {
-        if (ModalLayer.GetChildren().OfType<ModalShell>().LastOrDefault(m => m.Visible && !m.IsQueuedForDeletion()) is not { } modal) return;
+        if (ModalLayer.GetChildren().OfType<ModalShell>().LastOrDefault(m => m.Visible && !m.IsQueuedForDeletion()) is not { } modal)
+        {
+            // The zone fan keeps focus the same way: itself and its buttons.
+            if (Fan is { Held: false } fan && focused != fan && !fan.IsAncestorOf(focused)) fan.GrabFocus();
+            return;
+        }
         if (modal.IsAncestorOf(focused)) return;
         modal.FocusWrap(forward: !Godot.Input.IsKeyPressed(Key.Shift));
     }
@@ -284,6 +335,7 @@ public partial class Match : Control
     public void DebugReset()
     {
         foreach (var m in ModalLayer.GetChildren().OfType<ModalShell>().Where(m => !m.HasMeta(ModalShell.ClosingMeta)).ToList()) m.Close();
+        CloseFan();
         _preview.Show(null);
     }
 
@@ -335,6 +387,8 @@ public partial class Match : Control
             _controller.Exit();
             _controller = PromptController.For(this, prompt);
             _controller.Enter();
+            // Any other prompt closes the fan at once; while waiting it is held (see _Process).
+            if (prompt != null && _controller is not FanController) CloseFan();
         }
         else
         {
@@ -635,7 +689,7 @@ public partial class Match : Control
     public Rect2? HiddenHandRect => _oppHand.OccupiedGlobal;
 
     /// <summary>The name the preview shows, or null (scenario state).</summary>
-    public string? PreviewName => _preview.ShownName;
+    public string? PreviewName => Fan is { } fan ? fan.PreviewName : _preview.ShownName;
 
     /// <summary>The floating preview's layer (layout audit, #77: its own text is under it).</summary>
     public Control PreviewLayer => _preview;
@@ -682,7 +736,7 @@ public partial class Match : Control
     /// <summary>The action cluster, global (layout audit, #77).</summary>
     public Rect2 ClusterRect => Cluster.GetGlobalRect();
 
-    public string? AreaName(Control c) => c == _preview.Card || ModalShells().Any(m => m.Preview.Card == c) ? "preview" : c == _log ? "log" : null;
+    public string? AreaName(Control c) => c == _preview.Card || c == Fan?.PreviewCard || ModalShells().Any(m => m.Preview.Card == c) ? "preview" : c == _log ? "log" : null;
 
     /// <summary>The open modals (not those fading out).</summary>
     public IEnumerable<ModalShell> ModalShells() => ModalLayer.GetChildren().OfType<ModalShell>().Where(m => !m.HasMeta(ModalShell.ClosingMeta));
@@ -698,6 +752,11 @@ public partial class Match : Control
     /// <summary>Gallery (#149): hover the <paramref name="index"/>th card of the open modal.</summary>
     public void DebugModalHover(int index)
     {
+        if (Fan is { } fan)
+        {
+            fan.DebugFocus(index);
+            return;
+        }
         var tiles = ModalShells().SelectMany(m => m.FindChildren("*", "", true, false).OfType<Majik.Client.Game.Table.Prompts.CardTile>()).Where(t => !Freed(t)).ToList();
         if (tiles.Count > 0) tiles[Math.Clamp(index, 0, tiles.Count - 1)].DebugHover();
     }
@@ -913,6 +972,7 @@ public partial class Match : Control
 
     private Control? FirstFocusable()
     {
+        if (Fan is { Held: false } fan && !ModalShells().Any()) return fan;
         var modal = ModalLayer.GetChildCount() > 0;
         var cards = (modal ? ModalLayer : (Node)Board).FindChildren("*", nameof(CardNode), true, false).OfType<CardNode>()
             .Where(c => c.FocusMode == FocusModeEnum.All && c.IsVisibleInTree())
@@ -925,6 +985,7 @@ public partial class Match : Control
     {
         LinkTabRing();
         Reveal.Sync();
+        if (Fan is { Held: true } held && (held.HeldFor > Tokens.FanHoldSeconds || Vm.Ended != null)) CloseFan();
         if (_endedFor < 0) return;
         _endedFor += delta;
         if (_endedFor > Tokens.EndHoldSeconds)

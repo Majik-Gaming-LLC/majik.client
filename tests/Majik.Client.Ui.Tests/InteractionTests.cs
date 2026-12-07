@@ -20,7 +20,7 @@ public class InteractionTests
         { "mana", PromptSurface.Board },
         { "mulligan", PromptSurface.ModalRow },
         { "bottom", PromptSurface.ModalRow },
-        { "library", PromptSurface.ModalRow },
+        { "library", PromptSurface.Fan },
         { "reveal", PromptSurface.ModalRow },
         { "scry", PromptSurface.ModalPiles },
         { "surveil", PromptSurface.ModalPiles },

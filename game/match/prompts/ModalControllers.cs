@@ -197,8 +197,8 @@ public abstract class ModalController : PromptController
     }
 }
 
-/// <summary>Modal pattern 1: a row of cards plus buttons (mulligan, bottom cards, library
-/// search, reveal-and-choose, card choices).</summary>
+/// <summary>Modal pattern 1: a row of cards plus buttons (mulligan, bottom cards,
+/// reveal-and-choose, card choices).</summary>
 public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : ModalController(screen, prompt)
 {
     private PickSet? _picks;
@@ -241,25 +241,6 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
                 shell.AddButton("Put on bottom", V.Primary, () => Submit(Intents.PutOnBottom(_picks.Picked))).Disabled = !_picks.CanConfirm;
                 break;
 
-            case LibraryPickPrompt l:
-                var eligible = l.Candidates.Select(c => c.InstanceId).ToHashSet();
-                var shown = l.Library.Count > 0 ? l.Library : l.Candidates;
-                shell.Set("Search your library", l.Text, eligible.Count == 0
-                    ? "Nothing in your library can be chosen."
-                    : $"{eligible.Count} card{(eligible.Count == 1 ? "" : "s")} can be chosen (outlined). Choose one, or find nothing.");
-                TileSize = shown.Count > 12 ? Tokens.CardModalSmall : Tokens.CardModal;
-                shell.Body.AddChild(CardRow(shown.Select(c =>
-                {
-                    var ok = eligible.Contains(c.InstanceId);
-                    var t = Tile(c, ok ? () => { _one = c.InstanceId; Rebuild(); } : null);
-                    t.SetLook(_one == c.InstanceId ? CardGlow.Chosen : ok ? CardGlow.Selectable : CardGlow.None, !ok);
-                    return (Control)t;
-                })));
-                shell.AddButton(_one is Guid g ? $"Take {shown.First(c => c.InstanceId == g).Name}" : "Choose a card", V.Primary,
-                    () => Submit(Intents.LibraryPick(_one))).Disabled = _one == null;
-                shell.AddButton(OptionalChoice.FindNothing, V.Secondary, () => Submit(Intents.LibraryPick(null)));
-                break;
-
             case RevealPrompt r:
                 shell.Set("Revealed", r.Text, r.EligibleIds.Count == 0 ? "None of these can be chosen." : "Choose one of the outlined cards.");
                 shell.Body.AddChild(CardRow(r.Revealed.Select(c =>
@@ -295,9 +276,6 @@ public sealed class CardRowController(MatchScreen screen, PromptModel prompt) : 
         {
             case BottomCardsPrompt when _picks != null && View.You.Hand.Count > 0:
                 _picks.Toggle(View.You.Hand[0].InstanceId);
-                break;
-            case LibraryPickPrompt l when l.Candidates.Count > 0:
-                _one = l.Candidates[0].InstanceId;
                 break;
         }
         Rebuild();
@@ -694,5 +672,79 @@ public partial class ZoneViewer : ModalShell
         scroll.AddChild(flow);
         Body.AddChild(scroll);
         AddButton("Close", V.Primary, Close);
+    }
+}
+
+/// <summary>Library search on the zone fan (#166, CR 701.19): the screen's <see cref="FanView"/>
+/// shows the whole library in order; "Take X" (Space) or "Find nothing". Esc does nothing.</summary>
+public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) : PromptController(screen)
+{
+    private FanView? _fan;
+    private Button? _take;
+
+    public override void Enter()
+    {
+        Cluster.Set("Answer the question", "");
+        Cluster.SetPrimary("Answer above", null);
+        Cluster.SetSecondary();
+        _fan = Screen.OpenFan(prompt);
+        _fan.SelectionChanged += Buttons;
+        Show();
+        _fan.FocusFan();
+    }
+
+    public override void Refresh() => Show();
+
+    public override void Exit()
+    {
+        if (_fan == null || !GodotObject.IsInstanceValid(_fan)) return;
+        _fan.SelectionChanged -= Buttons;
+        _fan.Hold();
+        _fan = null;
+    }
+
+    private IReadOnlyList<CardSnapshotDto> Cards => prompt.Library.Count > 0 ? prompt.Library : prompt.Candidates;
+
+    private void Show()
+    {
+        if (_fan == null) return;
+        var eligible = prompt.Candidates.Select(c => c.InstanceId).ToHashSet();
+        // Next to the buttons it would be missed under the arc: a refusal goes with the heading, else
+        // the line saying a spell or ability is resolving (#115).
+        var rejection = Screen.Rejection;
+        var resolving = prompt.CanCancelCast ? null : OptionalChoice.Resolving(Vm.Resolving, View);
+        _fan.Show(prompt, new FanData(FanCopy.LibraryEyebrow, prompt.Text, FanCopy.LibrarySub(eligible.Count, Cards.Count),
+            rejection ?? resolving, rejection != null, Cards, eligible), Vm.Cards);
+        Buttons();
+    }
+
+    private void Buttons()
+    {
+        if (_fan == null) return;
+        var chosen = _fan.Selected;
+        _take = Button(chosen is Guid g ? FanCopy.Take(Cards.First(c => c.InstanceId == g).Name) : FanCopy.ChooseACard, V.Primary,
+            () => Submit(Intents.LibraryPick(_fan?.Selected)));
+        _take.Disabled = chosen == null;
+        if (chosen != null) _take.AddChild(new Keycap { Key = "Space" });
+        var buttons = new List<Button> { _take, Button(OptionalChoice.FindNothing, V.Secondary, () => Submit(Intents.LibraryPick(null))) };
+        if (OptionalChoice.CancelLabel(prompt) is { } cancel)
+            buttons.Add(ModalController.Tagged(Button(cancel, V.Secondary, () => Submit(Intents.CancelCast())), "cancel-cast"));
+        _fan.SetButtons(buttons.ToArray());
+    }
+
+    public override void Primary()
+    {
+        if (_take is { Disabled: false } take && GodotObject.IsInstanceValid(take)) take.EmitSignal(BaseButton.SignalName.Pressed);
+    }
+
+    /// <summary>Esc never declines a search; it takes the cast back when the engine offers it (CR 601.2).</summary>
+    public override void Cancel()
+    {
+        if (prompt.CanCancelCast) Submit(Intents.CancelCast());
+    }
+
+    public override void DebugStage()
+    {
+        if (_fan != null && prompt.Candidates.Count > 0) _fan.DebugSelect(prompt.Candidates[0].InstanceId);
     }
 }

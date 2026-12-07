@@ -337,6 +337,7 @@ public static class Tokens
     public const int PreviewArtMin = 88;      // canonical px: a tall art window, as in the mockup
     public const int PreviewTextSize = 11;    // canonical px (about 15 px on screen)
     public const int PreviewTextFloor = 8;
+    public const int FanPreviewArtMin = 40;  // canonical px: the fan has less room above it
 
     /// <summary>The floating hover preview (#77, owner decision 2026-12-03) is about this many times
     /// the old preview docked in the left column (<see cref="PreviewDocked"/>); it shrinks only to fit.</summary>
@@ -444,6 +445,13 @@ public static class Tokens
 
     /// <summary>Card move between zones (seconds).</summary>
     public const double MoveSeconds = 0.2;
+
+    // The zone fan (#166): cards fly between their pile and the arc, a little apart; following the
+    // pointer is quick; an answered fan waits this long for a next pick before it closes.
+    public const double FanFlightSeconds = 0.5, FanStaggerSeconds = 0.012, FanStaggerTotalSeconds = 0.3,
+        FanTrackSeconds = 0.09, FanHoldSeconds = 0.35;
+    // The fan's primary button: wide enough for its keycap beside the label.
+    public const float FanPrimaryWidth = 300;
 
     /// <summary>One gentle glow pulse (seconds, there and back).</summary>
     public const double PulseSeconds = 1.6;

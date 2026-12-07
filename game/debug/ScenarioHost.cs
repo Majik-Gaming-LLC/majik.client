@@ -177,6 +177,17 @@ public partial class ScenarioHost : Node
 
     private MatchScreen? Match => GetTree().CurrentScene as MatchScreen;
 
+    private JsonObject SearchAgain()
+    {
+        _demo.SearchAgain = true;
+        return Ok();
+    }
+
+    /// <summary>The zone fan on screen: which one (its node id) and how many cards it holds.</summary>
+    private JsonObject Fan() => Match?.Fan is { } fan
+        ? Ok(new JsonObject { ["node"] = fan.GetInstanceId().ToString(), ["cards"] = fan.CardCount })
+        : Ok(new JsonObject { ["node"] = null, ["cards"] = 0 });
+
     private double Elapsed(Op op) => _clock - op.Started;
 
     // ── Requests ──────────────────────────────────────────────────────────
@@ -186,6 +197,8 @@ public partial class ScenarioHost : Node
         "start" => Start(op),
         "board" => Board(op),
         "refuse-next" => RefuseNext(op),
+        "search-again" => SearchAgain(),
+        "fan" => Fan(),
         "setting" => Setting(op),
         "state" => Ok(State()),
         "nodes" => Ok(new JsonObject { ["nodes"] = JsonSerializer.SerializeToNode(Collect().Nodes) }),
@@ -242,6 +255,7 @@ public partial class ScenarioHost : Node
             _commands.Clear();
             _actions.Clear();
             _demo.RejectWith = null;
+            _demo.SearchAgain = false;
             Match?.DebugReset();
             _demo.Show(scene.Item2, scene.Item3);
             Remember(_actions, $"board {name}");

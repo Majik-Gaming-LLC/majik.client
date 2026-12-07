@@ -252,9 +252,16 @@ public sealed class DemoSession(Guid viewer, Guid bot) : IGameSession
     public Guid ViewerId { get; } = viewer;
     public Guid BotId { get; } = bot;
 
+    private PromptDto? _shown;
+
+    /// <summary>Follow the next library search with another, as an effect that searches twice does: the
+    /// taken card goes to your hand and the rest are offered again (#166).</summary>
+    public bool SearchAgain { get; set; }
+
     public void Show(GameStateDto state, PromptDto prompt)
     {
         _state = state;
+        _shown = prompt;
         _queue.Enqueue(new PromptMessage(prompt));
     }
 
@@ -286,6 +293,14 @@ public sealed class DemoSession(Guid viewer, Guid bot) : IGameSession
     {
         var reason = RejectWith;
         if (RejectOnce) RejectWith = null;
+        if (reason == null && SearchAgain && command is ChooseLibraryPickCommand { SelectedInstanceId: Guid taken }
+            && _shown is { LibraryView: { } library, Candidates: { } candidates } && _state is { } state)
+        {
+            SearchAgain = false;
+            var card = library.First(c => c.InstanceId == taken);
+            Show(state with { Players = state.Players.Select(p => p.Id == ViewerId ? p with { Hand = new ZoneDto([.. p.Hand.Cards, card]) } : p).ToList() },
+                _shown with { LibraryView = library.Where(c => c.InstanceId != taken).ToList(), Candidates = candidates.Where(c => c.InstanceId != taken).ToList() });
+        }
         return Task.FromResult(reason is { } r ? SubmitResult.Rejected(r) : SubmitResult.Ok);
     }
 
@@ -514,29 +529,44 @@ public static class DemoBoards
             ChoiceOptions = options,
         });
 
-        // Modal pattern 1: library search and reveal-and-choose.
-        var fetchable = new[] { Land("Mountain", "R"), Land("Steam Vents", "UR"), Land("Mountain", "R") };
-        var lib = fetchable.Concat(new[]
+        // The zone fan (#166): library search with no window, in true library order. A 44-card
+        // library with a few choosable cards (they rise and glow, the rest dim), the same library with
+        // every card choosable (nothing rises or dims), and a search that finds nothing.
+        var searchNames = new[] { "Lightning Bolt", "Lava Dart", "Consider", "Expressive Iteration", "Mishra's Bauble", "Fiery Impulse", "Manamorphose", "Opt",
+            "Shock", "Burst Lightning", "Chain Lightning", "Rift Bolt", "Skewer the Critics", "Light Up the Stage", "Unholy Heat", "Fireblast", "Sleight of Hand" };
+        List<CardSnapshotDto> Deck(int cards) => Enumerable.Range(0, cards).Select(i => i % 9 == 1 ? Land("Mountain", "R")
+            : i % 9 == 5 ? Land("Steam Vents", "UR")
+            : i % 7 == 3 ? C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2)
+            : C(searchNames[i % searchNames.Length], "{R}", ["Instant"])).ToList();
+        PromptDto Search(string label, List<CardSnapshotDto> library, Func<CardSnapshotDto, bool> eligible) => P(me, "ChooseLibraryPickCommand") with
         {
-            C("Lightning Bolt", "{R}", ["Instant"]), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2), C("Consider", "{U}", ["Instant"]),
-            C("Lava Dart", "{R}", ["Instant"]), C("Expressive Iteration", "{U}{R}", ["Sorcery"]), C("Mishra's Bauble", "{0}", ["Artifact"]),
-        }).ToList();
-        yield return ("35-modal-row-library-search", board, P(me, "ChooseLibraryPickCommand") with
-        {
-            Label = "Search for a Mountain or Island card",
-            Candidates = fetchable,
-            LibraryView = lib,
-        });
-        // #30: a creature spell on the stack shows no P/T plaque (it would cover its rules text),
-        // and nothing of it floats over the board while a modal is open.
-        var mycospawn = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Sowing Mycospawn");
-        yield return ("35b-library-search-creature-spell-on-stack", State(stack: [mycospawn]) with { PriorityPlayerId = null },
-            P(me, "ChooseLibraryPickCommand") with
+            Label = label,
+            Candidates = library.Where(eligible).ToList(),
+            LibraryView = library,
+        };
+        bool IsIslandOrMountain(CardSnapshotDto c) => c.Name is "Mountain" or "Steam Vents";
+        // Searched while a fetch land's ability resolves (#115): the header says so, the usual way in.
+        Logs["35-fan-search-narrow"] = Events(
+            ("StackObjectAddedEvent", new
             {
-                Label = "Search for a land card",
-                Candidates = fetchable,
-                LibraryView = lib,
-            });
+                stackId = Guid.NewGuid(), controllerId = me, kind = "ActivatedAbility",
+                description = "Scalding Tarn: Search your library for an Island or Mountain card, put it onto the battlefield, then shuffle.",
+            }),
+            ("AllPlayersPassedEvent", new { }));
+        ModalHovers["35-fan-search-narrow"] = 19;
+        yield return ("35-fan-search-narrow", board, Search("Search for a Mountain or Island card", Deck(44), IsIslandOrMountain));
+        ModalHovers["35b-fan-search-any-card"] = 22;
+        // The first card (selected when staged) has a long name: the Take button grows with it.
+        yield return ("35b-fan-search-any-card", board, Search("Search for a card", [C("Agatha's Soul Cauldron", "{2}", ["Artifact"]), .. Deck(43)], _ => true));
+        ModalHovers["35d-fan-search-nothing"] = 12;
+        yield return ("35d-fan-search-nothing", board, Search("Search for a creature card with mana value 6 or greater", Deck(44), _ => false));
+        // 60 cards with the magnifier at the arc's end, and a library of three.
+        ModalHovers["35e-fan-search-sixty-cards-end"] = 59;
+        yield return ("35e-fan-search-sixty-cards-end", board, Search("Search for a Mountain or Island card", Deck(60), IsIslandOrMountain));
+        // A creature spell still on the stack behind the fan (#30): nothing of it floats over the fan.
+        var mycospawn = new StackObjectDto(Guid.NewGuid(), "Spell", me, "Sowing Mycospawn");
+        yield return ("35f-fan-search-three-cards", State(stack: [mycospawn]) with { PriorityPlayerId = null },
+            Search("Search for a land card", Deck(3), c => c.Types.Contains("Land")));
         var botsMycospawn = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Sowing Mycospawn");
         yield return ("35c-creature-spell-on-stack", State(stack: [botsMycospawn]), P(me, "PassPriorityCommand") with
         {
@@ -575,24 +605,6 @@ public static class DemoBoards
         });
 
         // #149: the large preview beside the hovered card in every card-picking modal.
-        var manyNames = new[] { "Lightning Bolt", "Lava Dart", "Consider", "Expressive Iteration", "Mishra's Bauble", "Fiery Impulse", "Manamorphose", "Opt",
-            "Shock", "Burst Lightning", "Chain Lightning", "Rift Bolt", "Skewer the Critics", "Light Up the Stage", "Unholy Heat", "Fireblast", "Sleight of Hand" };
-        var manyLib = fetchable.Concat(manyNames.Select(n => C(n, "{R}", ["Instant"])))
-            .Concat(Enumerable.Range(0, 12).Select(_ => Land("Mountain", "R"))).Concat(Enumerable.Range(0, 6).Select(_ => Land("Steam Vents", "UR"))).ToList();
-        ModalHovers["35e-library-search-many-preview"] = 9;
-        yield return ("35e-library-search-many-preview", board, P(me, "ChooseLibraryPickCommand") with
-        {
-            Label = "Search for a Mountain or Island card",
-            Candidates = fetchable.Concat(manyLib.Where(c => c.Name is "Mountain" or "Steam Vents")).ToList(),
-            LibraryView = manyLib,
-        });
-        ModalHovers["35f-library-search-first-preview"] = 0;
-        yield return ("35f-library-search-first-preview", board, P(me, "ChooseLibraryPickCommand") with
-        {
-            Label = "Search for a Mountain or Island card",
-            Candidates = fetchable,
-            LibraryView = lib,
-        });
         ModalHovers["30b-modal-piles-scry-preview"] = 1;
         yield return ("30b-modal-piles-scry-preview", board, P(me, "ChooseScryCommand") with
         {
