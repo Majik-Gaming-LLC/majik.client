@@ -84,7 +84,10 @@ public static class FanCopy
 
     public const string ChooseACard = "Choose a card";
 
-    public const string Hint = "Move along the deck to riffle · wheel or ← → to step · click a glowing card";
+    /// <summary>The line under the buttons. Cards only glow when some can be chosen and others not.</summary>
+    public static string Hint(int choosable, int total) =>
+        "Move along the deck to riffle · wheel or ← → to step"
+        + (choosable == 0 ? "" : choosable < total ? " · click a glowing card" : " · click a card to choose it");
 
     public static string LibrarySub(int choosable, int total) =>
         choosable == 0 ? "Nothing in your library can be chosen."

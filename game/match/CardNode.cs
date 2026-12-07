@@ -363,6 +363,10 @@ public partial class CardNode : Control
     /// <summary>Preview: the tallest frame its panel has room for (canonical pixels).</summary>
     public float PreviewMaxHeight { get; set; } = Canonical.Y;
 
+    /// <summary>The least height of a painted preview's art window. Where the room is short (the zone
+    /// fan) a smaller one keeps long rules text from shrinking the whole card.</summary>
+    public float PreviewArtMin { get; set; } = Tokens.PreviewArtMin;
+
     private void SetFrameHeight(float height)
     {
         height = Mathf.Round(height);
@@ -705,7 +709,7 @@ public partial class CardNode : Control
         _artWin.SizeFlagsStretchRatio = 1f;
         _textBox.SizeFlagsVertical = _preview ? SizeFlags.ShrinkEnd : SizeFlags.ExpandFill;
         _textBox.SizeFlagsStretchRatio = 1.2f;
-        _artWin.CustomMinimumSize = new Vector2(0, _preview ? Tokens.PreviewArtMin : 0);
+        _artWin.CustomMinimumSize = new Vector2(0, _preview ? PreviewArtMin : 0);
         _text.ClipText = true;
         if (_preview && !_art.Visible) FitPreviewText();
         else if (_preview) SetFrameHeight(Canonical.Y);
@@ -731,7 +735,7 @@ public partial class CardNode : Control
         _text.TextOverrunBehavior = TextServer.OverrunBehavior.NoTrimming;
         var font = _text.GetThemeFont("font");
         var width = Canonical.X - Tokens.FramePad * 2 - 14;
-        var fixedHeight = Tokens.FramePad * 2 + 5 * 3 + Tokens.PreviewArtMin + 12
+        var fixedHeight = Tokens.FramePad * 2 + 5 * 3 + PreviewArtMin + 12
             + _nameBar.GetCombinedMinimumSize().Y + (_typeBar.Visible ? _typeBar.GetCombinedMinimumSize().Y : 0);
         var limit = Mathf.Max(Canonical.Y, PreviewMaxHeight);
         var size = Tokens.PreviewTextSize;
@@ -1202,7 +1206,7 @@ public partial class CardNode : Control
         // badge never shows before the face it belongs to has been drawn (a baked face is hidden
         // until its first bake), so none floats without its card.
         var faceShown = !Baked || _quad.Visible;
-        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone != BoardZone.Stack && faceShown;
+        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone is not (BoardZone.Stack or BoardZone.Fan) && faceShown;
         // #35: a creature planeswalker's loyalty is a shield just left of its P/T plaque.
         _loyalty.Text = Face.CurrentLoyalty?.ToString() ?? "";
         _loyaltyBadge.Visible = Face.LoyaltyBesidePlaque && _ptBadge.Visible && _zone != BoardZone.Modal;

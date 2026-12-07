@@ -133,6 +133,13 @@ public class FanPickTests
     public void TheSubLine_SaysWhatCanBeChosen(int choosable, int total, string expected) =>
         FanCopy.LibrarySub(choosable, total).Should().Be(expected);
 
+    [Theory]
+    [InlineData(3, 44, "Move along the deck to riffle · wheel or ← → to step · click a glowing card")]
+    [InlineData(44, 44, "Move along the deck to riffle · wheel or ← → to step · click a card to choose it")]
+    [InlineData(0, 44, "Move along the deck to riffle · wheel or ← → to step")]
+    public void TheHint_OnlyAsksForAGlowingCard_WhenSomeGlow(int choosable, int total, string expected) =>
+        FanCopy.Hint(choosable, total).Should().Be(expected);
+
     // ── Staying open for the next pick ──────────────────────────────────
 
     private static PromptModel Search(string zone, Guid owner)
@@ -154,5 +161,19 @@ public class FanPickTests
         FanContinuity.Continues(first, Search("Graveyard", Make.Me)).Should().BeFalse();
         FanContinuity.Continues(first, Make.Priority()).Should().BeFalse();
         FanContinuity.Continues(null, first).Should().BeFalse();
+    }
+
+    // ── Routing ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public void ASearch_IsAnsweredInTheFan_WhereEveryCandidateHasItsHome()
+    {
+        var prompt = Search("Library", Make.Me);
+        var id = ((LibraryPickPrompt)prompt).Candidates[0].InstanceId;
+
+        PromptSurfaces.For(prompt).Should().Be(PromptSurface.Fan);
+        PickHomes.HomeOf(id, prompt, Make.View()).Kind.Should().Be(PickHomeKind.Fan);
+        PickHomes.Unhomed(prompt, Make.View()).Should().BeEmpty();
+        PromptReach.Check(prompt, Make.View()).Should().BeEmpty();
     }
 }

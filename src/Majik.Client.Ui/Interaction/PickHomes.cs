@@ -19,6 +19,9 @@ public enum PickHomeKind
 
     /// <summary>In the prompt's own modal (a card row, a list, a sheet).</summary>
     Modal,
+
+    /// <summary>In the zone fan the prompt opens (#166): a card of the arc.</summary>
+    Fan,
 }
 
 /// <summary>The clickable home of one legal pick: for <see cref="PickHomeKind.Pile"/>, whose pile
@@ -93,7 +96,7 @@ public static class PickHomes
                 return r.Revealed.Any(c => c.InstanceId == id) ? new PickHome(id, PickHomeKind.Modal) : none;
 
             case LibraryPickPrompt l:
-                return (l.Library.Count > 0 ? l.Library : l.Candidates).Any(c => c.InstanceId == id) ? new PickHome(id, PickHomeKind.Modal) : none;
+                return (l.Library.Count > 0 ? l.Library : l.Candidates).Any(c => c.InstanceId == id) ? new PickHome(id, PickHomeKind.Fan) : none;
 
             default:
                 return none;

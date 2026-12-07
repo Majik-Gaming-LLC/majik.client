@@ -43,6 +43,7 @@ public abstract class PromptController : IBoardOverlay
                 _ => new UnknownController(screen, prompt),
             },
             PromptSurface.ModalRow => new CardRowController(screen, prompt),
+            PromptSurface.Fan when prompt is LibraryPickPrompt l => new FanController(screen, l),
             PromptSurface.ModalPiles => new PilesController(screen, prompt),
             PromptSurface.ModalList => new ListController(screen, prompt),
             PromptSurface.Number => new NumberController(screen, prompt),

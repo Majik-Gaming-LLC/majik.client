@@ -21,6 +21,9 @@ public sealed record FanGeometry(float CentreX, float CentreY, float Radius, flo
 
     public const float ButtonsHeight = 56;
 
+    // Under the arc's middle, far enough that the cards curving down on both sides stay clear.
+    private const float ButtonsDrop = 54;
+
     /// <summary>The focused card's size.</summary>
     public const float FocusScale = 1.3f;
 
@@ -58,7 +61,7 @@ public sealed record FanGeometry(float CentreX, float CentreY, float Radius, flo
         var room = Math.Max(0, baseline - reach - PreviewGap - top);
         var previewWidth = Math.Min(MaxPreviewWidth, room * Aspect);
         var preview = new Box((width - previewWidth) / 2, top, previewWidth, previewWidth / Aspect);
-        return new FanGeometry(width / 2, baseline + radius, radius, cardWidth, cardHeight, header, preview, baseline + 30);
+        return new FanGeometry(width / 2, baseline + radius, radius, cardWidth, cardHeight, header, preview, baseline + ButtonsDrop);
     }
 }
 

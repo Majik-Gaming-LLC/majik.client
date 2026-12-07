@@ -189,8 +189,8 @@ public class FanLayoutTests
         var geometry = FanGeometry.For(w, h);
         geometry.Preview.Height.Should().BeGreaterThanOrEqualTo(250, "the large preview must be readable");
         geometry.Preview.Y.Should().BeGreaterThanOrEqualTo(geometry.Header.Bottom);
-        var buttons = new Box(w / 2 - 220, geometry.ButtonsTop, 440, FanGeometry.ButtonsHeight);
-        buttons.Bottom.Should().BeLessThanOrEqualTo(h);
+        var buttons = new Box(w / 2 - 360, geometry.ButtonsTop, 720, FanGeometry.ButtonsHeight);
+        (buttons.Bottom + 28).Should().BeLessThanOrEqualTo(h, "the hint goes under the buttons");
 
         foreach (var count in new[] { 1, 2, 7, 15, 30, 44, 60 })
         {
@@ -198,7 +198,8 @@ public class FanLayoutTests
             var all = Enumerable.Range(0, count).ToHashSet();
             for (var i = 0; i < count; i++)
             {
-                foreach (var p in fan.Place(i, all, i))
+                // Risen cards reach highest, cards at rest lowest (every card choosable).
+                foreach (var p in fan.Place(i, all, i).Concat(fan.Place(i, NoneRisen, null)))
                 {
                     var corners = Corners(p);
                     corners.Should().OnlyContain(c => c.X >= 0 && c.X <= w && c.Y >= 0 && c.Y <= h, $"{count} cards, focus {i}");

@@ -74,8 +74,9 @@ public partial class UiDriver : Node
     /// <summary>Prompt notices seen (casts the engine took back, with its reason).</summary>
     public List<string> Notices { get; } = new();
 
-    /// <summary>A step: find the control to act on (null = not on screen), and how.</summary>
-    private sealed record Step(string What, Func<Control?> Find, bool OnlyIfUnanswered = false, Key? Key = null);
+    /// <summary>A step: find the control to act on (null = not on screen), and how. <c>Card</c>: the
+    /// card it picks, which may be in the zone fan (no control of its own).</summary>
+    private sealed record Step(string What, Func<Control?> Find, bool OnlyIfUnanswered = false, Key? Key = null, Guid? Card = null);
 
     public void Drive(MatchScreen match, MatchViewModel vm, PromptModel prompt, GameCommand want, string frame)
     {
@@ -137,7 +138,7 @@ public partial class UiDriver : Node
     {
         var primary = new Step("the primary action", () => _match!.Cluster.Primary, Key: Key.Space);
         var modalPrimary = new Step("the modal's main button", ModalPrimary);
-        Step CardOrTile(Guid id) => new($"card {NameOf(id)}", () => (Control?)Tile(id) ?? Card(id));
+        Step CardOrTile(Guid id) => new($"card {NameOf(id)}", () => (Control?)Tile(id) ?? Card(id), Card: id);
         Step Tagged(string tag, string what) => new(what, () => ByTag(tag));
 
         switch (want)
@@ -388,7 +389,7 @@ public partial class UiDriver : Node
         {
             case 1: // settle: let moves finish before measuring where to click
                 if (_sent != null) { Count(AutoAnswered); _auto = true; _phase = 4; _wait = 0; return; }
-                if (_frames < 4 || _wait < 0.3 || _match.Board.LiveNodes.Any(n => n.IsMoving)) return;
+                if (_frames < 4 || _wait < 0.3 || _match.Board.LiveNodes.Any(n => n.IsMoving) || _match.Fan is { IsMoving: true }) return;
                 if (MissingBoardNode() is { } missing)
                 {
                     Fail(missing, null, "PickHomes homes it on the board, but BoardView has no node for it (#102)");
@@ -498,6 +499,12 @@ public partial class UiDriver : Node
             _frames = 0;
             return;
         }
+        if (step.Card is Guid inFan && _match!.Fan is { Held: false } fan && fan.Has(inFan))
+        {
+            if (_input == DriveInput.Mouse) ClickInFan(step, fan, inFan);
+            else KeyInFan(step, fan, inFan);
+            return;
+        }
         var target = step.Find();
         if (ReferenceEquals(target, Skip)) { NextStep(); return; }
         if (target == null || !GodotObject.IsInstanceValid(target))
@@ -556,6 +563,54 @@ public partial class UiDriver : Node
             UiInput.Click(at, MouseButton.Left);
             _phase = 3;
             _frames = 0;
+        }
+    }
+
+    // The zone fan (#166), as a player does it: move to the card's place on the arc (the magnifier
+    // brings it up under the pointer), then click inside the card where it is now.
+    private void ClickInFan(Step step, FanView fan, Guid id)
+    {
+        if (fan.PointFor(id) is not Vector2 point) { Fail(step.What, fan, "the fan has no place for it"); return; }
+        var at = UiInput.PointInWindow(fan, (point - fan.GetGlobalRect().Position) / fan.Size, out var window);
+        if (_clickStage == 0)
+        {
+            UiInput.Move(at);
+            _clickStage = 1;
+            _frames = 0;
+            return;
+        }
+        if (_frames < 3 || fan.IsMoving) return;
+        _clickStage = 0;
+        var hovered = window.GuiGetHoveredControl();
+        if (hovered != fan) { Fail(step.What, fan, $"the fan is covered (by {hovered?.GetPath().ToString() ?? "nothing that takes the mouse"})"); return; }
+        if (fan.IdAt(point) != id || fan.CardRect(id)?.HasPoint(point) != true)
+        {
+            Fail(step.What, fan, "the card is not under the pointer once the magnifier is on it");
+            return;
+        }
+        UiInput.Click(at, MouseButton.Left);
+        _phase = 3;
+        _frames = 0;
+    }
+
+    // Keyboard: arrows to the card, one key per two frames, then Enter.
+    private void KeyInFan(Step step, FanView fan, Guid id)
+    {
+        if (_frames < 2 || fan.IsMoving) return;
+        _frames = 0;
+        if (++_tabs > 140) { Fail(step.What, fan, "not reachable with the arrow keys"); return; }
+        switch (fan.StepsTo(id))
+        {
+            case 0 when fan.HasFocus():
+                SendKey(Key.Enter);
+                _phase = 3;
+                break;
+            case 0: // focus is on a button: an arrow brings it back to the fan
+                SendKey(Key.Right);
+                break;
+            case var steps:
+                SendKey(steps is < 0 ? Key.Left : Key.Right);
+                break;
         }
     }
 

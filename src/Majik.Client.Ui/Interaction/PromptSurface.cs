@@ -9,9 +9,13 @@ public enum PromptSurface
     /// the action cluster carries the buttons (priority, targets, attackers, blockers, mana).</summary>
     Board,
 
-    /// <summary>Modal pattern 1: a row of cards plus buttons (mulligan, bottom cards, library
-    /// search, reveal-and-choose, card choices).</summary>
+    /// <summary>Modal pattern 1: a row of cards plus buttons (mulligan, bottom cards,
+    /// reveal-and-choose, card choices).</summary>
     ModalRow,
+
+    /// <summary>The zone fan (#166): the zone's cards spread in an arc across the table, with no
+    /// window (library search).</summary>
+    Fan,
 
     /// <summary>Modal pattern 2: sort cards into two piles (scry, surveil, split into piles).</summary>
     ModalPiles,
@@ -42,7 +46,8 @@ public static class PromptSurfaces
         return prompt switch
         {
             PriorityPrompt or TargetsPrompt or AttackersPrompt or BlockersPrompt or PayManaPrompt => PromptSurface.Board,
-            MulliganPrompt or BottomCardsPrompt or LibraryPickPrompt or RevealPrompt => PromptSurface.ModalRow,
+            LibraryPickPrompt => PromptSurface.Fan,
+            MulliganPrompt or BottomCardsPrompt or RevealPrompt => PromptSurface.ModalRow,
             ScryPrompt or SurveilPrompt => PromptSurface.ModalPiles,
             ModePrompt or OrderTriggersPrompt => PromptSurface.ModalList,
             ChooseXPrompt or DamageDivisionPrompt => PromptSurface.Number,
