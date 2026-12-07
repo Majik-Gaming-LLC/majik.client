@@ -737,6 +737,12 @@ public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) 
         if (_take is { Disabled: false } take && GodotObject.IsInstanceValid(take)) take.EmitSignal(BaseButton.SignalName.Pressed);
     }
 
+    /// <summary>Esc never declines a search; it takes the cast back when the engine offers it (CR 601.2).</summary>
+    public override void Cancel()
+    {
+        if (prompt.CanCancelCast) Submit(Intents.CancelCast());
+    }
+
     public override void DebugStage()
     {
         if (_fan != null && prompt.Candidates.Count > 0) _fan.DebugSelect(prompt.Candidates[0].InstanceId);

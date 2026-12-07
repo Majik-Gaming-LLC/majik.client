@@ -128,8 +128,8 @@ public class FanPickTests
     [InlineData(1, 44, "1 of 44 cards can be chosen. It rises out of the deck.")]
     [InlineData(44, 44, "Any of your 44 cards can be chosen.")]
     [InlineData(1, 1, "The 1 card in your library can be chosen.")]
-    [InlineData(0, 44, "Nothing in your library can be chosen.")]
-    [InlineData(0, 0, "Nothing in your library can be chosen.")]
+    [InlineData(0, 44, "Nothing here can be chosen.")]
+    [InlineData(0, 0, "Nothing here can be chosen.")]
     public void TheSubLine_SaysWhatCanBeChosen(int choosable, int total, string expected) =>
         FanCopy.LibrarySub(choosable, total).Should().Be(expected);
 

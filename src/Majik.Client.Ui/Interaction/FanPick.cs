@@ -90,7 +90,7 @@ public static class FanCopy
         + (choosable == 0 ? "" : choosable < total ? " · click a glowing card" : " · click a card to choose it");
 
     public static string LibrarySub(int choosable, int total) =>
-        choosable == 0 ? "Nothing in your library can be chosen."
+        choosable == 0 ? "Nothing here can be chosen."
         : choosable < total ? $"{choosable} of {total} cards can be chosen. {(choosable == 1 ? "It rises" : "They rise")} out of the deck."
         : total == 1 ? "The 1 card in your library can be chosen."
         : $"Any of your {total} cards can be chosen.";
