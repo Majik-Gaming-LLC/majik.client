@@ -45,6 +45,7 @@ public sealed class TransformedFaceInAGameTests
         back.ManaCost.Should().BeEmpty();
         back.PowerToughness.Should().Be("3/2");
         back.PrintedPowerToughness.Should().BeNull();
+        back.Tint.Should().Be(FrameTint.For("U", false), "the engine says what colour the face is");
         gone.Should().NotBeNull("the bot's Fatal Pushes kill a transformed Delver within twelve games");
         gone!.ImageName.Should().Be("Delver of Secrets");
         gone.TypeLine.Should().Be("Creature — Human Wizard");

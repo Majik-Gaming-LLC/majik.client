@@ -138,8 +138,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `Cards/ScryfallImageCache` (`ICardImageCache`) fetches card images. Scryfall's rules, which
   it enforces: a generic `User-Agent` (`MajikClient/0.1`) and an `Accept` header on every
   request; at most 10 requests a second (at least 100 ms apart); honour 429 / Retry-After;
-  cache forever and never re-download. Only the card name is sent (a back face is asked for by its
-  card's front name and cached under its own, from `card_faces[1]`). `RequestCount` and
+  cache forever and never re-download. Only the card name is sent. Its
+  collection lookup rejects the joined `A // B`, so a multi-face card is asked for by its first face's
+  name; a back face is cached under its own name, from `card_faces[1]`. `RequestCount` and
   `Cached(names)` report what a run fetched and what is on disk. Tests use a fake
   `HttpMessageHandler`; automated tests never touch the network.
 

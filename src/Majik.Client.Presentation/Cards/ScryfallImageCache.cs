@@ -29,8 +29,8 @@ public interface ICardImageCache
 /// <see cref="ICardImageCache"/> over the public Scryfall API. Names are resolved with
 /// <c>POST https://api.scryfall.com/cards/collection</c> (up to 75 names a request): every
 /// lookup goes through one batcher, so names asked for close together (a deck select screen,
-/// a match's cards, <see cref="PrefetchAsync"/>) share a request instead of one each. A face
-/// name that is not a card's own or front name (a back face, CR 712) is asked for by its card.
+/// a match's cards, <see cref="PrefetchAsync"/>) share a request instead of one each. A
+/// multi-face card is asked for by its first face's name (see <c>LookupName</c>).
 /// The "normal" image (of the named face of a double-faced card) is then fetched from the address
 /// Scryfall returns (cards.scryfall.io) and written to <c>{dir}/{key}.jpg</c>.
 /// Scryfall's rules: a descriptive User-Agent and an Accept header on every request, and no
@@ -256,12 +256,15 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         }
     }
 
-    /// <summary>The name Scryfall is asked for: the card itself for a face name it would not
-    /// know the card by (the front name of a double-faced card, the whole name otherwise).</summary>
+    /// <summary>The name Scryfall is asked for. Its collection lookup does not know the joined
+    /// "A // B" of any multi-face card (split, adventure, flip or double-faced), and a second
+    /// face's name may also be another card's: so a multi-face card by its first face.</summary>
     private string LookupName(string name)
     {
-        if (_cards.Get(name) != null || _cards.GetFace(name) is not { FaceOfCard: { } whole } face) return name;
-        return face.IsDoubleFaced ? whole.Split(" // ")[0] : whole;
+        var whole = name.Contains(" // ", StringComparison.Ordinal) ? name
+            : _cards.Get(name) == null ? _cards.GetFace(name)?.FaceOfCard
+            : null;
+        return whole?.Split(" // ")[0] ?? name;
     }
 
     /// <summary>One collection request: learn image addresses and which names do not exist.</summary>
