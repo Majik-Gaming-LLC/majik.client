@@ -68,13 +68,23 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// (granted by an effect: <c>CardSnapshotDto.Keywords</c>, engine #3785), e.g. "Flying".</summary>
     public IReadOnlyList<string> GainedKeywords { get; init; } = [];
 
-    /// <summary>What a preview says under the card beyond the card itself: its current P/T when an
-    /// effect changed it, and the keywords it gained; null when nothing.</summary>
+    /// <summary>The engine refuses the card (#52, <see cref="CardView.NotPlayable"/>): what is
+    /// missing, in its words. Null for a playable card, and wherever the card is not one to cast or
+    /// play (the battlefield, the stack).</summary>
+    public string? NotPlayable { get; init; }
+
+    /// <summary>The printed card has two faces (the engine's refusal judges the front one).</summary>
+    public bool IsDoubleFaced { get; init; }
+
+    /// <summary>What a preview says under the card beyond the card itself: why the engine refuses it
+    /// (<see cref="RefusedCard.Note"/>), its current P/T when an effect changed it, and the keywords
+    /// it gained; null when nothing.</summary>
     public string? StateNote
     {
         get
         {
             var parts = new List<string>();
+            if (RefusedCard.Note(this) is { } refused) parts.Add(refused.TrimEnd('.'));
             if (PrintedPowerToughness is { } printed && PowerToughness is { } now && printed != now)
                 parts.Add($"Now {now} (printed {printed})");
             if (GainedKeywords.Count > 0) parts.Add("Has " + string.Join(", ", GainedKeywords));
@@ -135,6 +145,8 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             Loyalty = info?.Loyalty,
             CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
             GainedKeywords = Gained(card.Keywords, info?.OracleText),
+            NotPlayable = card.NotPlayable,
+            IsDoubleFaced = info?.IsDoubleFaced == true,
         };
     }
 

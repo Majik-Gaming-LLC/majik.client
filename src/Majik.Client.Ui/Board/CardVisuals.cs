@@ -17,7 +17,9 @@ public enum BoardZone { Hand, Battlefield, Stack, Modal, ShownHand, Fan }
 /// <summary>How a card looks by default, from the view's highlight alone.</summary>
 /// <param name="Slight">The dim is only because the permanent is tapped: a light dim, so a
 /// tapped card stays recognisable (tapped means rotated).</param>
-public readonly record struct CardLook(CardGlow Glow, bool Dim, bool Slight = false);
+/// <param name="Refused">The engine refuses the card (#52, <see cref="RefusedCard"/>): grey (no
+/// colour left) and darker than a dimmed card, so it does not read as "not now".</param>
+public readonly record struct CardLook(CardGlow Glow, bool Dim, bool Slight = false, bool Refused = false);
 
 /// <summary>Combat colours (CR 508 / 509), by the fixed meaning: a creature that can attack or
 /// block is actionable (gold); a declared attacker is ember; an assigned blocker is green; the
@@ -40,6 +42,8 @@ public static class CardVisuals
     /// <item>Selectable → cyan; Attacking → ember.</item>
     /// <item>Dimmed: tapped permanents; hand cards you cannot play while you are being asked
     ///   something; battlefield cards a pick prompt does not offer.</item>
+    /// <item>Refused (#52): a hand card the engine refuses and the prompt does not offer, with or
+    ///   without a prompt.</item>
     /// </list>
     /// </summary>
     public static CardLook Default(CardView card, BoardZone zone, PromptModel? prompt)
@@ -56,6 +60,7 @@ public static class CardVisuals
             case CardHighlight.Attacking:
                 return new CardLook(CardGlow.Attacking, false);
         }
+        if (RefusedCard.LooksRefused(card, zone)) return new CardLook(CardGlow.None, true, Refused: true);
         var pick = prompt is TargetsPrompt or AttackersPrompt or BlockersPrompt or DamageDivisionPrompt;
         var dim = zone switch
         {

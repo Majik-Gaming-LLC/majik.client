@@ -189,6 +189,10 @@ public enum CardHighlight
 /// <param name="IsRevealed">A hand card known to a player other than its owner (CR 701.20,
 /// <see cref="HandReveal"/>): in another player's hand, one the viewer may see now; in the
 /// viewer's own hand, one another player can see now.</param>
+/// <param name="NotPlayable">Set when the engine refuses the card (#52: it does not implement it in
+/// full, so it can't be cast or played): what is missing, in the engine's plain words ("Dash is not
+/// supported yet.", <see cref="CardSnapshotDto.NotPlayableSummary"/>). Null for every other card. The
+/// engine judges the front face of a two-faced card; the prompt may still offer its back face.</param>
 public sealed record CardView(
     Guid InstanceId,
     string Name,
@@ -208,8 +212,16 @@ public sealed record CardView(
     CardView? FaceDownCard = null,
     bool IsRevealed = false,
     IReadOnlyList<string>? Keywords = null,
-    IReadOnlyList<string>? Colors = null)
+    IReadOnlyList<string>? Colors = null,
+    string? NotPlayable = null)
 {
+    /// <summary>The engine refuses this card (#52): it is never offered to cast or play, whatever
+    /// the mana or the timing. Not the same as a card that can't be cast right now.</summary>
+    public bool IsRefused => NotPlayable != null;
+
+    /// <summary>Shown when the engine refuses a card and says nothing about why.</summary>
+    public const string RefusedWithoutReason = "This card is not supported yet.";
+
     /// <summary>A face-down / hidden card (another player's hand, a masked move).</summary>
     public bool IsHidden => InstanceId == Guid.Empty;
 

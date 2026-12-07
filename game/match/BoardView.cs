@@ -617,6 +617,7 @@ public partial class BoardView : Control
             node.SetFace(CardFace.ForStackItem(item, Cards, item.SourceCardId is Guid source ? _view?.FindCard(source) : null));
             var fallback = new CardLook(item.IsSelectable ? CardGlow.Selectable : CardGlow.Attacking, false);
             var look = _overlay.StackLook(item, fallback);
+            node.SetRefused(false);
             node.SetLook(look.Glow, look.Dim, look.Slight);
             node.SetCasting(item.IsBeingCast);
             node.WasBeingCast = item.IsBeingCast;
@@ -629,9 +630,12 @@ public partial class BoardView : Control
         node.WasBeingCast = false;
         node.SourceCardId = null;
         var face = CardFace.From(card, Cards);
+        // A permanent is not a card to cast or play: the engine's refusal (#52) says nothing about it.
+        if (w.Zone == BoardZone.Battlefield) face = face with { NotPlayable = null };
         // In hand a card has no counters; a planeswalker's printed loyalty is on the card itself.
         node.SetFace(w.Zone is BoardZone.Hand or BoardZone.ShownHand ? face with { Counters = null } : face);
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
+        node.SetRefused(l.Refused);
         node.SetLook(l.Glow, l.Dim, l.Slight);
         var (tag, colour) = TagOf(card, w.Zone);
         node.SetBadges(tag, colour, w.Pile);

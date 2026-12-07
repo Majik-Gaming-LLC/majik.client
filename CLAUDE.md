@@ -226,6 +226,23 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   permanent is rotated and only slightly dimmed (`CardLook.Slight`, `Tokens.TappedBrightness`);
   the full dim is for cards a prompt does not offer. A declared attacker steps
   `Tokens.AttackStep` toward the combat line (`Ui.Layout.AttackStep`).
+- Refused cards (#52; engine `CardSnapshotDto.IsPlayable` / `NotPlayableSummary`, Majik-Gaming-LLC/majik#4879): a card the
+  engine does not implement in full is never offered. The verdict and the words are the engine's: `CardView.NotPlayable`
+  is its summary ("Dash is not supported yet."), and the client judges no card and cuts nothing out of a reason string.
+  `Ui.Board.RefusedCard` says where it shows. In your hand a refused card the prompt does not offer is grey
+  (`CardLook.Refused`, `CardNode.SetRefused`, `Tokens.Refused*`: no colour left) with a slashed disc on its top-left
+  corner (`match/RefusedMark`), with or without a prompt; a card that only can't be cast now is dimmed with its colour,
+  has no mark and is plain when no prompt is up. The hand shows no words: a covered card shows only a strip and its foot
+  is under the window's edge, so a word tag ran into the next card's. A refused card the prompt does offer keeps the
+  offered look (CR 712.3: the engine judges a two-faced card's front face and may still offer its back). The preview's
+  note says why (`CardFace.StateNote`: "Not playable: ..." / "Front face not playable: ..."), for cards in a hand, a
+  pile or a modal, never for a permanent. Modal tiles built from the state (the opening hand) are grey and tagged
+  "Not supported" / "Front not supported".
+  Deck select: `Session.DeckSupport.Unsupported(names)` is the engine's deck check (`CardPlayability.RefusedIn`, kept
+  per name), read off the main thread with the deck lists; `Ui.Decks.DeckRefusals` counts by copy (main deck and
+  sideboard) and words it: the tile's "8 not supported", the same count beside the panel's "View deck list", and the deck list's first section with each
+  card and its reason. It takes any name lists, for the deck import flow (#185). The gallery waits for
+  `DeckSelect.Loaded` before a deck-select shot. Gallery 61-61e, 87. Guard: `RefusedCardsTests` (Session; real engine).
 - `theme/RichRow`: a focusable Button row whose text holds mana pips, with an optional reason
   line; used by mode, choice and cast-sheet lists (Enter / Space and disabled behave like any
   Button).
