@@ -22,7 +22,11 @@ internal static class Make
         PlayerView.Empty(id) with { Name = name, Life = 20 };
 
     public static MatchView View(bool yourTurn = true, string phase = "PreCombatMain", IReadOnlyList<StackItemView>? stack = null) =>
-        new(Guid.NewGuid(), Me, 3, phase, yourTurn ? Me : Bot, null, Player(Me, "You"), Player(Bot, "Bot"), stack ?? [], 1);
+        new(Guid.NewGuid(), Me, 3, phase, yourTurn ? Me : Bot, null, [Player(Me, "You"), Player(Bot, "Bot")], stack ?? [], 1);
+
+    /// <summary>A table of you and <paramref name="others"/> more players, in seat order after you.</summary>
+    public static MatchView Table(params PlayerView[] others) =>
+        View() with { Players = [Player(Me, "You"), .. others] };
 
     public static PromptDto Dto(params string[] kinds) => new(Guid.NewGuid(), Me, kinds);
 

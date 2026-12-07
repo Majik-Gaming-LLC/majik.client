@@ -163,15 +163,15 @@ public partial class Gallery : Node
                 v => v with { TurnNumber = 6 }), null)); // fixed: the board before it differs with --only
         _ends.Add(("71-gameover-victory", Screens.GameOver,
             () => Finish(new EndedMessage(GameOutcome.Won, me, null), null,
-                v => v with { TurnNumber = 9, Opponent = v.Opponent with { Life = 0 }, You = v.You with { Life = 12 } },
+                v => Lives(v with { TurnNumber = 9 }, other: 0, you: 12),
                 DemoGames.Victory(me, bot)), null));
         _ends.Add(("72-gameover-defeat", Screens.GameOver,
             () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
-                v => v with { TurnNumber = 6, Opponent = v.Opponent with { Life = 7 }, You = v.You with { Life = 0 } },
+                v => Lives(v with { TurnNumber = 6 }, other: 7, you: 0),
                 DemoGames.Defeat(me, bot)), null));
         _ends.Add(("73-gameover-conceded", Screens.GameOver,
             () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
-                v => v with { TurnNumber = 4, Opponent = v.Opponent with { Life = 14 }, You = v.You with { Life = 9 } },
+                v => Lives(v with { TurnNumber = 4 }, other: 14, you: 9),
                 DemoGames.Defeat(me, bot).Take(6), concede: true), null));
         _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), null));
         // Every button variant in every state (#28), over the main menu.
@@ -184,12 +184,16 @@ public partial class Gallery : Node
         _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
             n => ((Scenes.DeckSelect)n).FilterBy(Majik.Client.Presentation.Decks.DeckArchetype.Combo)));
         _ends.Add(("83-deck-select-opponent", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
-            n => ((Scenes.DeckSelect)n).OpenOpponentPicker()));
+            n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
         // Keyboard: Tab from the search box past the five chips to the third deck tile (the focus ring).
         _ends.Add(("84-deck-select-keyboard", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
             n => GD.Print("[gallery] deck-select tab ring: " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
+
+    // A game-over board: your life and the life of every other player at the table.
+    private static MatchView Lives(MatchView v, int other, int you) =>
+        v with { Players = v.Players.Select(p => p with { Life = p.Id == v.ViewerId ? you : other }).ToList() };
 
     private static bool Matches(string name, string only) =>
         only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase));
@@ -457,19 +461,19 @@ public static class DemoBoards
         };
         var guide = C("Goblin Guide", "{R}", ["Creature"], 2, 2);
         var eidolon = C("Eidolon of the Great Revel", "{R}{R}", ["Enchantment", "Creature"], 2, 2);
-        var oppLands = new[] { Land("Mountain", "R", true), Land("Mountain", "R"), Land("Sacred Foundry", "RW"), Land("Inspiring Vantage", "RW", true) };
+        var shownLands = new[] { Land("Mountain", "R", true), Land("Mountain", "R"), Land("Sacred Foundry", "RW"), Land("Inspiring Vantage", "RW", true) };
         var library = Hiddens(41);
 
         GameStateDto State(IEnumerable<CardSnapshotDto>? myHand = null, IEnumerable<CardSnapshotDto>? myField = null,
-            IEnumerable<CardSnapshotDto>? oppField = null, IReadOnlyList<StackObjectDto>? stack = null, int oppHand = 4,
-            IEnumerable<CardSnapshotDto>? myGrave = null, IEnumerable<CardSnapshotDto>? oppHandCards = null,
-            IEnumerable<CardSnapshotDto>? oppGrave = null, IEnumerable<CardSnapshotDto>? myExile = null,
-            IEnumerable<CardSnapshotDto>? oppExile = null) =>
+            IEnumerable<CardSnapshotDto>? shownField = null, IReadOnlyList<StackObjectDto>? stack = null, int shownHand = 4,
+            IEnumerable<CardSnapshotDto>? myGrave = null, IEnumerable<CardSnapshotDto>? shownHandCards = null,
+            IEnumerable<CardSnapshotDto>? shownGrave = null, IEnumerable<CardSnapshotDto>? myExile = null,
+            IEnumerable<CardSnapshotDto>? shownExile = null) =>
             new(Game, 6, "PreCombatMain", me,
                 [
-                    new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, oppHandCards != null ? Z(oppHandCards) : Hiddens(oppHand),
-                        Z(oppField ?? [guide, eidolon, .. oppLands]), Z(oppGrave ?? [C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
-                        Hiddens(44), Z(oppExile ?? [])),
+                    new PlayerDto(bot, "Bot — Burn", 14, false, ManaPoolDto.Empty, shownHandCards != null ? Z(shownHandCards) : Hiddens(shownHand),
+                        Z(shownField ?? [guide, eidolon, .. shownLands]), Z(shownGrave ?? [C("Lightning Bolt", "{R}", ["Instant"]), C("Rift Bolt", "{2}{R}", ["Sorcery"])]),
+                        Hiddens(44), Z(shownExile ?? [])),
                     new PlayerDto(me, "You", 17, false, ManaPoolDto.Empty with { Red = 1 }, Z(myHand ?? hand),
                         Z(myField ?? [swiftspear, drc, slickshot, .. myLands]), Z(myGrave ?? [C("Consider", "{U}", ["Instant"])]), library,
                         Z(myExile ?? [])),
@@ -595,19 +599,19 @@ public static class DemoBoards
         var revealed = new[] { C("Lightning Bolt", "{R}", ["Instant"]), Land("Mountain", "R"), C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2) };
         // Revealed hand cards (CR 701.20, #33): the engine sends a card the viewer may see in full,
         // in its hand position (bg9m9r/majik#3637); the rest stay backs. Only the state decides.
-        var oppKnown = new[] { C("Searing Blaze", "{R}{R}", ["Instant"]), C("Skewer the Critics", "{2}{R}", ["Sorcery"]),
+        var shownKnown = new[] { C("Searing Blaze", "{R}{R}", ["Instant"]), C("Skewer the Critics", "{2}{R}", ["Sorcery"]),
             C("Boros Charm", "{R}{W}", ["Instant"]), C("Lightning Helix", "{R}{W}", ["Instant"]), Land("Sacred Foundry", "RW") };
-        yield return ("36b-opp-hand-one-revealed", State(oppHandCards: [Hidden(), Hidden(), oppKnown[0], Hidden(), Hidden()]), P(me, "PassPriorityCommand"));
-        yield return ("36c-opp-hand-all-revealed", State(oppHandCards: oppKnown), P(me, "PassPriorityCommand"));
+        yield return ("36b-opp-hand-one-revealed", State(shownHandCards: [Hidden(), Hidden(), shownKnown[0], Hidden(), Hidden()]), P(me, "PassPriorityCommand"));
+        yield return ("36c-opp-hand-all-revealed", State(shownHandCards: shownKnown), P(me, "PassPriorityCommand"));
         // #164: a reveal or look waits on screen for OK (Enter, Space, Esc); it never closes on a timer.
         // The hand reveal is one event per card (CR 701.20); the look is yours alone (Mishra's Bauble).
-        Logs["36g-reveal-hand-notice"] = Events(oppKnown.Select(c =>
+        Logs["36g-reveal-hand-notice"] = Events(shownKnown.Select(c =>
             ("CardRevealedEvent", (object)new { cardId = c.InstanceId, cardName = c.Name, playerId = bot, from = "Hand", reason = "Thoughtseize" })).ToArray());
-        yield return ("36g-reveal-hand-notice", State(oppHand: 5), P(me, "PassPriorityCommand"));
+        yield return ("36g-reveal-hand-notice", State(shownHand: 5), P(me, "PassPriorityCommand"));
         Logs["36h-look-library-notice"] = Events(
             ("CardRevealedEvent", new { cardId = Guid.NewGuid(), cardName = "Lightning Bolt", playerId = me, from = "Library", reason = "Mishra's Bauble", viewerIds = new[] { me } }));
         yield return ("36h-look-library-notice", board, P(me, "PassPriorityCommand"));
-        yield return ("36d-opp-hand-reveal-ended", State(oppHand: 5), P(me, "PassPriorityCommand"));
+        yield return ("36d-opp-hand-reveal-ended", State(shownHand: 5), P(me, "PassPriorityCommand"));
         yield return ("36-modal-row-reveal", board, P(me, "ChooseFromRevealedCommand") with
         {
             RevealView = new RevealView(revealed, new HashSet<Guid> { revealed[0].InstanceId, revealed[2].InstanceId }, true, "Put a revealed card into your hand"),
@@ -792,7 +796,7 @@ public static class DemoBoards
         // entry and ends on the exact target (audit rule arrow-on-target).
         yield return ("45c-stack-target-opponent-player", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lava Dart", [new TargetRefDto(bot, "Player")])]), P(me, "PassPriorityCommand"));
         yield return ("45d-stack-target-opponent-creature", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(guide.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
-        yield return ("45e-stack-target-opponent-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(oppLands[0].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        yield return ("45e-stack-target-opponent-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(shownLands[0].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
         yield return ("45f-stack-target-your-land", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(myLands[3].InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
         var pileCard = C("Lightning Bolt", "{R}", ["Instant"]);
         yield return ("45g-stack-target-card-in-pile", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(pileCard.InstanceId, "Card")])],
@@ -800,9 +804,9 @@ public static class DemoBoards
         var counterTarget = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(me, "Player")]);
         yield return ("45h-stack-target-stack-entry", State(stack:
             [counterTarget, new StackObjectDto(Guid.NewGuid(), "Spell", me, "Counterspell", [new TargetRefDto(counterTarget.Id, "StackObject")])]), P(me, "PassPriorityCommand"));
-        var oppHeld = C("Searing Blaze", "{R}{R}", ["Instant"]);
-        yield return ("45i-stack-target-card-in-opponent-hand", State(oppHandCards: [Hidden(), Hidden(), oppHeld, Hidden(), Hidden()],
-            stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(oppHeld.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
+        var shownHeld = C("Searing Blaze", "{R}{R}", ["Instant"]);
+        yield return ("45i-stack-target-card-in-opponent-hand", State(shownHandCards: [Hidden(), Hidden(), shownHeld, Hidden(), Hidden()],
+            stack: [new StackObjectDto(Guid.NewGuid(), "Spell", me, "Lightning Bolt", [new TargetRefDto(shownHeld.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
         yield return ("45j-stack-target-hand-edge", State(stack: [new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(slickshot.InstanceId, "Card")])]), P(me, "PassPriorityCommand"));
 
         // The bot mid-cast: its spell is the top entry with the target chosen so far; nobody
@@ -864,7 +868,7 @@ public static class DemoBoards
             IsFaceDown = true,
             FaceDownCard = C("Gurmag Angler", "{6}{B}", ["Creature"], 5, 5),
         };
-        var faceDown = State(myField: [swiftspear, yourFaceDown, .. myLands], oppField: [guide, theirFaceDown, .. oppLands]);
+        var faceDown = State(myField: [swiftspear, yourFaceDown, .. myLands], shownField: [guide, theirFaceDown, .. shownLands]);
         var castable = new LegalActionsDto([], [hand[0].InstanceId], []);
         yield return ("49a-face-down-yours", faceDown, P(me, "PassPriorityCommand") with { LegalActions = castable });
         Hovers["49a-face-down-yours"] = yourFaceDown.InstanceId;
@@ -901,10 +905,10 @@ public static class DemoBoards
         var names = new[] { "Monastery Swiftspear", "Dragon's Rage Channeler", "Slickshot Show-Off", "Goblin Guide", "Eidolon of the Great Revel", "Mishra's Bauble" };
         var myBig = Enumerable.Range(0, 12).Select(i => C(names[i % 3], "{R}", ["Creature"], 1 + i % 3, 2, tapped: i % 4 == 1))
             .Concat(Enumerable.Range(0, 9).Select(i => Land(i % 3 == 0 ? "Steam Vents" : "Mountain", "R", tapped: i % 2 == 0))).ToList();
-        var oppBig = Enumerable.Range(0, 8).Select(i => C(names[3 + i % 2], "{R}", ["Creature"], 2, 2, tapped: i % 3 == 0))
+        var shownBig = Enumerable.Range(0, 8).Select(i => C(names[3 + i % 2], "{R}", ["Creature"], 2, 2, tapped: i % 3 == 0))
             .Concat(Enumerable.Range(0, 6).Select(i => Land(i % 2 == 0 ? "Sacred Foundry" : "Mountain", "RW", tapped: i < 3))).ToList();
         var bigHand = Enumerable.Range(0, 15).Select(i => i % 5 == 4 ? Land("Mountain", "R") : C(new[] { "Lightning Bolt", "Lava Dart", "Consider", "Expressive Iteration" }[i % 4], "{R}", ["Instant"])).ToList();
-        var stress = State(myHand: bigHand, myField: myBig, oppField: oppBig, oppHand: 7, stack:
+        var stress = State(myHand: bigHand, myField: myBig, shownField: shownBig, shownHand: 7, stack:
         [
             new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt"),
             new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Monastery Swiftspear trigger"),
@@ -921,7 +925,7 @@ public static class DemoBoards
         // what happens next).
         var tenLands = new[] { "Sacred Foundry", "Mountain", "Arid Mesa", "Inspiring Vantage", "Plains", "Sunbaked Canyon",
             "Battlefield Forge", "Rugged Prairie", "Clifftop Retreat", "Sundown Pass" }.Select(n => Land(n, "RW")).ToList();
-        yield return ("50b-stress-opp-lands-hidden-hand", State(oppField: tenLands, oppHand: 7), P(me, "PassPriorityCommand"));
+        yield return ("50b-stress-opp-lands-hidden-hand", State(shownField: tenLands, shownHand: 7), P(me, "PassPriorityCommand"));
         // #34: permanents that are neither creatures nor lands sit in a half row of compact tiles
         // between the land and creature ranks (placement from current types only); identical
         // tokens pile up with a count. Both sides; a tapped tile stays upright, slightly dimmed, with
@@ -929,12 +933,12 @@ public static class DemoBoards
         CardSnapshotDto Clue(bool tapped = false) => C("Clue", "", ["Artifact"], tapped: tapped);
         CardSnapshotDto Treasure(bool tapped = false) => C("Treasure", "", ["Artifact"], tapped: tapped);
         yield return ("55-others-clues", State(myField: [swiftspear, drc, slickshot, .. myLands, Clue(), Clue(), Clue(tapped: true)],
-            oppField: [guide, eidolon, .. oppLands, Clue(), Clue()]), P(me, "PassPriorityCommand"));
+            shownField: [guide, eidolon, .. shownLands, Clue(), Clue()]), P(me, "PassPriorityCommand"));
         var karn = C("Karn, the Great Creator", "{4}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 6 });
         var chandra = C("Chandra, Torch of Defiance", "{2}{R}{R}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 4 });
         yield return ("55b-others-treasures-enchantment-planeswalker", State(
             myField: [swiftspear, .. myLands, Treasure(), Treasure(), Treasure(tapped: true), C("Leyline of the Void", "{2}{B}{B}", ["Enchantment"]), karn],
-            oppField: [guide, .. oppLands, chandra, C("Ensnaring Bridge", "{3}", ["Artifact"], tapped: true), Treasure()]), P(me, "PassPriorityCommand"));
+            shownField: [guide, .. shownLands, chandra, C("Ensnaring Bridge", "{3}", ["Artifact"], tapped: true), Treasure()]), P(me, "PassPriorityCommand"));
         CardSnapshotDto[] Crowd(bool tapped, CardSnapshotDto walker) =>
         [
             .. tenLands.Select((l, i) => l with { InstanceId = Guid.NewGuid(), Tapped = tapped && i % 3 == 0 }),
@@ -944,9 +948,9 @@ public static class DemoBoards
             walker, Clue(), Clue(), Clue(tapped), C("Leyline of the Void", "{2}{B}{B}", ["Enchantment"]),
             C("Ensnaring Bridge", "{3}", ["Artifact"], tapped: tapped),
         ];
-        yield return ("55c-others-crowded", State(myField: Crowd(false, karn), oppField: Crowd(false, chandra), oppHand: 5), P(me, "PassPriorityCommand"));
+        yield return ("55c-others-crowded", State(myField: Crowd(false, karn), shownField: Crowd(false, chandra), shownHand: 5), P(me, "PassPriorityCommand"));
         yield return ("55d-others-crowded-tapped", State(myField: Crowd(true, karn with { InstanceId = Guid.NewGuid() }),
-            oppField: Crowd(true, chandra with { InstanceId = Guid.NewGuid() }), oppHand: 5), P(me, "PassPriorityCommand"));
+            shownField: Crowd(true, chandra with { InstanceId = Guid.NewGuid() }), shownHand: 5), P(me, "PassPriorityCommand"));
         // #35: a creature planeswalker (Kaito, Bane of Nightmares, engine #3645) is in the creature
         // rank on his controller's turn with his P/T plaque and loyalty shield, and in the
         // planeswalker spot otherwise (placement from the state's current types only).
@@ -954,20 +958,20 @@ public static class DemoBoards
         var kaitoCreature = C("Kaito, Bane of Nightmares", "{2}{U}{B}", ["Legendary", "Planeswalker", "Creature"], 3, 4, counters: new() { ["Loyalty"] = 4 }) with { InstanceId = kaitoId };
         var kaitoWalker = C("Kaito, Bane of Nightmares", "{2}{U}{B}", ["Legendary", "Planeswalker"], counters: new() { ["Loyalty"] = 4 }) with { InstanceId = kaitoId };
         yield return ("55e-creature-planeswalker-your-turn", State(myField: [swiftspear, kaitoCreature, .. myLands, Clue()],
-            oppField: [guide, .. oppLands, chandra with { InstanceId = Guid.NewGuid() }]), P(me, "PassPriorityCommand"));
+            shownField: [guide, .. shownLands, chandra with { InstanceId = Guid.NewGuid() }]), P(me, "PassPriorityCommand"));
         yield return ("55f-creature-planeswalker-bots-turn", State(myField: [swiftspear, kaitoWalker, .. myLands, Clue()],
-            oppField: [guide, .. oppLands, chandra with { InstanceId = Guid.NewGuid() }]) with { ActivePlayerId = bot }, P(me, "PassPriorityCommand"));
+            shownField: [guide, .. shownLands, chandra with { InstanceId = Guid.NewGuid() }]) with { ActivePlayerId = bot }, P(me, "PassPriorityCommand"));
         // Via-UI audit (round 8): with no creatures, a land row takes the empty creature row only
         // when no half row or planeswalker sits between or in it (Eldrazi v Affinity, turn 2).
         yield return ("55g-no-creatures-half-row-and-walker", State(myField: [.. myLands, karn with { InstanceId = Guid.NewGuid() }],
-            oppField: [.. oppLands, C("Mishra's Bauble", "{0}", ["Artifact"]), C("Tormod's Crypt", "{0}", ["Artifact"], tapped: true)]), P(me, "PassPriorityCommand"));
+            shownField: [.. shownLands, C("Mishra's Bauble", "{0}", ["Artifact"]), C("Tormod's Crypt", "{0}", ["Artifact"], tapped: true)]), P(me, "PassPriorityCommand"));
         // #41: a tagged creature ("Came in this turn") above your half row; the row steps down so the
         // tag never covers a tile's name.
         var fresh = C("Dragon's Rage Channeler", "{R}", ["Creature"], 1, 1, sick: true);
         yield return ("55h-tagged-creature-over-half-row", State(myField: [swiftspear, fresh, .. myLands, C("Mishra's Bauble", "{0}", ["Artifact"]), Clue()])
             with { Phase = "DeclareAttackers" }, P(me, "DeclareAttackersCommand") with { EligibleAttackerIds = [swiftspear.InstanceId] });
         var loneAttacker = guide with { Tapped = true };
-        var noBlocks = State(myField: [.. myLands], oppField: [loneAttacker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        var noBlocks = State(myField: [.. myLands], shownField: [loneAttacker, .. shownLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         Hovers["54-no-blockers-bot-attacks"] = myLands[0].InstanceId;
         yield return ("54-no-blockers-bot-attacks", noBlocks, P(me, "DeclareBlockersCommand") with
         {
@@ -978,7 +982,7 @@ public static class DemoBoards
         // Declare blockers on the bot's turn: Goblin Guide and Eidolon attack.
         var attackingGuide = guide with { Tapped = true };
         var attackingEidolon = eidolon with { Tapped = true };
-        var blocking = State(oppField: [attackingGuide, attackingEidolon, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        var blocking = State(shownField: [attackingGuide, attackingEidolon, .. shownLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         yield return ("05-declare-blockers", blocking, P(me, "DeclareBlockersCommand") with
         {
             AttackerIds = [attackingGuide.InstanceId, attackingEidolon.InstanceId],
@@ -989,7 +993,7 @@ public static class DemoBoards
         // Attack a planeswalker (CR 508.1b, engine #3702 DefenderIds): Swiftspear is sent in and waits
         // for its defender; the bot's Chandra glows as a target, the plate too.
         var bigChandra = chandra with { InstanceId = Guid.NewGuid() };
-        var walkerAttack = State(oppField: [guide, bigChandra, .. oppLands]) with { Phase = "DeclareAttackers" };
+        var walkerAttack = State(shownField: [guide, bigChandra, .. shownLands]) with { Phase = "DeclareAttackers" };
         yield return ("56-attack-planeswalker", walkerAttack, P(me, "DeclareAttackersCommand") with
         {
             EligibleAttackerIds = [swiftspear.InstanceId, slickshot.InstanceId],
@@ -1020,7 +1024,7 @@ public static class DemoBoards
         var neonate = C("Insolent Neonate", "{R}", ["Creature"], 1, 1, tapped: true);
         var angel = C("Serra Angel", "{3}{W}{W}", ["Creature"], 4, 4, tapped: true);
         var bears = C("Grizzly Bears", "{1}{G}", ["Creature"], 2, 2);
-        var menace = State(myField: [bears, swiftspear, .. myLands], oppField: [neonate, angel, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        var menace = State(myField: [bears, swiftspear, .. myLands], shownField: [neonate, angel, .. shownLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         yield return ("57-block-options-menace", menace, P(me, "DeclareBlockersCommand") with
         {
             AttackerIds = [neonate.InstanceId, angel.InstanceId],
@@ -1031,7 +1035,7 @@ public static class DemoBoards
         });
         // "All creatures able to block it do so" (CR 509.1c): Breaker of Armies; both must block it.
         var breaker = C("Breaker of Armies", "{8}", ["Creature"], 10, 8, tapped: true);
-        var lure = State(myField: [bears, swiftspear, .. myLands], oppField: [breaker, .. oppLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
+        var lure = State(myField: [bears, swiftspear, .. myLands], shownField: [breaker, .. shownLands]) with { ActivePlayerId = bot, Phase = "DeclareBlockers" };
         yield return ("57b-block-must-be-blocked", lure, P(me, "DeclareBlockersCommand") with
         {
             AttackerIds = [breaker.InstanceId],
@@ -1180,17 +1184,17 @@ public static class DemoBoards
         {
             C("Mountain", "", ["Land"]), C("Rift Bolt", "{2}{R}", ["Sorcery"]), theirBolt, C("Lava Spike", "{R}", ["Sorcery"]), C("Searing Blaze", "{R}{R}", ["Instant"]),
         };
-        var cauldronBoard = State(myField: [swiftspear, drc, cauldron, .. myLands], myGrave: [], oppGrave: theirGraveyard) with { PriorityPlayerId = null };
+        var cauldronBoard = State(myField: [swiftspear, drc, cauldron, .. myLands], myGrave: [], shownGrave: theirGraveyard) with { PriorityPlayerId = null };
         var cauldronTargets = P(me, "ChooseTargetsCommand") with { Label = "target card from a graveyard", Candidates = [theirBolt] };
         yield return ("42l-target-in-their-graveyard", cauldronBoard, cauldronTargets);
         // A click on a pile opens it to look through: the board stays bright, nothing is choosable.
         Clicks["42m-browse-their-graveyard"] = theirBolt.InstanceId;
         ModalHovers["42m-browse-their-graveyard"] = 2;
-        yield return ("42m-browse-their-graveyard", State(oppGrave: theirGraveyard), P(me, "PassPriorityCommand"));
+        yield return ("42m-browse-their-graveyard", State(shownGrave: theirGraveyard), P(me, "PassPriorityCommand"));
         // "Up to two target cards in graveyards" (Faerie Macabre): both graveyards, labelled, two chosen.
         var consider = C("Consider", "{U}", ["Instant"]);
         var myGraveyard = new[] { C("Expressive Iteration", "{U}{R}", ["Sorcery"]), consider, C("Mishra's Bauble", "{0}", ["Artifact"]) };
-        yield return ("42p-target-two-graveyards", State(myGrave: myGraveyard, oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+        yield return ("42p-target-two-graveyards", State(myGrave: myGraveyard, shownGrave: theirGraveyard) with { PriorityPlayerId = null },
             P(me, "ChooseTargetsCommand") with
             {
                 Label = "up to two target cards in graveyards",
@@ -1212,7 +1216,7 @@ public static class DemoBoards
             Candidates = spells,
         });
         // A target on the table or in a graveyard: the board stays bright, the fan stands at its foot.
-        yield return ("42r-target-board-or-graveyard", State(oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+        yield return ("42r-target-board-or-graveyard", State(shownGrave: theirGraveyard) with { PriorityPlayerId = null },
             P(me, "ChooseTargetsCommand") with
             {
                 ExpectedKinds = ["ChooseTargetsCommand", "CancelCastCommand"],
@@ -1233,7 +1237,7 @@ public static class DemoBoards
         yield return ("42t-cast-from-exile-fan", exileBoard, castFromExile);
         // A target in your land row or in a graveyard: the fan lies over the lands, and the lit pile
         // puts it away.
-        yield return ("42u-target-land-or-graveyard", State(oppGrave: theirGraveyard) with { PriorityPlayerId = null },
+        yield return ("42u-target-land-or-graveyard", State(shownGrave: theirGraveyard) with { PriorityPlayerId = null },
             P(me, "ChooseTargetsCommand") with
             {
                 Label = "target land or card in a graveyard",
@@ -1302,15 +1306,15 @@ public static class DemoBoards
         var growth = C("Mutagenic Growth", "{G/P}", ["Instant"]);
         var iteration = C("Expressive Iteration", "{U}{R}", ["Sorcery"]);
         var myLands = new[] { Land("Steam Vents", "UR"), Land("Fiery Islet", "UR"), Land("Mountain", "R"), Land("Mountain", "R", tapped: true) };
-        var oppLands = new[] { Land("Mountain", "R"), Land("Mountain", "R"), Land("Sacred Foundry", "RW") };
+        var shownLands = new[] { Land("Mountain", "R"), Land("Mountain", "R"), Land("Sacred Foundry", "RW") };
 
-        GameStateDto Board(int turn, string phase, Guid active, int oppLife, int myLife, IEnumerable<CardSnapshotDto> myHand,
-            IEnumerable<CardSnapshotDto> myField, IEnumerable<CardSnapshotDto> oppField, IReadOnlyList<StackObjectDto>? stack = null,
-            int oppHand = 4, int oppLibrary = 48, int myLibrary = 47, int oppGrave = 3, int myGrave = 2, ManaPoolDto? pool = null) =>
+        GameStateDto Board(int turn, string phase, Guid active, int shownLife, int myLife, IEnumerable<CardSnapshotDto> myHand,
+            IEnumerable<CardSnapshotDto> myField, IEnumerable<CardSnapshotDto> shownField, IReadOnlyList<StackObjectDto>? stack = null,
+            int shownHand = 4, int shownLibrary = 48, int myLibrary = 47, int shownGrave = 3, int myGrave = 2, ManaPoolDto? pool = null) =>
             new(Game, turn, phase, active,
                 [
-                    new PlayerDto(bot, "Bot — Burn", oppLife, false, ManaPoolDto.Empty, Hiddens(oppHand), Z(oppField),
-                        Z(Enumerable.Range(0, oppGrave).Select(_ => C("Lightning Bolt", "{R}", ["Instant"]))), Hiddens(oppLibrary), Z([])),
+                    new PlayerDto(bot, "Bot — Burn", shownLife, false, ManaPoolDto.Empty, Hiddens(shownHand), Z(shownField),
+                        Z(Enumerable.Range(0, shownGrave).Select(_ => C("Lightning Bolt", "{R}", ["Instant"]))), Hiddens(shownLibrary), Z([])),
                     new PlayerDto(me, "You", myLife, false, pool ?? ManaPoolDto.Empty, Z(myHand), Z(myField),
                         Z(Enumerable.Range(0, myGrave).Select(_ => C("Consider", "{U}", ["Instant"]))), Hiddens(myLibrary),
                         Z([C("Lava Dart", "{R}", ["Instant"])])),
@@ -1320,7 +1324,7 @@ public static class DemoBoards
         // RealCards / board E: the bot's Lightning Bolt at Swiftspear; you may respond, Lava Dart enlarged.
         var bolt = new StackObjectDto(Guid.NewGuid(), "Spell", bot, "Lightning Bolt", [new TargetRefDto(swiftspear.InstanceId, "Card")]);
         var respondHand = new[] { lavaDart, growth, iteration, drc with { InstanceId = Guid.NewGuid() }, Land("Mountain", "R") };
-        var respond = Board(4, "PreCombatMain", me, 17, 20, respondHand, [swiftspear, soulScar, .. myLands], [guide, eidolon, .. oppLands],
+        var respond = Board(4, "PreCombatMain", me, 17, 20, respondHand, [swiftspear, soulScar, .. myLands], [guide, eidolon, .. shownLands],
             [bolt], pool: ManaPoolDto.Empty with { Blue = 1, Red = 2 });
         Hovers["90-mock-respond-to-bolt"] = lavaDart.InstanceId;
         var growthCast = Guid.NewGuid();
@@ -1331,8 +1335,8 @@ public static class DemoBoards
             ("TargetsChosenEvent", new { stackId = growthCast, targets = new[] { new { id = swiftspear.InstanceId, kind = "Card" } } }),
             ("StackObjectResolvedEvent", new { kind = "Spell", description = "Mutagenic Growth" }),
             // A cast with its payment: "Bot casts Lightning Bolt for {R}" (an inline mana pip in the log).
-            ("PermanentTappedEvent", new { permanentId = oppLands[0].InstanceId, permanentName = "Mountain", controllerId = bot, causedById = bot }),
-            ("ManaAbilityActivatedEvent", new { playerId = bot, sourceId = oppLands[0].InstanceId, sourceName = "Mountain", mana = "{R}" }),
+            ("PermanentTappedEvent", new { permanentId = shownLands[0].InstanceId, permanentName = "Mountain", controllerId = bot, causedById = bot }),
+            ("ManaAbilityActivatedEvent", new { playerId = bot, sourceId = shownLands[0].InstanceId, sourceName = "Mountain", mana = "{R}" }),
             ("SpellCastEvent", new { stackId = bolt.Id, controllerId = bot, kind = "Spell", description = "Lightning Bolt", cardName = "Lightning Bolt" }),
             ("TargetsChosenEvent", new { stackId = bolt.Id, targets = new[] { new { id = swiftspear.InstanceId, kind = "Card" } } }));
         yield return ("90-mock-respond-to-bolt", respond, P(me, "PassPriorityCommand") with
@@ -1343,7 +1347,7 @@ public static class DemoBoards
         // Attack: Swiftspear sent in, Soul-Scar Mage can attack, Dragon's Rage Channeler came in this turn.
         var attack = Board(6, "DeclareAttackers", me, 14, 20, [lavaDart, growth, iteration],
             [swiftspear with { Power = 2, Toughness = 3 }, soulScar, drc with { SummoningSickness = true }, .. myLands.Take(3)],
-            [guide, eidolon with { Tapped = true }, .. oppLands], oppLibrary: 46, oppGrave: 5, myLibrary: 45, myGrave: 4);
+            [guide, eidolon with { Tapped = true }, .. shownLands], shownLibrary: 46, shownGrave: 5, myLibrary: 45, myGrave: 4);
         Logs["91-mock-attack"] = Events(
             ("TurnStartedEvent", new { turn = 5, playerId = bot }),
             ("CreatureAttacksEvent", new { attackerId = eidolon.InstanceId, attackerName = eidolon.Name, defendingPlayerId = me }),
@@ -1359,11 +1363,11 @@ public static class DemoBoards
 
         // Block: Goblin Guide and Eidolon attack; Soul-Scar Mage blocks Goblin Guide.
         var blockers = Board(7, "DeclareBlockers", bot, 14, 20, [lavaDart, growth, iteration],
-            [soulScar, swiftspear, .. myLands.Take(3)], [guide with { Tapped = true }, eidolon with { Tapped = true }, .. oppLands],
-            oppLibrary: 45, oppGrave: 5, myLibrary: 45, myGrave: 4);
+            [soulScar, swiftspear, .. myLands.Take(3)], [guide with { Tapped = true }, eidolon with { Tapped = true }, .. shownLands],
+            shownLibrary: 45, shownGrave: 5, myLibrary: 45, myGrave: 4);
         Logs["92-mock-block"] = Events(
             ("TurnStartedEvent", new { turn = 7, playerId = bot }),
-            ("CardMovedEvent", new { cardId = oppLands[1].InstanceId, cardName = "Mountain", from = "Hand", to = "Battlefield", ownerId = bot }),
+            ("CardMovedEvent", new { cardId = shownLands[1].InstanceId, cardName = "Mountain", from = "Hand", to = "Battlefield", ownerId = bot }),
             ("CombatStartedEvent", new { }),
             ("CreatureAttacksEvent", new { attackerId = guide.InstanceId, attackerName = guide.Name, defendingPlayerId = me }),
             ("CreatureAttacksEvent", new { attackerId = eidolon.InstanceId, attackerName = eidolon.Name, defendingPlayerId = me }));
@@ -1376,7 +1380,7 @@ public static class DemoBoards
         // Target: Lava Dart being cast, Goblin Guide under the pointer.
         var casting = new StackObjectDto(lavaDart.InstanceId, "Spell", me, "Lava Dart") { Targets = [], IsBeingCast = true, SourceCardId = lavaDart.InstanceId };
         var target = Board(5, "PreCombatMain", me, 17, 20, [growth, iteration, drc with { InstanceId = Guid.NewGuid() }, Land("Mountain", "R")],
-            [swiftspear, soulScar, .. myLands.Take(2)], [guide, eidolon, .. oppLands], [casting], oppGrave: 4, myGrave: 2) with { PriorityPlayerId = null };
+            [swiftspear, soulScar, .. myLands.Take(2)], [guide, eidolon, .. shownLands], [casting], shownGrave: 4, myGrave: 2) with { PriorityPlayerId = null };
         Logs["93-mock-target"] = Events(
             ("TurnStartedEvent", new { turn = 5, playerId = me }),
             ("CardDrawnEvent", new { playerId = me, cardId = growth.InstanceId, cardName = growth.Name }),
@@ -1395,16 +1399,50 @@ public static class DemoBoards
             Land("Mountain", "R"), Land("Steam Vents", "UR"), swiftspear with { InstanceId = Guid.NewGuid() }, soulScar with { InstanceId = Guid.NewGuid() },
             C("Lightning Bolt", "{R}", ["Instant"]), C("Lava Dart", "{R}", ["Instant"]), C("Expressive Iteration", "{U}{R}", ["Sorcery"]),
         };
-        var mulligan = Board(1, "Untap", me, 20, 20, opening, [], [], oppHand: 7, oppLibrary: 53, myLibrary: 53, oppGrave: 0, myGrave: 0);
+        var mulligan = Board(1, "Untap", me, 20, 20, opening, [], [], shownHand: 7, shownLibrary: 53, myLibrary: 53, shownGrave: 0, myGrave: 0);
         yield return ("94-mock-mulligan", mulligan, P(me, "MulliganCommand"));
 
         // Turn 1, nothing on the battlefield yet (the arena's empty ranks, #27).
         var firstMountain = Land("Mountain", "R");
         var turnOne = Board(1, "PreCombatMain", me, 20, 20, [opening[0], opening[1], firstMountain, opening[3], opening[4], opening[5]], [], [],
-            oppHand: 7, oppLibrary: 53, myLibrary: 53, oppGrave: 0, myGrave: 0);
-        yield return ("95-turn-one", turnOne, P(me, "PassPriorityCommand") with
+            shownHand: 7, shownLibrary: 53, myLibrary: 53, shownGrave: 0, myGrave: 0);
+        var turnOneScene = ("95-turn-one", turnOne, P(me, "PassPriorityCommand") with
         {
             LegalActions = new LegalActionsDto([firstMountain.InstanceId], [], []),
         });
+
+        // A table of more than two (#190): the view is a list of players. Every other player has
+        // a plate in turn order; one of them is shown (their battlefield and hand across from
+        // yours), the rest are short plates with "Show board". Three seats, then four.
+        var ann = new PlayerDto(TableAnn, "Ann", 31, false, ManaPoolDto.Empty, Hiddens(5),
+            Z([C("Llanowar Elves", "{G}", ["Creature"], 1, 1), Land("Forest", "G"), Land("Forest", "G", true)]),
+            Z([C("Giant Growth", "{G}", ["Instant"])]), Hiddens(47), Z([]));
+        var cy = new PlayerDto(TableCy, "Cy", 9, false, ManaPoolDto.Empty, Hiddens(2),
+            Z([C("Delver of Secrets", "{U}", ["Creature"], 1, 1), Land("Island", "U")]), Z([]), Hiddens(50), Z([]));
+        GameStateDto Seated(params PlayerDto[] more) => target with
+        {
+            // Seat order: you, the bot, then the others; you look round the table in that order.
+            Players = [target.Players.Single(p => p.Id == me), target.Players.Single(p => p.Id == bot), .. more],
+        };
+        var priority = P(me, "PassPriorityCommand") with { LegalActions = new LegalActionsDto([], [growth.InstanceId], []) };
+        yield return ("96-table-three-seats", Seated(ann), priority);
+        yield return ("97-table-four-seats", Seated(ann, cy), priority);
+        // "Any target" (CR 115.4) at four seats: every player's life ring lights, on every plate.
+        yield return ("98-table-four-seats-target", Seated(ann, cy), P(me, "ChooseTargetsCommand") with
+        {
+            Label = "any target",
+            Candidates = [guide, eidolon, swiftspear, soulScar],
+            PlayerCandidates =
+            [
+                new PlayerCandidateDto(bot, "Bot", 17), new PlayerCandidateDto(TableAnn, "Ann", 31),
+                new PlayerCandidateDto(TableCy, "Cy", 9), new PlayerCandidateDto(me, "You", 20),
+            ],
+        });
+
+        // Last, as before the table scenes: the game-over scenes stand on the last board shown.
+        yield return turnOneScene;
     }
+
+    // The extra seats of the table scenes (96 to 98).
+    private static readonly Guid TableAnn = Guid.NewGuid(), TableCy = Guid.NewGuid();
 }

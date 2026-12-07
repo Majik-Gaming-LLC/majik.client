@@ -51,7 +51,7 @@ public sealed class MatchViewModel
     /// <summary>The board, replaced wholesale on every refresh.</summary>
     public MatchView View { get; private set; }
 
-    /// <summary>The viewer's pending prompt, or null while the engine or the opponent is acting
+    /// <summary>The viewer's pending prompt, or null while the engine or another player is acting
     /// (and right after an accepted answer, until the next prompt arrives).</summary>
     public PromptModel? CurrentPrompt { get; private set; }
 

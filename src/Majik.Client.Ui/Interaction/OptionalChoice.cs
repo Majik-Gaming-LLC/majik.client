@@ -143,7 +143,7 @@ public static partial class OptionalChoice
         ArgumentNullException.ThrowIfNull(view);
         if (resolving is null) return null;
         var yours = resolving.ControllerId == view.ViewerId;
-        var whose = yours ? "Your" : resolving.ControllerId == view.Opponent.Id ? $"{view.Opponent.ShortName}'s" : "The";
+        var whose = yours ? "Your" : view.OtherName(resolving.ControllerId) is { } name ? $"{name}'s" : "The";
         var line = $"{whose} {Name(resolving)} is resolving.";
         // CR 608.2: once it resolves, the cast or activation (its costs paid) cannot be reversed.
         return yours ? line + " It can't be taken back now." : line;

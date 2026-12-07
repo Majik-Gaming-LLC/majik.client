@@ -306,8 +306,8 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
 
     public override bool PlayerChosen(Guid playerId) => _pick.Selected.Contains(playerId);
 
-    public override string? PlateStatus(bool you) =>
-        PlayerSelectable(you ? View.You.Id : View.Opponent.Id) && !_pick.IsFree ? "Legal target" : null;
+    public override string? PlateStatus(Guid playerId) =>
+        PlayerSelectable(playerId) && !_pick.IsFree ? "Legal target" : null;
 
     public override CardLook Look(CardView card, BoardZone zone, CardLook fallback)
     {
@@ -350,14 +350,15 @@ public sealed class TargetsController(MatchScreen screen, TargetsPrompt prompt) 
     }
 }
 
-/// <summary>Declare attackers (CR 508.1): click glowing creatures to send them in, at the bot by
-/// default. When a planeswalker can be attacked too (engine #3702 <c>DefenderIds</c>), the creature
-/// just sent in waits for its defender: click the planeswalker (or the bot's plate) to aim it.
+/// <summary>Declare attackers (CR 508.1): click glowing creatures to send them in, at the shown
+/// player by default. When something else can be attacked too (engine #3702 <c>DefenderIds</c>: a
+/// planeswalker, another player), the creature just sent in waits for its defender: click the
+/// planeswalker or a player's plate to aim it.
 /// A creature that must attack is tagged; the button stays disabled, with the reason, until the
 /// declaration obeys the prompt's requirements and restrictions.</summary>
 public sealed class AttackersController(MatchScreen screen, AttackersPrompt prompt) : PromptController(screen)
 {
-    private readonly AttackPlan _plan = new(prompt, screen.Vm.View.Opponent.Id);
+    private readonly AttackPlan _plan = new(prompt, screen.Shown.Id);
 
     public override void Enter() => Show();
 
@@ -407,11 +408,11 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
 
     public override bool PlayerSelectable(Guid playerId) => _plan.CanAim(playerId);
 
-    public override string? PlateStatus(bool you)
+    public override string? PlateStatus(Guid playerId)
     {
-        if (you) return null;
-        var at = _plan.AttackersOf(View.Opponent.Id);
-        if (at.Count == 0) return _plan.CanAim(View.Opponent.Id) ? "Can be attacked" : null;
+        if (playerId == View.ViewerId) return null;
+        var at = _plan.AttackersOf(playerId);
+        if (at.Count == 0) return _plan.CanAim(playerId) ? "Can be attacked" : null;
         // Mockup wording: what the defender may take (blocks can lower it).
         return $"Taking up to {at.Sum(id => View.FindCard(id)?.Power ?? 0)}";
     }
@@ -436,11 +437,15 @@ public sealed class AttackersController(MatchScreen screen, AttackersPrompt prom
     public override IEnumerable<Arrow> Arrows()
     {
         // Board E: no line across the board; an ember marker under the defender's life total.
-        if (_plan.AttackersOf(View.Opponent.Id).Count == 0) yield break;
-        // The head only, just under the defender's plate, pointing up at it. (DrawArrow stops 34 px
-        // short of the target, so the target is 34 px above where the tip should be.)
-        var tip = PlateFoot(false) + new Vector2(0, 2);
-        yield return new Arrow(tip + new Vector2(0, 120), tip - new Vector2(0, 34), Tokens.Ember, Shaft: false);
+        // One marker per player under attack: the head only, just under the defender's plate,
+        // pointing up at it. (DrawArrow stops 34 px short of the target, so the target is 34 px
+        // above where the tip should be.)
+        foreach (var defender in View.Others)
+        {
+            if (_plan.AttackersOf(defender.Id).Count == 0 || PlateFoot(defender.Id) is not Vector2 foot) continue;
+            var tip = foot + new Vector2(0, 2);
+            yield return new Arrow(tip + new Vector2(0, 120), tip - new Vector2(0, 34), Tokens.Ember, Shaft: false);
+        }
     }
 
     public override void DebugStage()
@@ -504,9 +509,10 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
         if (node.Card is { } c && _plan.Click(c.InstanceId)) Changed();
     }
 
-    public override string? PlateStatus(bool you)
+    public override string? PlateStatus(Guid playerId)
     {
-        if (!you) return $"Attacking with {prompt.AttackerIds.Count}";
+        // CR 506.2: the active player is the attacking player.
+        if (playerId != View.ViewerId) return playerId == View.ActivePlayerId ? $"Attacking with {prompt.AttackerIds.Count}" : null;
         var unblocked = prompt.AttackerIds.Where(a => !_plan.IsBlocked(a)).ToList();
         return unblocked.Count == 0 ? null : $"Taking {unblocked.Sum(a => View.FindCard(a)?.Power ?? 0)}";
     }
@@ -537,7 +543,8 @@ public sealed class BlockersController(MatchScreen screen, BlockersPrompt prompt
         // Board E: no line across the board. While any attacker is unblocked, an ember marker
         // just over your plate (pointing down at it) and "Taking N" on the plate.
         if (prompt.AttackerIds.All(_plan.IsBlocked)) yield break;
-        var tip = PlateHead(true) - new Vector2(0, 2);
+        if (PlateHead(View.ViewerId) is not Vector2 head) yield break;
+        var tip = head - new Vector2(0, 2);
         yield return new Arrow(tip - new Vector2(0, 120), tip + new Vector2(0, 34), Tokens.Ember, Shaft: false);
     }
 

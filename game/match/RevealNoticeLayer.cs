@@ -56,7 +56,7 @@ public sealed class RevealNoticeLayer(MatchScreen screen)
 
     private static void Build(ModalShell shell, RevealNotice notice, MatchViewModel vm)
     {
-        shell.Set(RevealCopy.Eyebrow(notice), RevealCopy.Title(notice, vm.ViewerId, id => id == vm.View.You.Id ? "You" : id == vm.View.Opponent.Id ? vm.View.Opponent.ShortName : null),
+        shell.Set(RevealCopy.Eyebrow(notice), RevealCopy.Title(notice, vm.ViewerId, id => id == vm.View.You.Id ? "You" : vm.View.OtherName(id) is { } other ? other : null),
             RevealCopy.Sub(notice));
         shell.Body.AddChild(ModalController.CardRow(notice.Cards.Select(c =>
             (Control)new CardTile(CardFace.FromName(c.Name, vm.Cards), Tokens.CardModal))));

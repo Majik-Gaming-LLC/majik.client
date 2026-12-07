@@ -54,6 +54,22 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   a prompt it cannot read (or a required view missing) becomes `UnknownPrompt`.
 - `Match/MatchViewBuilder.Build(state, viewerId, prompt)` → immutable `MatchView` (stack top
   first; highlights only from ids the viewer's prompt carries).
+- A match is a list of players (#190; Commander design, section 4.1). `MatchView.Players` is every
+  seat in the engine's seat order with the viewer among them: `You` (the viewer's seat), `Others`
+  (everyone else in turn order from the viewer's seat), `Player(id)`, `OtherName(id)`,
+  `HolderOf(card)`, `WithPlayer`. There is no `Opponent` and no per-"other player" field anywhere:
+  read a player by id. Two seats are a list of two, never a branch. Which other player's
+  battlefield and hand are drawn across from yours is an input, `Ui.Board.TableFocus.Shown(view,
+  pinned)` (the first other player still in the game unless one is picked): `BoardRows.Split(height,
+  shown, you)`, `BoardView.Render(view, shown, ...)`, the arena and the hidden hand take it. On the
+  match screen (`Match.Shown`, `ShowPlayer`, `Seats`, `PlateOf`, `OtherPlates`) every other player has
+  a `PlayerPlate` in the left column in turn order; the ones not shown are short (`Compact`: life
+  ring, name, status, "Show board", and the piles only while one is lit), so every player can be
+  targeted from their plate. Gallery 96-98 (three and four seats). Guards:
+  `SingleOpponentGuardTests` (Session tests: no production name for one opponent and no "first other
+  player" outside its listed files, each with a reason and an exact count) and `TableGameTests`
+  (FullGame: real three- and four-seat games on the facade; the session layer seats two until #188).
+  Not built yet: the focus following the game, the opponent strip (#191), play at a table (#192).
 - `Match/MatchViewModel` is owned by the thread that constructs it. Call `Pump()` every frame;
   it drains the session, re-snapshots once and raises `Changed` once. `Submit` never throws:
   a refusal sets `LastRejection` and keeps `CurrentPrompt`.
@@ -344,7 +360,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - The opponent's hand is a row of card backs over the top edge (`HiddenHandLayout`, at most
   seven; land-card size, 58 px showing, the count beside them), drawn under the board. A card the
   engine sends in full in that hand (`Presentation.Match.HandReveal`, `CardView.IsRevealed`, CR
-  701.20) is revealed: a face-up board node (`BoardZone.OppHand`) in its own position, named on a
+  701.20) is revealed: a face-up board node (`BoardZone.ShownHand`) in its own position, named on a
   bottom tab, hoverable and in the Tab ring, for exactly as long as the state sends it (never
   remembered from events; every revealed card is drawn, backs fill the rest up to seven). Your own
   card the opponent can see now gets a "Revealed" tag (`CardSnapshotDto.IsRevealed`, engine #3660). A
@@ -421,7 +437,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the hint says what happens ("Goblin Guide deals 2 to you"). Land rows take the spare height
   (lands up to creature size, centred, `Tokens.LandRowGap` clear of the creature rows' tags);
   with no creatures a land row also takes the empty creature row; the opponent's land row stops
-  before their hidden hand or runs below it, whichever shows more of each card (`BoardView.OppLandsLimit`). A preview
+  before their hidden hand or runs below it, whichever shows more of each card (`BoardView.ShownLandsLimit`). A preview
   of a real image shows the image alone (no P/T plaque; "Now 3/2 (printed 2/2)" under it when
   they differ). A painted modal tile or preview puts P/T at the end of its type line; a modal
   tile with a real image has the plaque inside its corner over the printed box (#26; audit rule

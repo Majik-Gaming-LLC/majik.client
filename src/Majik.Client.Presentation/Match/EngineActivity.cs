@@ -41,11 +41,11 @@ public static class EngineActivity
     {
         ArgumentNullException.ThrowIfNull(view);
         if (prompt != null && prompt.PlayerId == view.ViewerId) return null;
-        var opponent = view.Opponent;
-        if (view.Stack.Count > 0 && view.Stack[0] is { IsBeingCast: true } casting && casting.ControllerId == opponent.Id)
-            return ($"{opponent.ShortName} is casting {casting.Description}", "Choosing targets and paying costs.");
-        if (view.PriorityPlayerId is Guid holder && holder == opponent.Id)
-            return ($"{opponent.ShortName} is deciding…", view.Stack.Count > 0
+        // Whoever it is, by id: the caster of the spell being cast, then the priority holder.
+        if (view.Stack.Count > 0 && view.Stack[0] is { IsBeingCast: true } casting && view.OtherName(casting.ControllerId) is { } caster)
+            return ($"{caster} is casting {casting.Description}", "Choosing targets and paying costs.");
+        if (view.OtherName(view.PriorityPlayerId) is { } holder)
+            return ($"{holder} is deciding…", view.Stack.Count > 0
                 ? $"It may respond to {view.Stack[0].Description}."
                 : "You will be asked when you can respond.");
         return (view.PriorityPlayerId == null && activity is { Length: > 0 } a ? a : "Working…", "");

@@ -165,7 +165,7 @@ public class LayoutAuditRulesTests
         var overlay = new AuditNode("Match/Preview", AuditRole.Other, new Box(600, 0, 380, 560)) { Area = LayoutAuditRules.PreviewOverlayArea };
         var dark = new Rgba(0.8f, 0.85f, 0.9f);
         var red = Rgba.FromHex(0xbd4a2b);
-        var covered = Text("4 cards", 13, dark, red) with { Path = "Match/OppHand/count", Rect = new Box(700, 20, 60, 18) };
+        var covered = Text("4 cards", 13, dark, red) with { Path = "Match/ShownHand/count", Rect = new Box(700, 20, 60, 18) };
         var outside = covered with { Path = "Match/elsewhere", Rect = new Box(1100, 20, 60, 18) };
         var own = covered with { Path = "Match/Preview/note/label", Rect = new Box(620, 500, 300, 20) };
         Check(overlay, covered).Should().NotContain(f => f.Rule == LayoutAuditRules.TextContrast);
@@ -381,10 +381,10 @@ public class LayoutAuditRulesTests
     public void RevealedOpponentHandCard_PeeksOverTheTopEdge_ButShowsItsBottom()
     {
         // #33: a revealed card sits among the backs, only its bottom 58 px below the top edge.
-        Check(Card("r", new Box(800, -42, 72, 100), BoardZone.OppHand)).Should().BeEmpty();
-        Check(Card("r", new Box(800, -80, 72, 100), BoardZone.OppHand))
+        Check(Card("r", new Box(800, -42, 72, 100), BoardZone.ShownHand)).Should().BeEmpty();
+        Check(Card("r", new Box(800, -80, 72, 100), BoardZone.ShownHand))
             .Should().ContainSingle(f => f.Rule == LayoutAuditRules.OnScreen);
-        Check(Card("a", new Box(800, -42, 72, 100), BoardZone.OppHand), Card("b", new Box(845, -42, 72, 100), BoardZone.OppHand))
+        Check(Card("a", new Box(800, -42, 72, 100), BoardZone.ShownHand), Card("b", new Box(845, -42, 72, 100), BoardZone.ShownHand))
             .Should().NotContain(f => f.Rule == LayoutAuditRules.NoOverlap, "they overlap like the backs");
     }
 
@@ -472,7 +472,7 @@ public class LayoutAuditRulesTests
     {
         var offered = Make.Card("Goblin Guide", land: false, highlight: CardHighlight.Playable);
         var other = Make.Card("Mountain");
-        var view = Make.View() with { You = Make.View().You with { Hand = [offered, other] } };
+        var view = Make.View().WithPlayer(Make.Me, p => p with { Hand = [offered, other] });
         var allowed = LayoutAuditRules.AllowedGlows(view, Make.Priority(casts: [offered.InstanceId]));
         AuditNode Node(CardView c, CardGlow g) => Card(c.Name, new Box(10, 600, 140, 195), BoardZone.Hand, c.InstanceId)
             with { Glow = g, GlowColour = LayoutAuditRules.ColourOf(g) };
@@ -488,7 +488,7 @@ public class LayoutAuditRulesTests
     {
         // Engine #3702: DefenderIds names the planeswalker; it is cyan while an attacker waits for its defender.
         var walker = Make.Card("Chandra, Torch of Defiance", land: false) with { Types = ["Planeswalker"] };
-        var view = Make.View() with { Opponent = Make.View().Opponent with { NonLands = [walker] } };
+        var view = Make.View().WithPlayer(Make.Bot, p => p with { NonLands = [walker] });
         var attacker = Guid.NewGuid();
         var prompt = PromptClassifier.Classify(Make.Dto(nameof(DeclareAttackersCommand)) with
         {
@@ -503,7 +503,7 @@ public class LayoutAuditRulesTests
     public void ManaOnlyLand_MayNotGlow()
     {
         var land = Make.Card("Mountain", highlight: CardHighlight.Playable, activatable: [Make.Ability("Mana")]);
-        var view = Make.View() with { You = Make.View().You with { Lands = [land] } };
+        var view = Make.View().WithPlayer(Make.Me, p => p with { Lands = [land] });
         LayoutAuditRules.AllowedGlows(view, null)[land.InstanceId].Should().BeEquivalentTo([CardGlow.None]);
     }
 

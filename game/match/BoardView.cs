@@ -39,6 +39,7 @@ public partial class BoardView : Control
 
     private readonly Dictionary<Guid, CardNode> _nodes = new();
     private MatchView? _view;
+    private PlayerView _shown = PlayerView.Empty(Guid.Empty);
     private PromptModel? _prompt;
     private IBoardOverlay _overlay = NoOverlay.Instance;
     private Pass _pending;
@@ -54,23 +55,23 @@ public partial class BoardView : Control
     }
 
     public required ICardInfoService Cards { get; init; }
-    public required Control OppLands { get; init; }
+    public required Control ShownLands { get; init; }
 
-    /// <summary>Where the opponent's land row must stop (global x): the left edge of their hidden
+    /// <summary>Where the shown player's land row must stop (global x): the left edge of their hidden
     /// hand and its count, which hang over the top edge. Null: the full width.</summary>
-    public Func<float?>? OppLandsLimit { get; init; }
-    public required Control OppFront { get; init; }
+    public Func<float?>? ShownLandsLimit { get; init; }
+    public required Control ShownFront { get; init; }
     public required Control YourFront { get; init; }
     public required Control YourLands { get; init; }
     public required Control HandBand { get; init; }
 
     /// <summary>The half rows (#34) of permanents that are neither creatures nor lands, between
     /// each player's land and creature ranks; zero height while empty.</summary>
-    public Control? OppOthers { get; init; }
+    public Control? ShownOthers { get; init; }
     public Control? YourOthers { get; init; }
 
-    /// <summary>The opponent's hidden-hand row: a revealed card (CR 701.20) is a node in its box there.</summary>
-    public OppHandRow? OppHand { get; init; }
+    /// <summary>The shown player's hidden-hand row: a revealed card (CR 701.20) is a node in its box there.</summary>
+    public HiddenHandRow? ShownHand { get; init; }
     public required Control StackColumn { get; init; }
 
     /// <summary>Where a card that left the board went (a plate's grave / exile button), or null.</summary>
@@ -99,7 +100,7 @@ public partial class BoardView : Control
         Resized += () => Request(Pass.Snap);
         // A region the containers move or resize after the first layout (the stack column once
         // its caption appears, the hand band) re-places its cards.
-        foreach (var region in new[] { OppLands, OppOthers, OppFront, YourFront, YourOthers, YourLands, HandBand, StackColumn })
+        foreach (var region in new[] { ShownLands, ShownOthers, ShownFront, YourFront, YourOthers, YourLands, HandBand, StackColumn })
             if (region != null) region.ItemRectChanged += () => Request(Pass.Glide);
     }
 
@@ -113,9 +114,12 @@ public partial class BoardView : Control
     public void Pulse(Guid key) => NodeOf(key)?.PulseOnce();
 
     /// <summary>Show <paramref name="view"/>; positions settle next frame, after containers sort.</summary>
-    public void Render(MatchView view, PromptModel? prompt, IBoardOverlay overlay)
+    /// <param name="shown">The other player whose battlefield and hand are drawn across from the
+    /// viewer's (<c>Ui.Board.TableFocus</c>); the rest of the table is on the plates.</param>
+    public void Render(MatchView view, PlayerView shown, PromptModel? prompt, IBoardOverlay overlay)
     {
         _view = view;
+        _shown = shown;
         _prompt = prompt;
         _overlay = overlay;
         Request(_first ? Pass.Snap : Pass.Animate);
@@ -281,7 +285,7 @@ public partial class BoardView : Control
             tag = card.FaceDownCard != null ? "Face-down · yours to see" : "Face-down";
             colour = CardGlow.None;
         }
-        // Your card the opponent can see now (CR 701.20, from the state only).
+        // Your card another player can see now (CR 701.20, from the state only).
         if (tag == null && card.IsRevealed && zone == BoardZone.Hand)
         {
             tag = "Revealed";
@@ -300,22 +304,22 @@ public partial class BoardView : Control
 
         void Row(IReadOnlyList<CardView> cards, Control region, Vector2 size, float gap, RowAlign align, int zBase, Box? at = null)
         {
-            var compact = region == OppOthers || region == YourOthers;
+            var compact = region == ShownOthers || region == YourOthers;
             // Identical lands, and identical tokens or other permanents in the half row, pile up with a count.
-            var piles = LandOrSingle(cards, region == OppLands || region == YourLands || compact);
+            var piles = LandOrSingle(cards, region == ShownLands || region == YourLands || compact);
             var slots = piles.Select(p => new RowSlot(p.Top.Tapped && !compact, p.Count)).ToList();
             var box = at ?? BoxOf(region);
             // With no creatures, a land row also takes the empty creature row (larger lands, and
             // no ring of empty table).
             // Not across a half row or past a planeswalker in its spot: the lands would run over them (via-UI audit, #34).
-            if (region == OppLands && view.Opponent.Creatures.Count == 0 && view.Opponent.Others.Count == 0 && view.Opponent.Attackables.Count == 0) box = Union(box, BoxOf(OppFront));
+            if (region == ShownLands && _shown.Creatures.Count == 0 && _shown.Others.Count == 0 && _shown.Attackables.Count == 0) box = Union(box, BoxOf(ShownFront));
             if (region == YourLands && view.You.Creatures.Count == 0 && view.You.Others.Count == 0 && view.You.Attackables.Count == 0) box = Union(box, BoxOf(YourFront));
             // Keep the creature rows' tags ("Came in this turn" hangs under a creature) clear of
             // the land rows, which grow to fill their height.
             // With a half row between them, the tags hang into the half row's top margin instead and the
             // land row keeps its whole height (#34: lands must not shrink first).
             if (region == YourLands && view.You.Others.Count == 0) box = box with { Y = box.Y + Tokens.LandRowGap, Height = Math.Max(0, box.Height - Tokens.LandRowGap) };
-            if (region == OppLands && view.Opponent.Others.Count == 0) box = box with { Height = Math.Max(0, box.Height - Tokens.LandRowGap / 2) };
+            if (region == ShownLands && _shown.Others.Count == 0) box = box with { Height = Math.Max(0, box.Height - Tokens.LandRowGap / 2) };
             // A land pile's count hangs over its top edge: keep it off the half row's tiles and the
             // creature row's tags (badge-apart, #38).
             // A pile count under a tagged creature ("Blocking") needs a little more (badge-apart, #41).
@@ -326,7 +330,7 @@ public partial class BoardView : Control
             var tagGap = yourTagged ? Tokens.CompactTagClear : Tokens.CompactTagGap;
             if (region == YourOthers) box = box with { Y = box.Y + tagGap, Height = Math.Max(0, box.Height - tagGap) };
             var row = RowLayout.Arrange(slots, box, size.X, size.Y, gap, 0.55f, align);
-            if (region == OppLands && OppHand != null)
+            if (region == ShownLands && ShownHand != null)
             {
                 // The hidden hand hangs over the top right: the row either stops before it, or
                 // runs the full width below it. Take whichever gives the larger cards. When the
@@ -334,11 +338,11 @@ public partial class BoardView : Control
                 var origin = GetGlobalRect().Position.X;
                 (Box, RowArrangement)? Best(bool tight)
                 {
-                    OppHand.Tight = tight;
-                    if (OppLandsLimit?.Invoke() is not float limit) return null;
+                    ShownHand.Tight = tight;
+                    if (ShownLandsLimit?.Invoke() is not float limit) return null;
                     var right = limit - origin - Tokens.HiddenHandGap;
                     var beside = right < box.Right ? box with { Width = Math.Max(0, right - box.X) } : box;
-                    var drop = OppHandRow.Peek + Tokens.HiddenHandGap / 2;
+                    var drop = HiddenHandRow.Peek + Tokens.HiddenHandGap / 2;
                     var below = box with { Y = box.Y + drop, Height = Math.Max(0, box.Height - drop) };
                     var a = RowLayout.Arrange(slots, beside, size.X, size.Y, gap, 0.55f, align);
                     var b = RowLayout.Arrange(slots, below, size.X, size.Y, gap, 0.55f, align);
@@ -349,7 +353,7 @@ public partial class BoardView : Control
                     (box, row) = t;
                 else
                 {
-                    OppHand.Tight = false;
+                    ShownHand.Tight = false;
                     if (loose is { } chosen) (box, row) = chosen;
                 }
             }
@@ -363,7 +367,7 @@ public partial class BoardView : Control
                 for (var m = 0; m < pile.Count; m++)
                 {
                     var rect = m == 0 ? slot.Top : slot.Behind ?? slot.Top;
-                    if (region == YourFront || region == OppFront)
+                    if (region == YourFront || region == ShownFront)
                         rect = AttackStep.Apply(rect, CombatCopy.MarksAttacker(_overlay.Tag(pile.Members[m], BoardZone.Battlefield).Text),
                             region == YourFront, Tokens.AttackStep);
                     // A row too long even at the minimum scale overlaps evenly (RowLayout): one group.
@@ -375,26 +379,26 @@ public partial class BoardView : Control
             }
         }
 
-        // The opponent's revealed hand cards (CR 701.20), face up in their place in the hidden-hand
+        // The shown player's revealed hand cards (CR 701.20), face up in their place in the hidden-hand
         // row, only the bottom showing (named on a bottom tab), for exactly as long as the state says.
-        if (OppHand != null && OppHand.IsVisibleInTree())
+        if (ShownHand != null && ShownHand.IsVisibleInTree())
         {
-            var row = BoxOf(OppHand);
-            var r = OppHandRow.Arrange(view.Opponent.HandRevealed, row.Width, OppHand.Tight);
+            var row = BoxOf(ShownHand);
+            var r = HiddenHandRow.Arrange(_shown.HandRevealed, row.Width, ShownHand.Tight);
             for (var i = 0; i < r.Backs.Count; i++)
             {
                 if (!r.Revealed[i]) continue;
-                var card = view.Opponent.Hand[r.Indices[i]];
+                var card = _shown.Hand[r.Indices[i]];
                 var b = r.Backs[i];
                 var rect = new Box(row.X + b.X, row.Y + b.Y, b.Width, b.Height);
                 _regionOf[card.InstanceId] = rect;
-                wants.Add(new Want(card.InstanceId, card, null, BoardZone.OppHand, new Placement(rect, 0, 0), 500 + i, true, 0));
+                wants.Add(new Want(card.InstanceId, card, null, BoardZone.ShownHand, new Placement(rect, 0, 0), 500 + i, true, 0));
             }
         }
 
         // Lands take the largest size their row fits, up to creature size, centred on the table.
-        Row(view.Opponent.Lands, OppLands, Tokens.CardBattlefield, 18, RowAlign.Centre, 1000);
-        if (OppOthers != null) Row(view.Opponent.Others, OppOthers, Tokens.CardCompact, 12, RowAlign.Centre, 1500);
+        Row(_shown.Lands, ShownLands, Tokens.CardBattlefield, 18, RowAlign.Centre, 1000);
+        if (ShownOthers != null) Row(_shown.Others, ShownOthers, Tokens.CardCompact, 12, RowAlign.Centre, 1500);
         // The front rank: planeswalkers and battles (things that can be attacked, CR 506.3) in their
         // own spot at the end by the life plates (left), a clear gap, then the creatures.
         void Front(PlayerView p, Control region, int zBase)
@@ -412,8 +416,8 @@ public partial class BoardView : Control
             var x = box.X + w + Tokens.AttackableGap;
             Row(p.Creatures, region, Tokens.CardBattlefield, 18, RowAlign.Centre, zBase, box with { X = x, Width = Math.Max(0, box.Right - x) });
         }
-        if (OppOthers != null) Front(view.Opponent, OppFront, 2000);
-        else Row(view.Opponent.NonLands, OppFront, Tokens.CardBattlefield, 18, RowAlign.Centre, 2000);
+        if (ShownOthers != null) Front(_shown, ShownFront, 2000);
+        else Row(_shown.NonLands, ShownFront, Tokens.CardBattlefield, 18, RowAlign.Centre, 2000);
         if (YourOthers != null) Front(view.You, YourFront, 3000);
         else Row(view.You.NonLands, YourFront, Tokens.CardBattlefield, 18, RowAlign.Centre, 3000);
         if (YourOthers != null) Row(view.You.Others, YourOthers, Tokens.CardCompact, 12, RowAlign.Centre, 3500);
@@ -445,7 +449,7 @@ public partial class BoardView : Control
             }
 
         // The top of the stack sits beside the combat line (between the two front rows).
-        var combatLine = (BoxOf(OppFront).Bottom + BoxOf(YourFront).Y) / 2;
+        var combatLine = (BoxOf(ShownFront).Bottom + BoxOf(YourFront).Y) / 2;
         // Room is kept at the column's top for the "On the stack" caption over the highest entry.
         var column = BoxOf(StackColumn);
         // Room for the caption above and the info line (two lines, under the tag pill) below, so
@@ -489,7 +493,7 @@ public partial class BoardView : Control
             node.Visible = w.Visible;
             node.ZIndex = 0;
             Style(node, w);
-            if (w.Zone == BoardZone.OppHand)
+            if (w.Zone == BoardZone.ShownHand)
                 node.SetBottomStrip(_hoverKey != w.Key ? w.Card!.Name : null);
             else if (w.Compact)
                 // A tapped compact tile stays upright, slightly dimmed, with the tap mark (#34, owner
@@ -626,7 +630,7 @@ public partial class BoardView : Control
         node.SourceCardId = null;
         var face = CardFace.From(card, Cards);
         // In hand a card has no counters; a planeswalker's printed loyalty is on the card itself.
-        node.SetFace(w.Zone is BoardZone.Hand or BoardZone.OppHand ? face with { Counters = null } : face);
+        node.SetFace(w.Zone is BoardZone.Hand or BoardZone.ShownHand ? face with { Counters = null } : face);
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));
         node.SetLook(l.Glow, l.Dim, l.Slight);
         var (tag, colour) = TagOf(card, w.Zone);

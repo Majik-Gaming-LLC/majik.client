@@ -33,10 +33,10 @@ public partial class Match : Control
     private PreviewPanel _preview = null!;
     private Label _previewHint = null!;
     private ArenaSurface _arena = null!;
-    private Control _oppLands = null!, _yourLands = null!;
-    private Control _oppFront = null!;
+    private Control _shownLands = null!, _yourLands = null!;
+    private Control _shownFront = null!;
     private Control _yourFront = null!;
-    private Control _oppOthers = null!, _yourOthers = null!;
+    private Control _shownOthers = null!, _yourOthers = null!;
 
     // The battlefield's rows (#34, round 8): Ui.Layout.BoardRows splits the height between both
     // sides; a half row has height only while it holds tiles, and lands never shrink below readable.
@@ -47,8 +47,8 @@ public partial class Match : Control
         SideNeeds Needs(bool has) => new(new RowNeed(Tokens.FrontRowMin, Tokens.FrontRowMax),
             has ? new RowNeed(Tokens.CompactRowMin, Tokens.CompactRowMax) : RowNeed.None,
             new RowNeed(has ? Tokens.LandRowMinShared : Tokens.LandRowMin, float.MaxValue));
-        var (opp, you) = BoardRows.Split(Mathf.Max(0, height), Needs(Vm.View.Opponent.Others.Count > 0), Needs(Vm.View.You.Others.Count > 0));
-        foreach (var (others, lands, front, rows) in new[] { (_oppOthers, _oppLands, _oppFront, opp), (_yourOthers, _yourLands, _yourFront, you) })
+        var (shown, you) = BoardRows.Split(Mathf.Max(0, height), Needs(Shown.Others.Count > 0), Needs(Vm.View.You.Others.Count > 0));
+        foreach (var (others, lands, front, rows) in new[] { (_shownOthers, _shownLands, _shownFront, shown), (_yourOthers, _yourLands, _yourFront, you) })
         {
             front.CustomMinimumSize = new Vector2(0, Mathf.Floor(rows.Front));
             others.CustomMinimumSize = new Vector2(0, Mathf.Floor(rows.Others));
@@ -62,7 +62,73 @@ public partial class Match : Control
     public BoardView Board { get; private set; } = null!;
     public ActionCluster Cluster { get; private set; } = null!;
     public PlayerPlate YourPlate { get; private set; } = null!;
-    public PlayerPlate OppPlate { get; private set; } = null!;
+
+    // ── The table's players (#190) ───────────────────────────────────────
+    // The view is a list of players. Yours is the plate at the foot of the left column; every
+    // other player has a plate above it, in turn order; one of them is shown: their battlefield and
+    // hand are drawn across from yours, and their plate is the full one.
+    private readonly List<PlayerPlate> _otherPlates = new();
+    private VBoxContainer _otherColumn = null!;
+    private Guid? _pinned;
+
+    /// <summary>The other player whose side of the table is drawn across from yours
+    /// (<see cref="TableFocus"/>): the one picked with <see cref="ShowPlayer"/>, else the first in turn order.</summary>
+    public PlayerView Shown => TableFocus.Shown(Vm.View, _pinned);
+
+    /// <summary>The shown player's plate.</summary>
+    public PlayerPlate ShownPlate => PlateOf(Shown.Id) ?? _otherPlates[0];
+
+    /// <summary>Every player with their plate: you, then the other players in turn order.</summary>
+    public IEnumerable<(PlayerView Player, PlayerPlate Plate)> Seats(MatchView view)
+    {
+        yield return (view.You, YourPlate);
+        var others = view.Others;
+        for (var i = 0; i < others.Count && i < _otherPlates.Count; i++) yield return (others[i], _otherPlates[i]);
+    }
+
+    /// <summary>The plates of the other players, in turn order.</summary>
+    public IReadOnlyList<PlayerPlate> OtherPlates => _otherPlates;
+
+    /// <summary>The plate of the player with this id, or null (no such player at the table).</summary>
+    public PlayerPlate? PlateOf(Guid playerId)
+    {
+        foreach (var (player, plate) in Seats(Vm.View))
+            if (player.Id == playerId) return plate;
+        return null;
+    }
+
+    /// <summary>Draw this other player's side of the table across from yours.</summary>
+    public void ShowPlayer(Guid playerId)
+    {
+        if (Shown.Id == playerId || Vm.View.Others.All(p => p.Id != playerId)) return;
+        _pinned = playerId;
+        _preview.Show(null);
+        Redraw();
+    }
+
+    // One plate per other player (never fewer than one: the screen is built before the first snapshot).
+    private void SyncPlates(MatchView view)
+    {
+        var want = Math.Max(1, view.Others.Count);
+        while (_otherPlates.Count < want)
+        {
+            var plate = new PlayerPlate(false);
+            plate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
+            plate.ZoneClicked += OpenPile;
+            plate.ShowClicked += ShowPlayer;
+            _otherPlates.Add(plate);
+            _otherColumn.AddChild(plate);
+            if (_otherPlates.Count > 1) _columnSettling = 3;
+        }
+        while (_otherPlates.Count > want)
+        {
+            var gone = _otherPlates[^1];
+            _otherPlates.RemoveAt(_otherPlates.Count - 1);
+            _otherColumn.RemoveChild(gone);
+            gone.QueueFree();
+            _columnSettling = 3;
+        }
+    }
     public ArrowLayer Arrows { get; private set; } = null!;
 
     /// <summary>The band your hand fans across.</summary>
@@ -142,7 +208,7 @@ public partial class Match : Control
     /// <summary>The pile's button on its owner's plate.</summary>
     public ZonePile PileControl(PileRef pile)
     {
-        var plate = pile.OwnerId == Vm.View.You.Id ? YourPlate : OppPlate;
+        var plate = PlateOf(pile.OwnerId) ?? ShownPlate;
         return pile.Zone == PickHomes.Graveyard ? plate.GraveButton : plate.ExileButton;
     }
 
@@ -269,8 +335,8 @@ public partial class Match : Control
     private void LinkTabRing()
     {
         var ring = Board.TabOrder.Cast<Control>()
-            .Concat(new[] { OppPlate, YourPlate }.Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
-            .Concat(OppPlate.LitZones)
+            .Concat(_otherPlates.Append(YourPlate).Where(p => p.IsSelectable).Select(p => (Control)p.LifeRing))
+            .Concat(_otherPlates.SelectMany(p => p.LitZones))
             .Concat(YourPlate.LitZones)
             // A fan beside the live board takes its turn in the ring.
             .Concat(Fan is { Held: false, Mode: FanMode.Beside } beside ? [beside] : Array.Empty<Control>())
@@ -322,27 +388,27 @@ public partial class Match : Control
         // The arena (#27, the owner picked b2): the whole background of the match screen.
         _arena = new ArenaSurface { Still = Settings.ReduceMotion }.Full();
         AddChild(_arena);
-        _oppHand = new OppHandRow();
-        AddChild(_oppHand);
+        _shownHand = new HiddenHandRow();
+        AddChild(_shownHand);
 
-        // ── Left: opponent plate, the hover hint, your plate ────────────
+        // ── Left: the other players' plates, the hover hint, your plate ──
         // (#77: the enlarged card floats beside the hovered card, over the board.)
-        OppPlate = new PlayerPlate(false);
+        _otherColumn = VBox(14);
         YourPlate = new PlayerPlate(true);
         _previewHint = Label("Hover any card to enlarge it", V.Muted, HorizontalAlignment.Center, wrap: true);
         _previewHint.CustomMinimumSize = new Vector2(180, 0);
         var hintRoom = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
         hintRoom.AddChild(_previewHint);
-        var left = VBox(14, OppPlate, hintRoom, YourPlate, new Control().MinSize(0, 18)).MinSize(Tokens.LeftColumn, 0);
+        var left = VBox(14, _otherColumn, hintRoom, YourPlate, new Control().MinSize(0, 18)).MinSize(Tokens.LeftColumn, 0);
 
         // ── Centre: the battlefield rows and the hand band ──────────────
         Control Region(float h) => new Control { MouseFilter = MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(0, h) };
-        var oppLands = _oppLands = Region(Tokens.LandRowMin);
-        _oppFront = Region(Tokens.FrontRowMin);
+        var shownLands = _shownLands = Region(Tokens.LandRowMin);
+        _shownFront = Region(Tokens.FrontRowMin);
         _yourFront = Region(Tokens.FrontRowMin);
         var yourLands = _yourLands = Region(Tokens.LandRowMin);
         // The half rows (#34): their height only while they hold tiles (UpdateOthersRows).
-        _oppOthers = Region(0);
+        _shownOthers = Region(0);
         _yourOthers = Region(0);
         // The band starts LiftPlayable below the room's top, so a raised (playable) card reaches
         // the room's top and no higher: it never covers your lands (layout audit, no-overlap).
@@ -355,9 +421,9 @@ public partial class Match : Control
         handBand.OffsetRight = -40;
         // Row heights come from Ui.Layout.BoardRows (UpdateOthersRows); the land rows also expand to
         // take any rounding left over, so the creature rows stay next to the combat line (mockup).
-        oppLands.SizeFlagsVertical = SizeFlags.ExpandFill;
+        shownLands.SizeFlagsVertical = SizeFlags.ExpandFill;
         yourLands.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _centre = VBox(0, oppLands, _oppOthers, _oppFront, Region(Tokens.CombatGap), _yourFront, _yourOthers, yourLands, handRoom).Expand(true, true);
+        _centre = VBox(0, shownLands, _shownOthers, _shownFront, Region(Tokens.CombatGap), _yourFront, _yourOthers, yourLands, handRoom).Expand(true, true);
         Resized += () =>
         {
             CentrePlayArea();
@@ -396,17 +462,17 @@ public partial class Match : Control
         Board = new BoardView
         {
             Cards = Vm.Cards,
-            OppLands = oppLands,
-            OppFront = _oppFront,
+            ShownLands = shownLands,
+            ShownFront = _shownFront,
             YourFront = _yourFront,
             YourLands = yourLands,
             HandBand = handBand,
             StackColumn = stackRegion,
-            OppHand = _oppHand,
-            OppOthers = _oppOthers,
+            ShownHand = _shownHand,
+            ShownOthers = _shownOthers,
             YourOthers = _yourOthers,
             // The hidden hand spans the centre column from its left edge (UpdateInlay).
-            OppLandsLimit = () => _oppHand.LeftEdge(Vm.View.Opponent.HandRevealed, _centre.Size.X) is float x ? _centre.GetGlobalRect().Position.X + x : null,
+            ShownLandsLimit = () => _shownHand.LeftEdge(Shown.HandRevealed, _centre.Size.X) is float x ? _centre.GetGlobalRect().Position.X + x : null,
         }.Full();
         Board.Destination = Destination;
         Board.DrawOrigin = () => Centre(YourPlate.LibraryButton);
@@ -437,9 +503,8 @@ public partial class Match : Control
         // hover only on the next mouse move).
         ModalLayer.ChildEnteredTree += child => { if (child is not FanView { Mode: FanMode.Beside }) _preview.Show(null); };
 
-        OppPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
+        SyncPlates(Vm.View);
         YourPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
-        OppPlate.ZoneClicked += OpenPile;
         YourPlate.ZoneClicked += OpenPile;
         Cluster.Concede += () => _ = Vm.Concede();
         Cluster.TabOrderChanged += LinkTabRing;
@@ -489,7 +554,7 @@ public partial class Match : Control
 
     private Vector2? Destination(Guid id, MatchView view)
     {
-        foreach (var (player, plate) in new[] { (view.You, YourPlate), (view.Opponent, OppPlate) })
+        foreach (var (player, plate) in Seats(view))
         {
             if (player.Graveyard.Any(c => c.InstanceId == id)) return Centre(plate.GraveButton);
             if (player.Exile.Any(c => c.InstanceId == id)) return Centre(plate.ExileButton);
@@ -541,7 +606,11 @@ public partial class Match : Control
                 && e.Payload.TryGetProperty("targetIsPlayer", out var toPlayer) && toPlayer.GetBoolean()
                 && e.Payload.TryGetProperty("damageType", out var kind) && kind.GetString() is { } k && k.Contains("Combat", StringComparison.OrdinalIgnoreCase)
                 && IdOf(e, "targetInstanceId") is Guid player)
-                _arena.Hit(player == Vm.View.You.Id);
+            {
+                // Only the two sides drawn have an edge to flash.
+                if (player == Vm.View.You.Id) _arena.Hit(you: true);
+                else if (player == Shown.Id) _arena.Hit(you: false);
+            }
             switch (e.Type)
             {
                 case "SpellCounteredEvent" when IdOf(e, "stackId") is Guid stack:
@@ -572,8 +641,7 @@ public partial class Match : Control
         foreach (var cue in DamageCues.From(events))
         {
             Control? target = !cue.IsPlayer ? Board.NodeOf(cue.Target)
-                : cue.Target == Vm.View.You.Id ? YourPlate.LifeRing
-                : cue.Target == Vm.View.Opponent.Id ? OppPlate.LifeRing : null;
+                : PlateOf(cue.Target)?.LifeRing;
             if (target == null || !target.IsVisibleInTree() || Settings.ReduceMotion)
             {
                 Debug.MotionTrace.Mark("damage", null, $"{cue.Amount} damage");
@@ -676,16 +744,16 @@ public partial class Match : Control
     {
         var v = Vm.View;
         UpdateOthersRows();
-        Board.Render(v, Vm.CurrentPrompt, _controller);
+        Board.Render(v, Shown, Vm.CurrentPrompt, _controller);
         RenderPlates(v);
         // Hidden by transparency, not Visible, so the column does not shift when a stack appears.
         _stackCaption.Modulate = v.Stack.Count > 0 ? Colors.White : Colors.Transparent;
         _stackInfo.Text = v.Stack.Count == 0 ? ""
             : (v.Stack[0].IsBeingCast
-                ? $"{(v.Stack[0].ControllerId == v.ViewerId ? "You are" : $"{v.Opponent.ShortName} is")} casting {v.Stack[0].Description}"
-                : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : $"{v.Opponent.ShortName}'s")}: {v.Stack[0].Description}")
+                ? $"{(v.Stack[0].ControllerId == v.ViewerId ? "You are" : $"{v.OtherName(v.Stack[0].ControllerId) ?? "Another player"} is")} casting {v.Stack[0].Description}"
+                : $"{(v.Stack[0].ControllerId == v.ViewerId ? "Yours" : $"{v.OtherName(v.Stack[0].ControllerId) ?? "Another player"}'s")}: {v.Stack[0].Description}")
               + (v.Stack.Count > 1 ? $"\n{v.Stack.Count - 1} more behind it" : "");
-        _log.Render(Vm.Log, v.You.Name, v.Opponent.ShortName);
+        _log.Render(Vm.Log, v.You.Name, v.Others.Select(p => p.ShortName).ToList());
         Cluster.SetPhase(v.Phase, v.IsYourTurn);
         Cluster.SetRejection(Rejection);
         CallDeferred(MethodName.UpdateInlay);
@@ -703,25 +771,28 @@ public partial class Match : Control
         var v = Vm.View;
         // On the first render a card's node may not have its face yet: the view knows its name.
         if (v.FindCard(id) is { Name.Length: > 0 } card) return card.Name;
-        return id == v.You.Id ? "you" : id == v.Opponent.Id ? v.Opponent.ShortName : null;
+        return id == v.You.Id ? "you" : v.OtherName(id);
     }
 
     private void RenderPlates(MatchView v)
     {
-        OppPlate.Cards = YourPlate.Cards = Vm.Cards;
+        SyncPlates(v);
+        var shown = Shown.Id;
         // #92: a pile holding cards the prompt lets you act on is lit with their count (gold to
-        // cast, cyan to choose), for either player.
-        var (oppGrave, oppChoose) = _controller.Pile(v.Opponent.Id, PickHomes.Graveyard);
-        var (oppExile, _) = _controller.Pile(v.Opponent.Id, PickHomes.Exile);
-        var (yourGrave, yourChoose) = _controller.Pile(v.You.Id, PickHomes.Graveyard);
-        var (yourExile, _) = _controller.Pile(v.You.Id, PickHomes.Exile);
-        OppPlate.Render(v.Opponent, _controller.PlayerSelectable(v.Opponent.Id), _controller.PlayerChosen(v.Opponent.Id),
-            _controller.PlateStatus(false), hasPriority: v.PriorityPlayerId == v.Opponent.Id,
-            castableFromGrave: oppGrave.Count, castableFromExile: oppExile.Count, choose: oppChoose);
-        YourPlate.Render(v.You, _controller.PlayerSelectable(v.You.Id), _controller.PlayerChosen(v.You.Id),
-            _controller.PlateStatus(true) ?? (v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null),
-            hasPriority: v.PriorityPlayerId == v.You.Id,
-            castableFromGrave: yourGrave.Count, castableFromExile: yourExile.Count, choose: yourChoose);
+        // cast, cyan to choose), for every player.
+        foreach (var (player, plate) in Seats(v))
+        {
+            var you = player.Id == v.ViewerId;
+            var (grave, choose) = _controller.Pile(player.Id, PickHomes.Graveyard);
+            var (exile, _) = _controller.Pile(player.Id, PickHomes.Exile);
+            plate.Cards = Vm.Cards;
+            // A player whose side is not the one drawn has a short plate with a way to show it.
+            plate.Compact = !you && player.Id != shown;
+            plate.Render(player, _controller.PlayerSelectable(player.Id), _controller.PlayerChosen(player.Id),
+                _controller.PlateStatus(player.Id) ?? (you && v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null),
+                hasPriority: v.PriorityPlayerId == player.Id,
+                castableFromGrave: grave.Count, castableFromExile: exile.Count, choose: choose);
+        }
     }
 
     /// <summary>The controller's look changed (selection, hover) without a new view.</summary>
@@ -735,24 +806,37 @@ public partial class Match : Control
 
     private void UpdateInlay()
     {
-        var a = _oppFront.GetGlobalRect();
+        var a = _shownFront.GetGlobalRect();
         var b = _yourFront.GetGlobalRect();
         var c = _centre.GetGlobalRect();
         var o = _arena.GetGlobalRect().Position;
         UpdateArena(a, b, c, (a.End.Y + b.Position.Y) / 2);
         UpdateGlass();
-        // The opponent's hand over the top edge, across the battlefield column.
-        _oppHand.Position = new Vector2(c.Position.X - o.X, 0);
-        _oppHand.Size = new Vector2(c.Size.X, OppHandRow.Peek + 4);
-        _oppHand.SetHand(Vm.View.Opponent.HandRevealed);
+        // The shown player's hand over the top edge, across the battlefield column.
+        _shownHand.Position = new Vector2(c.Position.X - o.X, 0);
+        _shownHand.Size = new Vector2(c.Size.X, HiddenHandRow.Peek + 4);
+        _shownHand.SetHand(Shown.HandRevealed);
     }
 
-    private OppHandRow _oppHand = null!;
-    private FrameTint? _youDeck, _oppDeck;
+    private HiddenHandRow _shownHand = null!;
+    private FrameTint? _youDeck;
+    private readonly Dictionary<Guid, FrameTint?> _otherDecks = new();
+
+    // Another player's deck colours: the deck their plate names ("Bot — Burn"); for a table of
+    // two, else the deck the game's options hold for the other seat (a friend's, online).
+    private FrameTint? DeckOfOther(PlayerView player, MatchView v)
+    {
+        if (_otherDecks.TryGetValue(player.Id, out var known)) return known;
+        var deck = DeckOf(DeckNamed(player.Name));
+        if (deck == null && v.Others.Count == 1 && !SessionHost.Instance.Args.Has("gallery"))
+            deck = DeckOf(SessionHost.Instance.Options?.OpponentDeck);
+        if (player.Id != Guid.Empty) _otherDecks[player.Id] = deck;
+        return deck;
+    }
 
     // The arena (#27): the battlefield column as the floor, the four ranks, the plates the light
     // pools toward, whose turn it is and whether attackers are declared.
-    private void UpdateArena(Rect2 oppFront, Rect2 yourFront, Rect2 centre, float lineY)
+    private void UpdateArena(Rect2 shownFront, Rect2 yourFront, Rect2 centre, float lineY)
     {
         var v = Vm.View;
         var o = _arena.GetGlobalRect().Position;
@@ -760,16 +844,15 @@ public partial class Match : Control
         var bottom = _yourLands.GetGlobalRect().End.Y;
         var field = new Rect2(centre.Position.X - o.X, centre.Position.Y - o.Y, centre.Size.X, bottom - centre.Position.Y);
         _youDeck ??= DeckOf(SessionHost.Instance.Args.Has("gallery") ? null : SessionHost.Instance.Options?.PlayerDeck);
-        _oppDeck ??= DeckOf(SessionHost.Instance.Args.Has("gallery") ? null : SessionHost.Instance.Options?.OpponentDeck)
-            ?? DeckOf(DeckNamed(v.Opponent.Name));
-        _arena.SetIdentities(_youDeck ?? VisibleDeck(v.You), _oppDeck ?? VisibleDeck(v.Opponent));
-        var attacking = v.You.NonLands.Concat(v.Opponent.NonLands)
+        var shown = Shown;
+        _arena.SetIdentities(_youDeck ?? VisibleDeck(v.You), DeckOfOther(shown, v) ?? VisibleDeck(shown));
+        var attacking = v.You.NonLands.Concat(shown.NonLands)
             .Any(card => Majik.Client.Ui.Interaction.CombatCopy.MarksAttacker(_controller.Tag(card, BoardZone.Battlefield).Text));
-        _arena.Layout(field, lineY - o.Y, Local(_oppLands.GetGlobalRect()), Local(oppFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
-            Centre(YourPlate.LifeRing) - o, Centre(OppPlate.LifeRing) - o,
+        _arena.Layout(field, lineY - o.Y, Local(_shownLands.GetGlobalRect()), Local(shownFront), Local(yourFront), Local(_yourLands.GetGlobalRect()),
+            Centre(YourPlate.LifeRing) - o, Centre(ShownPlate.LifeRing) - o,
             new Vector2(centre.Position.X + centre.Size.X / 2 - o.X, _arena.Size.Y),
             v.You.IsActive, attacking,
-            (v.Opponent.Lands.Count == 0, v.Opponent.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
+            (shown.Lands.Count == 0, shown.NonLands.Count == 0), (v.You.Lands.Count == 0, v.You.NonLands.Count == 0));
     }
 
     // The text blocks over the arena get glass behind them (at layout, and when the preview changes).
@@ -781,7 +864,7 @@ public partial class Match : Control
 
     private IEnumerable<Rect2> GlassBlocks()
     {
-        yield return OppPlate.GetGlobalRect();
+        foreach (var plate in _otherPlates) yield return plate.GetGlobalRect();
         yield return YourPlate.GetGlobalRect();
         yield return _previewHint.GetGlobalRect();
         if (_stackCaption.Visible) yield return _stackCaption.GetGlobalRect().Merge(_stackInfo.GetGlobalRect());
@@ -789,7 +872,7 @@ public partial class Match : Control
         yield return Cluster.GetGlobalRect();
     }
 
-    // The bot's plate names its deck ("Bot — Burn"): a scripted board's opponent has a list too.
+    // The bot's plate names its deck ("Bot — Burn"): a scripted board's other player has a list too.
     private static string? DeckNamed(string plate)
     {
         var cut = plate.IndexOf(" — ", StringComparison.Ordinal);
@@ -809,8 +892,8 @@ public partial class Match : Control
             ? (info.ColorIdentity, info.TypeLine.Contains("Land", StringComparison.Ordinal))
             : ((string?)null, false)));
 
-    /// <summary>The opponent's card backs and count, global (layout audit).</summary>
-    public Rect2? HiddenHandRect => _oppHand.OccupiedGlobal;
+    /// <summary>The shown player's card backs and count, global (layout audit).</summary>
+    public Rect2? HiddenHandRect => _shownHand.OccupiedGlobal;
 
     /// <summary>The name the preview shows, or null (scenario state).</summary>
     public string? PreviewName => Fan is { } fan ? fan.PreviewName : _preview.ShownName;
@@ -949,10 +1032,9 @@ public partial class Match : Control
     /// a player's life sphere, a card or stack entry on the board, or the pile (graveyard / exile) holding the card (#148).</summary>
     public (Rect2 Rect, float Depth, Vector2? Aim)? TargetRect(Guid id, MatchView v)
     {
-        if (id == v.You.Id) return PlayerRect(YourPlate);
-        if (id == v.Opponent.Id) return PlayerRect(OppPlate);
+        if (PlateOf(id) is { } target) return PlayerRect(target);
         if (Board.RectOf(id) is Rect2 card) return (card, Majik.Client.Ui.Layout.ArrowRoute.TipDepth, null);
-        foreach (var (player, plate) in new[] { (v.You, YourPlate), (v.Opponent, OppPlate) })
+        foreach (var (player, plate) in Seats(v))
         {
             if (player.Graveyard.Any(c => c.InstanceId == id)) return (BoardRect(plate.GraveButton), 0.5f, null);
             if (player.Exile.Any(c => c.InstanceId == id)) return (BoardRect(plate.ExileButton), 0.5f, null);
@@ -975,7 +1057,7 @@ public partial class Match : Control
     public Vector2? PileCentre(Guid cardInstanceId)
     {
         var v = Vm.View;
-        foreach (var (player, plate) in new[] { (v.You, YourPlate), (v.Opponent, OppPlate) })
+        foreach (var (player, plate) in Seats(v))
         {
             if (player.Graveyard.Any(c => c.InstanceId == cardInstanceId)) return Centre(plate.GraveButton);
             if (player.Exile.Any(c => c.InstanceId == cardInstanceId)) return Centre(plate.ExileButton);
@@ -1091,10 +1173,20 @@ public partial class Match : Control
         return cards.FirstOrDefault(c => c.Zone != BoardZone.Hand) ?? cards.FirstOrDefault();
     }
 
+    private int _columnSettling;
+
     public override void _Process(double delta)
     {
         LinkTabRing();
         Reveal.Sync();
+        // A plate added or removed for another seat (#190): its wrapped labels report a taller
+        // minimum until they have their width, and the column sorted in that frame keeps the
+        // stale heights. Sort it again for a few frames, then move the glass behind its blocks.
+        if (_columnSettling > 0 && YourPlate.GetParent() is Container column)
+        {
+            column.QueueSort();
+            if (--_columnSettling == 0) Callable.From(() => { if (IsInsideTree()) UpdateGlass(); }).CallDeferred();
+        }
         if (Fan is { Held: true } held && (held.HeldFor > Tokens.FanHoldSeconds || Vm.Ended != null)) CloseFan();
         if (_endedFor < 0) return;
         _endedFor += delta;
@@ -1137,7 +1229,7 @@ public partial class Match : Control
             return;
         }
         var v = Vm.View;
-        foreach (var player in new[] { v.You, v.Opponent })
+        foreach (var player in v.Players)
         {
             if (player.Graveyard.Any(c => c.InstanceId == key)) OpenPile(player, PickHomes.Graveyard);
             else if (player.Exile.Any(c => c.InstanceId == key)) OpenPile(player, PickHomes.Exile);

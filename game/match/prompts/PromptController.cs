@@ -79,7 +79,7 @@ public abstract class PromptController : IBoardOverlay
     public virtual bool PlayerChosen(Guid playerId) => false;
 
     /// <summary>A status line for a player plate (e.g. "Taking up to 3"), or null.</summary>
-    public virtual string? PlateStatus(bool you) => null;
+    public virtual string? PlateStatus(Guid playerId) => null;
 
     public virtual IEnumerable<Arrow> Arrows() => [];
 
@@ -121,27 +121,27 @@ public abstract class PromptController : IBoardOverlay
 
     protected Vector2? CentreOf(Guid id) => Screen.Board.CentreOf(id);
 
-    protected Vector2 PlateCentre(bool you) => Screen.Centre(you ? Screen.YourPlate.LifeRing : Screen.OppPlate.LifeRing);
-
-    /// <summary>Just under a player's plate (its zone row), under the life total, in board coordinates.</summary>
-    protected Vector2 PlateFoot(bool you)
+    /// <summary>Just under a player's plate (its zone row), under the life total, in board
+    /// coordinates; null when the player has no plate.</summary>
+    protected Vector2? PlateFoot(Guid playerId)
     {
-        var plate = you ? Screen.YourPlate : Screen.OppPlate;
+        if (Screen.PlateOf(playerId) is not { } plate) return null;
         var r = plate.GetGlobalRect();
-        return new Vector2(PlateCentre(you).X, r.End.Y - Screen.Board.GetGlobalRect().Position.Y + 8);
+        return new Vector2(Screen.Centre(plate.LifeRing).X, r.End.Y - Screen.Board.GetGlobalRect().Position.Y + 8);
     }
 
-    /// <summary>Just over a player's plate, above the life total, in board coordinates.</summary>
-    protected Vector2 PlateHead(bool you)
+    /// <summary>Just over a player's plate, above the life total, in board coordinates; null when
+    /// the player has no plate.</summary>
+    protected Vector2? PlateHead(Guid playerId)
     {
-        var plate = you ? Screen.YourPlate : Screen.OppPlate;
+        if (Screen.PlateOf(playerId) is not { } plate) return null;
         var r = plate.GetGlobalRect();
-        return new Vector2(PlateCentre(you).X, r.Position.Y - Screen.Board.GetGlobalRect().Position.Y - 8);
+        return new Vector2(Screen.Centre(plate.LifeRing).X, r.Position.Y - Screen.Board.GetGlobalRect().Position.Y - 8);
     }
 
     protected string NameOf(Guid id) =>
         View.FindCard(id)?.Name
-        ?? (id == View.You.Id ? "you" : id == View.Opponent.Id ? View.Opponent.ShortName : null)
+        ?? (id == View.You.Id ? "you" : View.OtherName(id))
         ?? View.Stack.FirstOrDefault(s => s.Id == id)?.Description
         ?? "?";
 

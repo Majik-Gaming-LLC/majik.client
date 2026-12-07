@@ -339,7 +339,9 @@ public partial class ScenarioHost : Node
         o["yourTurn"] = v.IsYourTurn;
         o["stack"] = new JsonArray(v.Stack.Select(s => (JsonNode)s.Description!).ToArray());
         o["you"] = Player(v.You, true);
-        o["opponent"] = Player(v.Opponent, false);
+        // The scenario protocol's "opponent" is the other player whose side of the table is drawn
+        // (the scenarios are two-seat games: that is the one other player).
+        o["opponent"] = Player(m?.Shown ?? TableFocus.Shown(v), false);
         if (m != null)
         {
             o["headline"] = m.Cluster.Heading;
@@ -398,14 +400,18 @@ public partial class ScenarioHost : Node
     }
 
     /// <summary>Everything a player could act on, with a handle back to its control.</summary>
+    // The scenario protocol's zone words; a revealed card in the shown player's hand keeps the
+    // word the two-seat scenarios use.
+    private static string ZoneWord(BoardZone zone) => zone == BoardZone.ShownHand ? "opphand" : zone.ToString().ToLowerInvariant();
+
     private (List<ScreenNode> Nodes, List<Control> Controls) Collect()
     {
         var nodes = new List<ScreenNode>();
         var controls = new List<Control>();
         var m = Match;
         var vm = SessionHost.Instance.ViewModel;
-        var oppCards = vm == null ? new HashSet<Guid>()
-            : vm.View.Opponent.Lands.Concat(vm.View.Opponent.NonLands).Select(c => c.InstanceId).ToHashSet();
+        var shownCards = vm == null ? new HashSet<Guid>()
+            : (m?.Shown ?? TableFocus.Shown(vm.View)).Battlefield.Select(c => c.InstanceId).ToHashSet();
         var exclude = new HashSet<Control>();
         // A modal fading out (ModalShell.Close) is already gone for the player.
         static bool Closing(Node n)
@@ -433,19 +439,19 @@ public partial class ScenarioHost : Node
                 Add(n, ScreenNodeKind.Card, n.Face.Name, s => s with
                 {
                     Id = n.Key,
-                    Zone = n.Zone.ToString().ToLowerInvariant(),
-                    Owner = n.Zone == BoardZone.Battlefield ? (oppCards.Contains(n.Key) ? "opponent" : "you") : null,
+                    Zone = ZoneWord(n.Zone),
+                    Owner = n.Zone == BoardZone.Battlefield ? (shownCards.Contains(n.Key) ? "opponent" : "you") : null,
                     Glow = n.GlowKind.ToString(),
                     GlowColour = n.GlowColourName,
                     Dim = n.IsDim,
                     Tapped = n.Card?.Tapped ?? false,
                 });
             Add(m.YourPlate.LifeRing, ScreenNodeKind.Plate, "You", s => s with { Owner = "you" });
-            Add(m.OppPlate.LifeRing, ScreenNodeKind.Plate, vm?.View.Opponent.ShortName ?? "Opponent", s => s with { Owner = "opponent" });
+            Add(m.ShownPlate.LifeRing, ScreenNodeKind.Plate, vm == null ? "Opponent" : m.Shown.ShortName, s => s with { Owner = "opponent" });
             exclude.Add(m.YourPlate.LifeRing);
-            exclude.Add(m.OppPlate.LifeRing);
+            exclude.Add(m.ShownPlate.LifeRing);
             // The graveyard / exile piles: "Grave" / "Exile" (the count is not part of the name), by owner.
-            foreach (var (plate, owner) in new[] { (m.YourPlate, "you"), (m.OppPlate, "opponent") })
+            foreach (var (plate, owner) in new[] { (m.YourPlate, "you"), (m.ShownPlate, "opponent") })
                 foreach (var (pile, name) in new[] { ((BaseButton)plate.GraveButton, "Grave"), ((BaseButton)plate.ExileButton, "Exile") })
                 {
                     exclude.Add(pile);

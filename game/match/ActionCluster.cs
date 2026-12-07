@@ -53,7 +53,7 @@ public partial class ActionCluster : VBoxContainer
                 ButtonPressed = settings.PhaseStops.Contains(segment),
                 CustomMinimumSize = new Vector2(0, Tokens.PillHeight),
                 FocusMode = FocusModeEnum.All,
-                TooltipText = $"Stop at {segment.ToLowerInvariant()} on your opponent's turn even when you can only make mana",
+                TooltipText = $"Stop at {segment.ToLowerInvariant()} on another player's turn even when you can only make mana",
             };
             b.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             b.Toggled += on =>

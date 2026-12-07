@@ -190,7 +190,7 @@ public sealed class AttackPlan
     /// <summary>Every chosen attacker at its defender.</summary>
     public GameCommand Command() => _attackers.Count == 0 ? Intents.NoAttack() : Intents.Attack(Declarations);
 
-    /// <summary>Every chosen attacker attacks <paramref name="defenderId"/> (the opponent).</summary>
+    /// <summary>Every chosen attacker attacks <paramref name="defenderId"/> (the defending player picked for the declaration).</summary>
     public GameCommand Command(Guid defenderId) =>
         _attackers.Count == 0 ? Intents.NoAttack() : Intents.Attack(_attackers, defenderId);
 }

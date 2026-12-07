@@ -46,9 +46,9 @@ public static class OnlineCopy
     }
 
     /// <summary>The banner over the match, or null when nothing is wrong with the link.</summary>
-    public static string? Banner(ConnectionState state, bool isHost, string opponent, TimeSpan left) => state switch
+    public static string? Banner(ConnectionState state, bool isHost, string otherName, TimeSpan left) => state switch
     {
-        ConnectionState.Reconnecting when isHost => $"{opponent} lost connection. Waiting {Countdown(left)}",
+        ConnectionState.Reconnecting when isHost => $"{otherName} lost connection. Waiting {Countdown(left)}",
         ConnectionState.Reconnecting => $"Connection lost. Reconnecting… {Countdown(left)}",
         _ => null,
     };

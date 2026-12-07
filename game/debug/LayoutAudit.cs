@@ -50,7 +50,7 @@ public static class LayoutAudit
         if (match?.Board != null)
         {
             if (match.HiddenHandRect is { } hh)
-                nodes.Add(new AuditNode("OppHandRow", AuditRole.Other, new Box(hh.Position.X, hh.Position.Y, hh.Size.X, hh.Size.Y)) { Area = "hidden-hand" });
+                nodes.Add(new AuditNode("HiddenHandRow", AuditRole.Other, new Box(hh.Position.X, hh.Position.Y, hh.Size.X, hh.Size.Y)) { Area = "hidden-hand" });
             // #77: the floating preview, the card it previews and the action cluster (preview-clear).
             static Box B(Rect2 r) => new(r.Position.X, r.Position.Y, r.Size.X, r.Size.Y);
             nodes.Add(new AuditNode("ActionCluster", AuditRole.Other, B(match.ClusterRect)) { Area = LayoutAuditRules.ActionClusterArea });
@@ -100,11 +100,11 @@ public static class LayoutAudit
                 + Descendants(match.ModalLayer).OfType<BaseButton>().Count(b => b.IsVisibleInTree() && !b.Disabled && b.FocusMode != Control.FocusModeEnum.None)
                 + Descendants(match.ModalLayer).OfType<CardNode>().Count(c => c.IsVisibleInTree() && c.FocusMode == Control.FocusModeEnum.All)
                 + match.Board.LiveNodes.Count(n => n.IsVisibleInTree() && IsActionable(n.GlowKind) && !n.IsDim)
-                + (match.YourPlate.IsSelectable ? 1 : 0) + (match.OppPlate.IsSelectable ? 1 : 0)
+                + match.OtherPlates.Append(match.YourPlate).Count(p => p.IsSelectable)
                 // The zone fan's cards that can be chosen (#153).
                 + (match.Fan is { Held: false } fan ? fan.State().Count(c => c.Choosable) : 0)
                 // A lit graveyard / exile pile: its fan answers (a cast, or a target in it, #92).
-                + match.YourPlate.LitZones.Count() + match.OppPlate.LitZones.Count()
+                + match.OtherPlates.Append(match.YourPlate).Sum(p => p.LitZones.Count())
                 // A secondary action that answers the prompt (Cancel the cast, Pay with N chosen).
                 + match.Cluster.Secondary.Count(b => b.IsVisibleInTree() && !b.Disabled && b.Text != "Concede");
             if (p != null)

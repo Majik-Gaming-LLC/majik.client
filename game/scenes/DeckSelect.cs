@@ -311,8 +311,8 @@ public partial class DeckSelect : Control
         StartGame();
     }
 
-    /// <summary>Debug (gallery): show the opponent picker.</summary>
-    public void OpenOpponentPicker() => ChangeBotDeck();
+    /// <summary>Debug (gallery): show the bot's deck picker.</summary>
+    public void OpenBotDeckPicker() => ChangeBotDeck();
 
     /// <summary>Debug (gallery): filter by an archetype chip.</summary>
     public void FilterBy(DeckArchetype? chip) => SetChip(chip);

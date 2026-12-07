@@ -28,20 +28,20 @@ public partial class ArenaSurface : Control
             uniform float line_y;
             uniform vec4 you_a : source_color;
             uniform vec4 you_b : source_color;
-            uniform vec4 opp_a : source_color;
-            uniform vec4 opp_b : source_color;
+            uniform vec4 shown_a : source_color;
+            uniform vec4 shown_b : source_color;
             uniform vec4 centre_c : source_color;
             uniform vec4 mid_c : source_color;
             uniform vec4 edge_c : source_color;
             uniform vec4 scrim_c : source_color;
             uniform vec4 brass : source_color;
             uniform vec4 ember : source_color;
-            uniform vec2 opp_back;  uniform vec2 opp_front;   // y0, y1 of each rank
+            uniform vec2 shown_back;  uniform vec2 shown_front;   // y0, y1 of each rank
             uniform vec2 you_front; uniform vec2 you_back;
-            uniform vec2 plate_you; uniform vec2 plate_opp; uniform vec2 hand_you;
+            uniform vec2 plate_you; uniform vec2 plate_shown; uniform vec2 hand_you;
             uniform float active;          // +1 your turn, -1 theirs
             uniform float flare;           // 0..1 attackers declared
-            uniform float hit_you; uniform float hit_opp;
+            uniform float hit_you; uniform float hit_shown;
             uniform float t;
             uniform float wash; uniform float pool; uniform float line_core; uniform float line_glow; uniform float line_gain;
             uniform float band; uniform float band_edge; uniform float scrim; uniform float scrim_edge; uniform float energy;
@@ -66,12 +66,12 @@ public partial class ArenaSurface : Control
                 float gx = clamp(p.x / size.x, 0.0, 1.0);
                 const vec3 lum = vec3(0.299, 0.587, 0.114);
                 vec3 tint_you = mix(you_a.rgb, you_b.rgb, smoothstep(0.15, 0.85, gx));
-                vec3 tint_opp = mix(opp_a.rgb, opp_b.rgb, smoothstep(0.15, 0.85, gx));
+                vec3 tint_shown = mix(shown_a.rgb, shown_b.rgb, smoothstep(0.15, 0.85, gx));
                 tint_you = mix(vec3(dot(tint_you, lum)), tint_you, sat);
-                tint_opp = mix(vec3(dot(tint_opp, lum)), tint_opp, sat);
+                tint_shown = mix(vec3(dot(tint_shown, lum)), tint_shown, sat);
                 // The night is neutral: the territories carry the colour, not the teal.
                 col = mix(col, vec3(dot(col, lum)) * vec3(0.92, 0.97, 1.06), 0.75);
-                vec3 tint = mix(tint_opp, tint_you, you);
+                vec3 tint = mix(tint_shown, tint_you, you);
                 float act = you > 0.5 ? max(active, 0.0) : max(-active, 0.0);
 
                 // Glass behind each text block (plates, hint, stack text, log, action cluster): full
@@ -91,7 +91,7 @@ public partial class ArenaSurface : Control
                 float dl = abs(p.y - line_y);
                 float half_h = max(you > 0.5 ? size.y - line_y : line_y, 1.0);
                 float near = 1.0 - clamp(dl / half_h, 0.0, 1.0);
-                vec2 plate = you > 0.5 ? plate_you : plate_opp;
+                vec2 plate = you > 0.5 ? plate_you : plate_shown;
                 float pl = exp(-length(p - plate) / (size.y * 0.42));
                 float hd = you * exp(-length((p - hand_you) / vec2(size.x * 0.32, size.y * 0.28)));
                 float light = wash * (0.45 + 0.55 * near) + pool * (pl + 0.6 * hd);
@@ -99,17 +99,17 @@ public partial class ArenaSurface : Control
                 col *= 1.0 + lift * act;                     // the active player's half, a little brighter
 
                 // The ranks, edge to edge: lands at the back (darker), creatures at the front (lit).
-                float back = inrank(p, opp_back, -60.0, size.x + 60.0) + inrank(p, you_back, -60.0, size.x + 60.0);
-                float front = inrank(p, opp_front, -60.0, size.x + 60.0) + inrank(p, you_front, -60.0, size.x + 60.0);
+                float back = inrank(p, shown_back, -60.0, size.x + 60.0) + inrank(p, you_back, -60.0, size.x + 60.0);
+                float front = inrank(p, shown_front, -60.0, size.x + 60.0) + inrank(p, you_front, -60.0, size.x + 60.0);
                 col = mix(col, col * 0.78, band * 3.0 * back * mix(1.0, 0.5, glass));
                 col += tint * band * front * mix(1.0, 0.5, glass);
                 float xr = smoothstep(0.0, 48.0, p.x) * (1.0 - smoothstep(size.x - 48.0, size.x, p.x)) * mix(1.0, 0.4, glass);
-                float edges = hair(p.y, opp_back.x) + hair(p.y, opp_front.y) + hair(p.y, you_front.x) + hair(p.y, you_back.y);
+                float edges = hair(p.y, shown_back.x) + hair(p.y, shown_front.y) + hair(p.y, you_front.x) + hair(p.y, you_back.y);
                 col += brass.rgb * band_edge * 0.35 * edges * xr;
 
                 // The front line, the full width: both identities blended, brass at its heart; energy where they meet.
                 float xm = smoothstep(0.0, 48.0, p.x) * (1.0 - smoothstep(size.x - 48.0, size.x, p.x)) * mix(1.0, 0.2, glass);
-                vec3 lt = mix(mix(tint_opp, tint_you, 0.5), brass.rgb, 0.4);
+                vec3 lt = mix(mix(tint_shown, tint_you, 0.5), brass.rgb, 0.4);
                 float g = 1.0 + flare * flare_gain;
                 float core = exp(-pow(dl / line_core, 2.0));
                 float glow = exp(-dl / (line_glow * (1.0 + 0.5 * flare)));
@@ -118,7 +118,7 @@ public partial class ArenaSurface : Control
 
                 // The defending half's outer edges (the window's) flash when combat damage lands.
                 float ed = min(min(p.x, size.x - p.x), you > 0.5 ? size.y - p.y : p.y);
-                col += ember.rgb * hit_gain * exp(-ed / 26.0) * (hit_you * you + hit_opp * (1.0 - you));
+                col += ember.rgb * hit_gain * exp(-ed / 26.0) * (hit_you * you + hit_shown * (1.0 - you));
 
                 // Glass and a soft vignette at the window's edges.
                 col = mix(col, scrim_c.rgb, 0.6 * glass);
@@ -133,8 +133,8 @@ public partial class ArenaSurface : Control
     private readonly ShaderMaterial _material = new() { Shader = FloorShader };
     private readonly Tokens.ArenaLook _look;
     private readonly List<(Rect2 Rank, bool Front, bool You)> _ghosts = new();
-    private (Color A, Color B) _you = (Tokens.ArenaSteel, Tokens.ArenaSteel), _opp = (Tokens.ArenaSteel, Tokens.ArenaSteel);
-    private float _flare, _flareTarget, _hitYou, _hitOpp;
+    private (Color A, Color B) _you = (Tokens.ArenaSteel, Tokens.ArenaSteel), _shown = (Tokens.ArenaSteel, Tokens.ArenaSteel);
+    private float _flare, _flareTarget, _hitYou, _hitShown;
     private double _clock;
 
     public ArenaSurface()
@@ -166,11 +166,11 @@ public partial class ArenaSurface : Control
     private void Set(string name, Variant value) => _material.SetShaderParameter(name, value);
 
     /// <summary>Each side's deck colours (null keeps steel).</summary>
-    public void SetIdentities(FrameTint you, FrameTint opp)
+    public void SetIdentities(FrameTint you, FrameTint shown)
     {
         _you = Colours(you);
-        _opp = Colours(opp);
-        Set("you_a", _you.A); Set("you_b", _you.B); Set("opp_a", _opp.A); Set("opp_b", _opp.B);
+        _shown = Colours(shown);
+        Set("you_a", _you.A); Set("you_b", _you.B); Set("shown_a", _shown.A); Set("shown_b", _shown.B);
         _ghostLayer.QueueRedraw();
     }
 
@@ -209,26 +209,26 @@ public partial class ArenaSurface : Control
     }
 
     /// <summary>The layout (in this control's coordinates) and the state the floor reacts to.</summary>
-    public void Layout(Rect2 field, float lineY, Rect2 oppBack, Rect2 oppFront, Rect2 youFront, Rect2 youBack,
-        Vector2 plateYou, Vector2 plateOpp, Vector2 handYou, bool yourTurn, bool attacking,
-        (bool Back, bool Front) oppEmpty, (bool Back, bool Front) youEmpty)
+    public void Layout(Rect2 field, float lineY, Rect2 shownBack, Rect2 shownFront, Rect2 youFront, Rect2 youBack,
+        Vector2 plateYou, Vector2 plateShown, Vector2 handYou, bool yourTurn, bool attacking,
+        (bool Back, bool Front) shownEmpty, (bool Back, bool Front) youEmpty)
     {
         Set("size", Size);
         Set("field", new Vector4(field.Position.X, field.Position.Y, field.End.X, field.End.Y));
         Set("hand_you", handYou);
         Set("line_y", lineY);
-        Set("opp_back", new Vector2(oppBack.Position.Y, oppBack.End.Y));
-        Set("opp_front", new Vector2(oppFront.Position.Y, oppFront.End.Y));
+        Set("shown_back", new Vector2(shownBack.Position.Y, shownBack.End.Y));
+        Set("shown_front", new Vector2(shownFront.Position.Y, shownFront.End.Y));
         Set("you_front", new Vector2(youFront.Position.Y, youFront.End.Y));
         Set("you_back", new Vector2(youBack.Position.Y, youBack.End.Y));
         Set("plate_you", plateYou);
-        Set("plate_opp", plateOpp);
+        Set("plate_shown", plateShown);
         Set("active", yourTurn ? 1f : -1f);
         _flareTarget = attacking ? 1f : 0f;
         if (Still) _flare = _flareTarget;
         _ghosts.Clear();
-        if (oppEmpty.Back) _ghosts.Add((oppBack, false, false));
-        if (oppEmpty.Front) _ghosts.Add((oppFront, true, false));
+        if (shownEmpty.Back) _ghosts.Add((shownBack, false, false));
+        if (shownEmpty.Front) _ghosts.Add((shownFront, true, false));
         if (youEmpty.Front) _ghosts.Add((youFront, true, true));
         if (youEmpty.Back) _ghosts.Add((youBack, false, true));
         _ghostLayer.QueueRedraw();
@@ -239,7 +239,7 @@ public partial class ArenaSurface : Control
     {
         if (Still) return;
         if (you) _hitYou = 1f;
-        else _hitOpp = 1f;
+        else _hitShown = 1f;
     }
 
     public override void _Process(double delta)
@@ -249,10 +249,10 @@ public partial class ArenaSurface : Control
         _flare = Mathf.MoveToward(_flare, _flareTarget, flareStep);
         var hitStep = (float)(delta / Tokens.ArenaHitSeconds);
         _hitYou = Mathf.MoveToward(_hitYou, 0, hitStep);
-        _hitOpp = Mathf.MoveToward(_hitOpp, 0, hitStep);
+        _hitShown = Mathf.MoveToward(_hitShown, 0, hitStep);
         Set("flare", _flare);
         Set("hit_you", _hitYou * _hitYou);
-        Set("hit_opp", _hitOpp * _hitOpp);
+        Set("hit_shown", _hitShown * _hitShown);
         Set("t", (float)_clock);
     }
 
@@ -274,7 +274,7 @@ public partial class ArenaSurface : Control
                 if (total > rank.Size.X) continue;
                 var x = rank.Position.X + (rank.Size.X - total) / 2;
                 var y = rank.Position.Y + (rank.Size.Y - h) / 2;
-                var (a, b) = you ? arena._you : arena._opp;
+                var (a, b) = you ? arena._you : arena._shown;
                 var colour = a.Lerp(b, 0.5f).Lightened(0.35f) with { A = Tokens.ArenaGhostAlpha * arena._look.Ghost };
                 for (var i = 0; i < n; i++) Dashed(new Rect2(x + i * (w + gap), y, w, h), colour);
             }

@@ -85,24 +85,27 @@ public partial class LogPanel : PanelContainer
         _newEntries.Visible = false;
     }
 
-    public void Render(IReadOnlyList<LogEntry> log, string you, string bot)
+    /// <param name="you">The viewer's name, and <paramref name="others"/> every other player's short
+    /// name: each is coloured where a line names it.</param>
+    public void Render(IReadOnlyList<LogEntry> log, string you, IReadOnlyList<string> others)
     {
         if (log.Count == _count) return;
         _count = log.Count;
         var keep = _text.GetVScrollBar().Value;
         var lines = new List<string>();
+        string Others(string text) => others.Aggregate(text, (t, name) => Colour(t, name, Tokens.BotName));
         foreach (var section in LogSections.Of(log, ShownTurns))
         {
             if (section.Header != null)
             {
-                var header = Colour(Colour(Escape(section.Header).Replace("You's turn", "Your turn"), bot, Tokens.BotName), you, Tokens.YouName);
+                var header = Colour(Others(Escape(section.Header).Replace("You's turn", "Your turn")), you, Tokens.YouName);
                 lines.Add($"[font_size={Tokens.FontSmall}][color=#{Tokens.TextFaint.ToHtml(false)}]{header}[/color][/font_size]");
             }
             foreach (var e in section.Lines)
             {
                 var text = Escape(e.Text);
                 if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
-                text = Colour(text, bot, Tokens.BotName);
+                text = Others(text);
                 text = Colour(text, you, Tokens.YouName);
                 text = ManaBbcode.Pips(text);
                 lines.Add(e.Link is Guid link ? $"[url={link}]{text}[/url]" : text);

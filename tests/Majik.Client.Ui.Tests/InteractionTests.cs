@@ -349,7 +349,7 @@ public class InteractionTests
     {
         // Nothing glows in hand: the hint never says "click a glowing card"; it names what can be used.
         var mire = Make.Card("Bloodstained Mire");
-        var view = Make.View() is var v ? v with { You = v.You with { Lands = [mire] } } : null!;
+        var view = Make.View().WithPlayer(Make.Me, p => p with { Lands = [mire] });
         var prompt = Make.Priority(abilities: [new AbilityRefDto(mire.InstanceId, Guid.NewGuid(), "Activated")]);
         PriorityCopy.Hint(prompt, view).Should().Be("Nothing to play: pass, or use Bloodstained Mire.");
     }
@@ -366,7 +366,7 @@ public class InteractionTests
     {
         var mire = Make.Card("Bloodstained Mire");
         var bolt = new StackItemView(Guid.NewGuid(), "Spell", Make.Bot, "Lightning Bolt", false);
-        var view = Make.View(stack: [bolt]) is var v ? v with { You = v.You with { Lands = [mire] } } : null!;
+        var view = Make.View(stack: [bolt]).WithPlayer(Make.Me, p => p with { Lands = [mire] });
         var prompt = Make.Priority(abilities: [new AbilityRefDto(mire.InstanceId, Guid.NewGuid(), "Activated")]);
         PriorityCopy.Hint(prompt, view).Should().Be("Use Bloodstained Mire to respond, or pass to let it resolve.");
     }

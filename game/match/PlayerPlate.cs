@@ -24,6 +24,8 @@ public partial class PlayerPlate : VBoxContainer
     private readonly ZonePile _exile;
     private PlayerView? _player;
     private readonly Label _priority;
+    private readonly Button _show;
+    private readonly Control _zones;
     private string _ringState = "";
 
     public PlayerPlate(bool isYou)
@@ -42,7 +44,11 @@ public partial class PlayerPlate : VBoxContainer
         _priority.TooltipText = "This player is deciding what to do (CR 117)";
         _priority.MouseFilter = MouseFilterEnum.Pass;
         _priority.Visible = false;
-        var info = VBox(4, _name, _priority, _status, _pips);
+        // Only on a short plate (another player whose side of the table is not the one drawn).
+        _show = Button("Show board", V.ChipSmall, () => { if (_player != null) ShowClicked?.Invoke(_player.Id); });
+        _show.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
+        _show.Visible = false;
+        var info = VBox(4, _name, _priority, _status, _pips, _show);
         info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.CustomMinimumSize = new Vector2(110, 0);
@@ -57,13 +63,21 @@ public partial class PlayerPlate : VBoxContainer
         _grave.Pressed += () => ZoneClicked?.Invoke(_player!, "Graveyard");
         _exile = new ZonePile("Exile");
         _exile.Pressed += () => ZoneClicked?.Invoke(_player!, "Exile");
-        var zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
-        AddChild(zones);
+        _zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
+        AddChild(_zones);
         SetRing("");
     }
 
     public event Action<Guid>? LifeClicked;
     public event Action<PlayerView, string>? ZoneClicked;
+
+    /// <summary>"Show board" on a short plate: draw this player's side of the table.</summary>
+    public event Action<Guid>? ShowClicked;
+
+    /// <summary>A short plate (#190): another player whose battlefield is not the one drawn. The
+    /// life ring, name and status stay (the player can still be picked as a target); the library
+    /// and the piles show only while a pile is lit, and "Show board" brings their side up.</summary>
+    public bool Compact { get; set; }
 
     public Control LibraryButton => _library;
 
@@ -104,6 +118,9 @@ public partial class PlayerPlate : VBoxContainer
         RenderPips(player.Mana);
         _life.Disabled = false;
         _priority.Visible = hasPriority;
+        _show.Visible = Compact;
+        _show.TooltipText = $"Show {player.ShortName}'s side of the table";
+        _zones.Visible = !Compact || _grave.IsLit || _exile.IsLit;
         SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
     }
 

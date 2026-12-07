@@ -36,6 +36,6 @@ public class RevealCopyTests
     }
 
     [Fact]
-    public void AnUnknownOpponentName_ReadsYourOpponent() =>
-        RevealCopy.Title(Notice(RevealKind.Reveal, Guid.NewGuid(), "Hand"), Me, Name).Should().Be("Your opponent reveals from their hand");
+    public void AnUnknownPlayerName_ReadsAnotherPlayer() =>
+        RevealCopy.Title(Notice(RevealKind.Reveal, Guid.NewGuid(), "Hand"), Me, Name).Should().Be("Another player reveals from their hand");
 }

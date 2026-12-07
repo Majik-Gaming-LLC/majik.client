@@ -404,7 +404,7 @@ public partial class CardNode : Control
 
     private void UpdateFocusable()
     {
-        var can = !Leaving && (_keyboardFocusable ?? (_zone is BoardZone.Hand or BoardZone.OppHand || (_glowKind > CardGlow.None && !_dim)));
+        var can = !Leaving && (_keyboardFocusable ?? (_zone is BoardZone.Hand or BoardZone.ShownHand || (_glowKind > CardGlow.None && !_dim)));
         FocusMode = can ? FocusModeEnum.All : FocusModeEnum.None;
         if (!can && HasFocus()) ReleaseFocus();
     }

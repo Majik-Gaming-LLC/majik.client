@@ -210,7 +210,7 @@ public class ZoneFanTests
     public void AnEmptyPile_HasNothingToBrowse()
     {
         var t = new Table();
-        var view = t.View() is var v ? v with { You = v.You with { Exile = [] } } : null!;
+        var view = t.View() is var v ? v.WithPlayer(v.ViewerId, p => p with { Exile = [] }) : null!;
 
         ZoneFan.Browse(view, new PileRef(Me, "Exile"), null).Should().BeNull();
     }
