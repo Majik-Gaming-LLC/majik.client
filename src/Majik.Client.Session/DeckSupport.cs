@@ -20,7 +20,8 @@ public static class DeckSupport
     private static readonly ConcurrentDictionary<string, string?> Verdicts = new(StringComparer.Ordinal);
 
     /// <summary>The distinct cards of <paramref name="cardNames"/> a game would refuse, by name.
-    /// A name that is not in the card pool is reported too. Safe to call off the main thread.</summary>
+    /// A name that is not in the card pool is reported too, and each card under the name the list
+    /// gives it. Safe to call off the main thread.</summary>
     public static IReadOnlyList<UnsupportedCard> Unsupported(IEnumerable<string> cardNames)
     {
         ArgumentNullException.ThrowIfNull(cardNames);
@@ -29,7 +30,8 @@ public static class DeckSupport
         if (unknown.Count > 0)
         {
             var refused = CardPlayability.RefusedIn(unknown, CardPool.Value);
-            // The engine reports a card under the name it has in the pool, which is the name asked for.
+            // The engine answers under the name asked for (a reprint's name, a two-faced card's front
+            // face or "Front // Back"), so any deck list finds its own lines.
             var why = refused.ToDictionary(r => r.Name, r => r.Summary, StringComparer.Ordinal);
             foreach (var name in unknown) Verdicts[name] = why.GetValueOrDefault(name);
         }

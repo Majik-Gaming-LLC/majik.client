@@ -27,6 +27,27 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
             .Which.Why.Should().Be("Dash is not supported yet.");
     }
 
+    /// <summary>A deck a player types or imports (#185) names a card as its list does: a two-faced
+    /// card by its front face or by "Front // Back", a reprint by its own name. Each refused line is
+    /// reported under the name the list gives it, so <see cref="DeckRefusals"/> counts every copy; a
+    /// reprint of a playable card is not reported.</summary>
+    [Fact]
+    public void TheDeckCheck_ReportsACardUnderTheNameTheListGivesIt()
+    {
+        const string front = "Glasswing Grace";
+        const string both = "Glasswing Grace // Age-Graced Chapel";
+        string[] main = [front, front, both, "Assaultron Invader", "Plains"];
+
+        var why = DeckSupport.Unsupported(main).ToDictionary(c => c.Name, c => c.Why, StringComparer.Ordinal);
+
+        why.Should().Equal(new Dictionary<string, string>
+        {
+            [front] = "Auras are not supported yet.",
+            [both] = "Auras are not supported yet.",
+        });
+        DeckRefusals.From(main, [], why).Copies.Should().Be(3, "no refused line of the list is missed");
+    }
+
     /// <summary>Every refused card of every built-in deck has a reason a player can read: a sentence
     /// with no item number, no card name (it is shown beside the card) and no engine word. The
     /// deck screen's count is by copy, main deck and sideboard together.</summary>
