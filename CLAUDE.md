@@ -500,6 +500,20 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`GameHost.StartingSlot`; null = the seed's flip, CR 103.1). Tab ring: search, chips, visible
   tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
+  Decks that are not available (#205, engine #4886: a card is refused until every printed line is
+  proved in a real game): the screen lists every built-in deck with what the engine says is left of
+  it (`BuiltInDecks.Availabilities`, the engine's `BotDeckAvailability`; the client counts nothing
+  and hides no deck by name). `Ui.Decks.DeckOffer` is the one place that says what is offered: a deck
+  the engine marks not available is a disabled tile after the available ones (key cards dimmed, "Not
+  available yet: 25 of 60 cards are proved", the cards it waits on in the tooltip, no Tab stop) in
+  both pickers; a remembered choice that is not available falls back (`DeckOffer.Choice`); the random
+  bot deck is one of the available ones; `DeckOffer.Start` deals only available decks. With one deck
+  available both seats play it and the line above Start says so; with none Start is off and the line
+  says why. `--autoplay --deck=X` / `--bot=X` naming a deck that is not available is exit 8 (no quiet
+  swap); with neither, the screen's own choice plays. The gallery scripts availability per scene
+  (`DeckSelect.ScriptedAvailability`: 81-84 every deck, 87-87e some, one and none), so its pictures
+  do not change as cards are proved. The client never sets `GameOptions.UnprovedCardsArePlayable`
+  (`DeckAvailabilityTests`).
 - Game over (#20, `scenes/GameOver`): the result word (warm / cool blue / grey, a soft halo
   behind it), the final blow (the source card of the last damage event to the loser, ringed in the
   result's colour, "Monastery Swiftspear attacked for 4." / "Lightning Bolt dealt 3 damage."),

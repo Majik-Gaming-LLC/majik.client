@@ -24,6 +24,20 @@ public static class BuiltInDecks
     /// <summary>Card names of the deck's sideboard (wishboard); empty when it defines none.</summary>
     public static IReadOnlyList<string> GetSideboardNames(string deckName) => BotDeckCatalog.GetSideboard(deckName);
 
+    /// <summary>What the engine says is left of the deck once refused cards are taken out
+    /// (engine #4886), computed once per deck.</summary>
+    /// <exception cref="ArgumentException">Unknown deck name.</exception>
+    public static DeckAvailability Availability(string deckName)
+    {
+        var a = BotDeckAvailability.Of(deckName);
+        return new DeckAvailability(a.Archetype, a.MainDeckCards, a.PlayableCards, a.IsAvailable,
+            a.Refused.Select(r => new RefusedDeckCard(r.Name, r.Copies, r.Reason, r.NotProved)).ToList());
+    }
+
+    /// <summary>Every built-in deck's <see cref="Availability"/>, in catalog order. No deck is
+    /// left out: one the engine marks not available is listed as such.</summary>
+    public static IReadOnlyList<DeckAvailability> Availabilities() => Names.Select(Availability).ToList();
+
     /// <summary>
     /// Build the main deck's card shells (name → <see cref="ICardRepository.GetByName"/> →
     /// <see cref="DeckCardShellBuilder.Build"/>) and check it is a legal Constructed size

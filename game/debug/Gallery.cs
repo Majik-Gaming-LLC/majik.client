@@ -181,14 +181,47 @@ public partial class Gallery : Node
         // Settings in a build without Epic and in one with it (the extra button), whichever this build is.
         _ends.Add(("86-settings", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new Majik.Client.Game.Ui.SettingsModal(epicBuild: false))));
         _ends.Add(("86b-settings-epic", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new Majik.Client.Game.Ui.SettingsModal(epicBuild: true))));
-        _ends.Add(("81-deck-select", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect), null));
-        _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
+        // Deck select is scripted like every board here: which decks are available is set per
+        // scene, so the pictures do not change as the engine proves cards (#205). 81-84: every deck.
+        void Decks(Func<string, int, DeckAvailability> of)
+        {
+            Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.Names.Select(of).ToList();
+            host.ChosenDeck = "Prowess";
+            host.ChosenBotDeck = "Burn";
+            host.RandomBot = false;
+            host.DeckMode = DeckSelectMode.Bot;
+            host.GoTo(Screens.DeckSelect);
+        }
+        static DeckAvailability Whole(string deck, int i) => DeckAvailability.Whole(deck);
+        // Not available, with a count that differs per deck (0 to 48 of 60) and two cards it waits on.
+        static DeckAvailability Short(string deck, int i) => DeckAvailability.Short(deck, i * 7 % 49, 60,
+            new RefusedDeckCard("Lightning Bolt", 4, "Lightning Bolt is not proved in a game yet: line 1 not proved.", true),
+            new RefusedDeckCard("Mountain", 2, "Mountain is not proved in a game yet: line 0 not proved.", true));
+        _ends.Add(("81-deck-select", Screens.DeckSelect, () => Decks(Whole), null));
+        _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => Decks(Whole),
             n => ((Scenes.DeckSelect)n).FilterBy(Majik.Client.Presentation.Decks.DeckArchetype.Combo)));
-        _ends.Add(("83-deck-select-opponent", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
+        _ends.Add(("83-deck-select-opponent", Screens.DeckSelect, () => Decks(Whole),
             n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
         // Keyboard: Tab from the search box past the five chips to the third deck tile (the focus ring).
-        _ends.Add(("84-deck-select-keyboard", Screens.DeckSelect, () => host.GoTo(Screens.DeckSelect),
+        _ends.Add(("84-deck-select-keyboard", Screens.DeckSelect, () => Decks(Whole),
             n => GD.Print("[gallery] deck-select tab ring: " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
+        // #205: decks the engine marks not available are greyed with the reason and the count, after
+        // the available ones. The remembered choice (Prowess) is not available: the screen falls back.
+        _ends.Add(("87-deck-select-unavailable", Screens.DeckSelect,
+            () => Decks((d, i) => d is "Burn" or "Yawg" ? Whole(d, i) : Short(d, i)), null));
+        // The bot's picker: the same greyed tiles; the Random tile stays (it picks an available deck).
+        _ends.Add(("87b-deck-select-unavailable-bot", Screens.DeckSelect,
+            () => Decks((d, i) => d is "Burn" or "Yawg" ? Whole(d, i) : Short(d, i)),
+            n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
+        // One deck available: both seats play it, and the line above Start says so.
+        _ends.Add(("87c-deck-select-one-deck", Screens.DeckSelect,
+            () => Decks((d, i) => d == "Burn" ? Whole(d, i) : Short(d, i)), null));
+        // No deck available: no game, Start is off and the line says why.
+        _ends.Add(("87d-deck-select-no-deck", Screens.DeckSelect, () => Decks(Short), null));
+        // Keyboard: Tab skips the greyed tiles (search, five chips, the two available tiles, the panel).
+        _ends.Add(("87e-deck-select-unavailable-keyboard", Screens.DeckSelect,
+            () => Decks((d, i) => d is "Burn" or "Yawg" ? Whole(d, i) : Short(d, i)),
+            n => GD.Print("[gallery] deck-select tab ring (unavailable decks): " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 
