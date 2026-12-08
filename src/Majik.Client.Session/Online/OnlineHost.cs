@@ -8,10 +8,17 @@ namespace Majik.Client.Session.Online;
 
 /// <summary>What the host chose: their name and their deck.</summary>
 /// <param name="Code">A fixed join code (a lobby publishes it before hosting starts); null makes a random one.</param>
-public sealed record HostSettings(string Name, string Deck, int? Seed = null, string? Code = null);
+public sealed record HostSettings(string Name, string Deck, int? Seed = null, string? Code = null)
+{
+    /// <summary>The game's format (#183): the host's deck and the guest's are checked against it.</summary>
+    public MatchFormat Format { get; init; } = MatchFormat.Modern;
+
+    /// <summary>The decks a guest may bring; a test widens it to lists no game is offered yet.</summary>
+    internal IReadOnlyList<string> Decks { get; init; } = BuiltInDecks.Names;
+}
 
 /// <summary>A hosted game once a friend has joined: the host plays <see cref="HostSession"/>.</summary>
-public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck);
+public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, string GuestName, string GuestDeck, MatchFormat Format);
 
 /// <summary>
 /// Hosts one online game over an <see cref="IHostTransport"/> (Epic's lobby transport in the game,
@@ -43,8 +50,23 @@ public sealed class OnlineHost : IAsyncDisposable
     }
 
     /// <summary>Hosts over <paramref name="transport"/>, which the host now owns.</summary>
-    public static OnlineHost Start(HostSettings settings, IHostTransport transport, TimeProvider? time = null) =>
-        new(settings, transport, time ?? TimeProvider.System);
+    /// <exception cref="IllegalDeckException">The host's own deck is illegal in the format (the
+    /// transport is then disposed).</exception>
+    public static OnlineHost Start(HostSettings settings, IHostTransport transport, TimeProvider? time = null)
+    {
+        try { CheckHostDeck(settings.Deck, settings.Format); }
+        catch (IllegalDeckException)
+        {
+            _ = transport.DisposeAsync().AsTask();
+            throw;
+        }
+        return new(settings, transport, time ?? TimeProvider.System);
+    }
+
+    /// <summary>Throws when the host's own built-in deck is illegal in <paramref name="format"/>,
+    /// so no lobby is opened for a game that could not start.</summary>
+    public static void CheckHostDeck(string deck, MatchFormat format) =>
+        IllegalDeckException.ThrowIfIllegal(new SeatOptions("Host", deck), format);
 
     /// <summary>What peers connect through.</summary>
     public IHostTransport Transport { get; }
@@ -165,7 +187,7 @@ public sealed class OnlineHost : IAsyncDisposable
         Refused? refused;
         lock (_lock)
         {
-            refused = Handshake.Check(hello, Code, _game != null || _disposed != 0, BuildIdentity.BuildId, BuildIdentity.CardPool, BuiltInDecks.Names);
+            refused = Handshake.Check(hello, Code, _game != null || _disposed != 0, BuildIdentity.BuildId, BuildIdentity.CardPool, _settings.Decks, _settings.Format);
             if (refused == null) StartGame(hello);
         }
         if (refused != null)
@@ -178,10 +200,10 @@ public sealed class OnlineHost : IAsyncDisposable
         }
         var (game, forwarder) = (_game!, _forwarder!);
         connection.MaxFrameBytes = WireConstants.MaxGuestFrameBytes;
-        connection.TrySend(new Welcome(forwarder.GuestPlayerId, _settings.Name, _settings.Deck, _token));
+        connection.TrySend(new Welcome(forwarder.GuestPlayerId, _settings.Name, _settings.Deck, _token, _settings.Format.Id));
         forwarder.Attach(connection, inbox);
         _started.TrySetResult(new HostedGame(new HostSession(game.SessionFor(Seat.Alice), this), forwarder,
-            forwarder.OpponentName, hello.Deck));
+            forwarder.OpponentName, hello.Deck, _settings.Format));
         await TellTransportAsync(() => Transport.AdmittedAsync(peerId)).ConfigureAwait(false);
     }
 
@@ -197,7 +219,9 @@ public sealed class OnlineHost : IAsyncDisposable
         var name = Handshake.CleanName(hello.Name)!;
         var seed = _settings.Seed ?? RandomNumberGenerator.GetInt32(int.MaxValue);
         // Both seats human; nobody chose who goes first, so the seeded coin flip decides (CR 103.1).
-        _game = GameHost.Start(new GameHostOptions(new SeatOptions(_settings.Name, _settings.Deck), new SeatOptions(name, hello.Deck), seed));
+        // Both decks passed the format's check (the host's at Start, the guest's with its hello).
+        _game = GameHost.Start(new GameHostOptions(new SeatOptions(_settings.Name, _settings.Deck), new SeatOptions(name, hello.Deck), seed)
+            { Format = _settings.Format });
         _forwarder = new HostForwarder(_game, Seat.Bob, name, _token, _time);
     }
 

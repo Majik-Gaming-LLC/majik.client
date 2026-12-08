@@ -23,6 +23,9 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
   Moxfield or Archidekt text export. A list plays only when the engine accepts every card of its
   main deck and sideboard; the rest are listed with what they wait on. An imported deck plays against
   the bot and is kept until you close the game. There is no deck builder yet.
+- **Format**: Modern unless you change it with **Format** on the deck screen (Standard, Pioneer,
+  Legacy, Vintage, Pauper). A deck the format does not allow is marked with the reason and starts no
+  game. Online, the host's format counts. Commander is not offered yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
   kept as well. They live in `settings.cfg` in the Godot user folder.
@@ -121,6 +124,7 @@ Command-line switches (after `--`):
 | `--autoplay [--seed=N] [--deck=Burn] [--bot=Yawg] [--policy=active\|passive] [--games=N] [--delay-ms=40] [--timeout-s=90] [--shots=dir]` | Smoke run: walks menu, deck select, match and game over, answering every prompt with `SimplePromptAnswerer` through the real view model and scenes. Exit 0 on success; 1 exception, 2 unanswerable prompt, 3 engine fault, 4 no progress, 5 refused answers, 8 `--deck` / `--bot` names a deck that is not available (#205; with neither, deck select's own choice of available decks plays). |
 | `--autoplay --online=public\|private --host` / `--join[=invite]` `[--invite-file=path] [--fake-lobbies=N\|unavailable] [--reach] [--eos-fresh-device]` | Online through the Play online screen, every online control pressed by an injected click and the invite typed as keys. Public: the guest joins the oldest listed game. Private: the host writes its copied invite to `--invite-file` (never printed: it names a lobby id), which the guest reads. `--fake-lobbies` uses an in-memory lobby service with N games by others (or one that cannot be reached); `--reach` exits 0 once the clicked control reached the lobby screen. `--eos-fresh-device` signs in as a new Epic user with its own cache, for a second client on one PC. |
 | `--gallery --shots=dir [--only=name]` | Scripted boards for every modal and a stress board, captured as PNGs. |
+| `--autoplay --format=<id>` | Chooses the format (`modern`, `standard`, `pioneer`, `legacy`, `vintage`, `pauper`) on deck select by clicking the format button and its row; exit 8 when the decks are refused in it (#183). |
 | `--autoplay --live[=dir] --turns=N` | Renders a scripted game for N turns and saves the first screen of each prompt kind (not staged) into `docs/screenshots/live/` (never commit them: they show card art). |
 | `--freeze-cues` | Holds every event cue (countered flash, trigger pulse, casting glow) at its peak, for screenshots. |
 | `--image-dir=path` | Use another image cache folder (debug). |

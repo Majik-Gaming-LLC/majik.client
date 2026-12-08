@@ -76,7 +76,7 @@ public sealed class HandshakeTests
     private static Hello Good(string? code = null, string name = "Sam", string deck = "Burn", int protocol = WireConstants.ProtocolVersion, string? build = null) =>
         new(protocol, build ?? BuildIdentity.BuildId, BuildIdentity.CardPool, code ?? Code, name, deck);
 
-    private static Refused? Check(Hello h, bool full = false) => Handshake.Check(h, Code, full, BuildIdentity.BuildId, BuildIdentity.CardPool, Decks);
+    private static Refused? Check(Hello h, bool full = false) => Handshake.Check(h, Code, full, BuildIdentity.BuildId, BuildIdentity.CardPool, Decks, MatchFormat.Modern);
 
     [Fact]
     public void AGoodHello_IsAdmitted() => Check(Good()).Should().BeNull();
@@ -178,7 +178,7 @@ public sealed class HandshakeTests
         var guest = new Connection(link.B, time, guardFloods: false);
         var opening = Handshake.OpenAsync(guest, guest.StartInbox(), Good(), time, default);
         (await Handshake.FirstMessageAsync(host, hostInbox, time, default)).Should().BeOfType<Hello>();
-        var welcome = new Welcome(Guid.NewGuid(), "Brett", "Yawg", "token");
+        var welcome = new Welcome(Guid.NewGuid(), "Brett", "Yawg", "token", "modern");
         host.TrySend(welcome);
         (await opening.WaitAsync(TimeSpan.FromSeconds(5))).Should().Be(welcome);
         await guest.DisposeAsync();

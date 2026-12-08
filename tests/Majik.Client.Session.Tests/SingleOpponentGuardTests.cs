@@ -31,7 +31,7 @@ public sealed class SingleOpponentGuardTests
         ["game/match/ConnectionBanner.cs"] = (1, "reads IConnectionStatus.OpponentName: " + OnlineLink),
         ["game/scenes/DeckSelect.cs"] = (2, "\"Random opponent\", the bot's deck of a two-seat game: " + TwoSeatSession),
         ["game/scenes/GameOver.cs"] = (2, "reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
-        ["game/scenes/Loading.cs"] = (3, "reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
+        ["game/scenes/Loading.cs"] = (1,"reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
         ["game/scenes/Match.cs"] = (1, "reads LocalGameOptions.OpponentDeck for a table of two: " + TwoSeatSession),
     };
 

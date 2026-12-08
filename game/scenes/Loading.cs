@@ -19,11 +19,11 @@ public partial class Loading : Control
         AddChild(new TableBackground().Full());
         var o = SessionHost.Instance.Options;
         _title = Label("Shuffling up", V.Title, HorizontalAlignment.Center);
-        _sub = Label(o == null ? "" : $"{o.PlayerList?.Name ?? o.PlayerDeck} against {o.OpponentDeck}. Loading the card pool and dealing opening hands.",
+        _sub = Label(o == null ? "" : $"{Matchup(o)}. Loading the card pool and dealing opening hands.",
             V.Sub, HorizontalAlignment.Center, wrap: true).MinSize(560, 0);
         _back = Button("Back to deck select", V.Secondary, Back, 52);
         _back.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        var box = VBox(18, Label(SessionHost.Instance.Online != null ? "Play a friend" : "Play against the bot", V.Eyebrow, HorizontalAlignment.Center), _title, _sub, _back);
+        var box = VBox(18, Label(SessionHost.Instance.Online != null ? "Play a friend" : "Play against the bot", V.Eyebrow, HorizontalAlignment.Center), _title, Scrolling(_sub, 560, 320), _back);
         var centre = new CenterContainer().Full();
         centre.AddChild(box);
         AddChild(centre);
@@ -44,12 +44,18 @@ public partial class Loading : Control
         {
             var (cached, total) = images.Cached(host.ImageNames);
             var o = host.Options;
+            var matchup = o == null ? "" : Matchup(o);
             _sub.Text = cached >= total
-                ? $"{o?.PlayerList?.Name ?? o?.PlayerDeck} against {o?.OpponentDeck}. Dealing opening hands."
-                : $"{o?.PlayerList?.Name ?? o?.PlayerDeck} against {o?.OpponentDeck}. Fetching card images: {cached} of {total}"
+                ? $"{matchup}. Dealing opening hands."
+                : $"{matchup}. Fetching card images: {cached} of {total}"
                   + (host.WaitingForImages ? " (the game starts shortly either way)." : ".");
         }
     }
+
+    // The two decks, and the format when it is not the usual one (#183; a joined game's is the host's).
+    private static string Matchup(Majik.Client.Session.LocalGameOptions o) =>
+        $"{o.PlayerList?.Name ?? o.PlayerDeck} against {o.OpponentDeck}"
+        + (o.Format == Majik.Client.Session.MatchFormat.Modern ? "" : $" in {o.Format.Name}");
 
     private void Back()
     {

@@ -19,12 +19,29 @@ public sealed record DeckAvailability(
     bool IsAvailable,
     IReadOnlyList<RefusedDeckCard> Refused)
 {
+    /// <summary>Why the deck can't be played in the chosen format (#183); null for a legal deck.</summary>
+    public IllegalInFormat? Illegal { get; init; }
+
     /// <summary>A deck with nothing refused (scripted screens and tests).</summary>
     public static DeckAvailability Whole(string deck, int cards = 60) => new(deck, cards, cards, true, []);
 
     /// <summary>A deck with only <paramref name="playable"/> of its cards playable (scripted screens and tests).</summary>
     public static DeckAvailability Short(string deck, int playable, int cards = 60, params RefusedDeckCard[] refused) =>
         new(deck, cards, playable, false, refused);
+}
+
+/// <summary>A deck the engine's deck check refuses in a format (#183).</summary>
+/// <param name="Format">The format's name ("Legacy").</param>
+/// <param name="Problems">Every reason, in the engine's words; never empty.</param>
+public sealed record IllegalInFormat(string Format, IReadOnlyList<string> Problems)
+{
+    /// <summary>Null when there is no problem.</summary>
+    public static IllegalInFormat? Of(MatchFormat format, IReadOnlyList<string> problems)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        ArgumentNullException.ThrowIfNull(problems);
+        return problems.Count == 0 ? null : new IllegalInFormat(format.Name, problems);
+    }
 }
 
 /// <summary>A main-deck card a game refuses.</summary>

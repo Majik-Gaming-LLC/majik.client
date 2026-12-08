@@ -21,6 +21,7 @@ public partial class ImportDeckModal : ModalShell
 
     private readonly VBoxContainer _report;
     private readonly Action<PlayableDeck> _used;
+    private readonly MatchFormat _format;
     private Task<DeckImportResult>? _checking;
     private DeckImportResult? _result;
     private string _checkedText = "";
@@ -38,13 +39,17 @@ public partial class ImportDeckModal : ModalShell
     /// <summary>The report of the last check, in words (autoplay says why a list was refused).</summary>
     public ImportReport? Report => _result == null ? null : ImportReport.From(_result);
 
+    /// <param name="format">The format the list is checked in (#183).</param>
     /// <param name="text">The text left from the last visit.</param>
     /// <param name="typed">Told every change of the text, so it is kept.</param>
     /// <param name="used">The player takes the checked deck.</param>
-    public ImportDeckModal(Vector2 screen, string text, Action<string> typed, Action<PlayableDeck> used)
+    public ImportDeckModal(Vector2 screen, MatchFormat format, string text, Action<string> typed, Action<PlayableDeck> used)
     {
         _used = used;
-        Set("Deck import", "Import a deck list", "Paste a list from MTGO, Moxfield or Archidekt, then check it.");
+        _format = format;
+        Set("Deck import", "Import a deck list", format == MatchFormat.Modern
+            ? "Paste a list from MTGO, Moxfield or Archidekt, then check it."
+            : $"Paste a list from MTGO, Moxfield or Archidekt, then check it for {format.Name}.");
         PanelWidth = Mathf.Min(Tokens.ImportWidth, screen.X - 64);
         var height = Mathf.Min(Tokens.ImportHeight, screen.Y - Tokens.ImportChrome);
 
@@ -92,8 +97,9 @@ public partial class ImportDeckModal : ModalShell
         if (_checking != null || string.IsNullOrWhiteSpace(TextBox.Text)) return;
         var text = _checkedText = TextBox.Text;
         var scripted = ScriptedCheck;
+        var format = _format;
         _result = null;
-        _checking = Task.Run(() => scripted?.Invoke(text) ?? DeckImport.Check(text));
+        _checking = Task.Run(() => scripted?.Invoke(text) ?? DeckImport.Check(text, format));
         Say("Checking the list...");
         Enable();
     }

@@ -85,6 +85,10 @@ public partial class SessionHost : Node
     /// <summary>The bot plays a random deck, picked when the game starts.</summary>
     public bool RandomBot { get; set; }
 
+    /// <summary>The format of the games started or hosted here (#183), as chosen on deck select.
+    /// A joined game is in its host's format.</summary>
+    public MatchFormat Format { get; set; } = MatchFormat.Modern;
+
     /// <summary>Who plays first, as chosen on deck select (null = the coin flip, CR 103.1).</summary>
     public Seat? FirstSeat { get; set; }
 
@@ -379,18 +383,22 @@ public partial class SessionHost : Node
         var backend = OnlineServices.GetBackendAsync();
         var name = Settings.OnlineName;
         var deck = _onlineDeck!;
+        var format = Format;
         var code = JoinCode.New();
         var stop = new CancellationTokenSource();
         _openingStop = stop;
         _opening = Task.Run(async () =>
         {
+            // No lobby is opened for a game that could not start (#183).
+            try { OnlineHost.CheckHostDeck(deck, format); }
+            catch (IllegalDeckException ex) { throw new OnlineConnectException(ex.Message, ex); }
             var b = await backend.ConfigureAwait(false)
                 ?? throw new OnlineConnectException(OnlineServices.UnavailableReason ?? OnlineCopy.EpicUnreachable);
             LobbyHostTransport transport;
             try { transport = await LobbyHostTransport.CreateAsync(b, v, name, code, TimeProvider.System, stop.Token).ConfigureAwait(false); }
             catch (ArgumentException ex) { throw new OnlineConnectException(OnlineCopy.NameNeeded, ex); }
             catch (Exception ex) when (ex is not OperationCanceledException) { throw new OnlineConnectException(OnlineCopy.EpicUnreachable, ex); }
-            return OnlineHost.Start(new HostSettings(name, deck, Code: transport.Invite.Code), transport);
+            return OnlineHost.Start(new HostSettings(name, deck, Code: transport.Invite.Code) { Format = format }, transport);
         });
         GoTo(Screens.Lobby);
     }
@@ -446,7 +454,7 @@ public partial class SessionHost : Node
             if (started.IsCompletedSuccessfully)
             {
                 var g = started.Result;
-                BeginOnline(g.HostSession, g.Status, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, g.GuestDeck, 0));
+                BeginOnline(g.HostSession, g.Status, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, g.GuestDeck, 0) { Format = g.Format });
             }
         }
         if (Joining is { IsCompleted: true } joining)
@@ -459,7 +467,7 @@ public partial class SessionHost : Node
             {
                 var s = joining.Result;
                 _gameLink = link;
-                BeginOnline(s, s, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, s.HostDeck, 0));
+                BeginOnline(s, s, new LocalGameOptions(Settings.OnlineName, _onlineDeck!, s.HostDeck, 0) { Format = s.Format });
             }
             else
             {

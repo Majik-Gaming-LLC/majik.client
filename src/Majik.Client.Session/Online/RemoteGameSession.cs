@@ -40,6 +40,8 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
         ViewerId = welcome.GuestPlayerId;
         OpponentName = welcome.HostName;
         HostDeck = welcome.HostDeck;
+        // The protocol versions match (the handshake), so the host's format is one this build offers.
+        Format = MatchFormat.Find(welcome.Format) ?? MatchFormat.Modern;
         Time = time;
         _reconnect = reconnect;
         _grace = grace ?? WireConstants.ResumeGrace;
@@ -49,6 +51,9 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
     public Guid ViewerId { get; }
 
     public string HostDeck { get; }
+
+    /// <summary>The format the host's game is played in (#183).</summary>
+    public MatchFormat Format { get; }
 
     public ConnectionState State => (ConnectionState)Volatile.Read(ref _status);
 

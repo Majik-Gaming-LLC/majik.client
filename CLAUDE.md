@@ -536,12 +536,27 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - Deck import (#185; `Session/Import`, `Ui.Decks.ImportReport`, `ui/ImportDeckModal`): `DeckListParser`
   reads the text (MTGO, Moxfield, Archidekt, Arena layouts; a blank line is the sideboard only in an
   unmarked list of two blocks), `CardNames` finds the pool's name (either face, `A/B`, accents), and
-  `DeckImport.Check` asks the engine: `DeckCheck.Problems` (Modern until #183) and
+  `DeckImport.Check` asks the engine: `DeckCheck.Problems` (in the chosen format, #183) and
   `DeckSupport.Unsupported` for the plain words. Only a list nothing refuses, sideboard included,
   becomes a `PlayableDeck` (internal constructor): that type is the only way an imported list reaches
   `GameHost`, because a refused card put onto the battlefield by an effect is not checked again. Never
   add another way to build one, and judge no card in the client. Refused cards with the same reason are
   one group with a count. Against the bot only; the deck is held in memory. Gallery 89-89c.
+- Formats (#183; `Session/MatchFormat`, `Session/DeckLegality`): `MatchFormat.All` is the engine's
+  `GameFormat` list without the commander formats (#186), Modern unless changed; screens never use the
+  engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
+  `DeckCheck`; `FormatTests` pins the two equal): `GameHost.Start` checks every seat's deck and
+  sideboard and throws `IllegalDeckException` (all reasons) before `GameFacade.Create(format:)`; cards
+  the engine cannot play are not a matter of format and keep their own marks (#52). Some built-in lists
+  no game is offered yet break the copy limit with their sideboards: tests that deal them set
+  `SessionTestHooks.AnyDeck`. Online: the host's format goes to the guest in `Welcome` (protocol 2), the
+  guest's deck is checked with its `Hello` (`RefusalReason.IllegalDeck`) and the host's before a lobby
+  opens. Deck select: "Format: X" opens the list; an illegal deck is marked with the reason
+  (`DeckAvailability.Illegal`, `DeckOffer`), can be chosen to read every reason in "View deck list",
+  and starts no game; the bot never gets one. Under `Tokens.DeckPanelShort` the panel's curve gives
+  way to the line above Start; set it once per refresh (hiding it again after leaves the column stale). Where a card's text shows, the preview note adds "Banned
+  / Restricted / Not legal in X" (`Ui.Board.PreviewNote`). Gallery 61f, 89d-89g. `--autoplay
+  --format=<id>` chooses the format by clicks.
 - Game over (#20, `scenes/GameOver`): the result word (warm / cool blue / grey, a soft halo
   behind it), the final blow (the source card of the last damage event to the loser, ringed in the
   result's colour, "Monastery Swiftspear attacked for 4." / "Lightning Bolt dealt 3 damage."),
