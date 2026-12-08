@@ -24,9 +24,12 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
   main deck and sideboard; the rest are listed with what they wait on. An imported deck plays against
   the bot and is kept until you close the game. There is no deck builder yet.
 - **Format**: Modern unless you change it with **Format** on the deck screen (Standard, Pioneer,
-  Legacy, Vintage, Pauper). A deck the format does not allow is marked with the reason and starts no
-  game. Online, the choice applies to a game you host; a joined game uses the host's format.
-  Commander is not offered yet.
+  Legacy, Vintage, Pauper, Commander). A deck the format does not allow is marked with the reason and
+  starts no game. Online, the choice applies to a game you host; a joined game uses the host's format.
+- **Commander decks**: import a list with a Commander section (Moxfield, Archidekt) or a Magic Online
+  list with the commander in its sideboard; otherwise choose Commander and click the legendary card
+  that is the commander (two make a pair). The deck is checked as you go, and each problem names its
+  card. Commander games cannot be started yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
   kept as well. They live in `settings.cfg` in the Godot user folder.

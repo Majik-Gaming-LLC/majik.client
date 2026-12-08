@@ -338,12 +338,14 @@ public partial class Autoplay : Node
         }
         if (!_importPressed)
         {
-            if (host.ImportedDeck == null) Click(deck.ImportButton, "Import a deck list", () => { });
+            if (host.ImportedDeck == null && host.ImportedCommander == null) Click(deck.ImportButton, "Import a deck list", () => { });
             else _importPressed = true; // the next game of a run: the deck is already imported
             return;
         }
         if (!host.UseImported) return;
         if (Shot("02-deck-select")) return;
+        // A list held but not startable (a Commander deck, #186): say why instead of waiting.
+        if (deck.Blocked is { } blocked) { Fail(8, blocked); return; }
         deck.SeedBox.Text = host.Args.GetInt("seed", 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
         Click(deck.StartButton, "Start game", () => { });
         _scene = null;

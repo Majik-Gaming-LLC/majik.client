@@ -70,10 +70,23 @@ public partial class SessionHost : Node
     /// <summary>Your deck choice on the deck-select screen (kept between visits).</summary>
     public string? ChosenDeck { get; set; }
 
-    /// <summary>The deck list imported this run (#185); null until one is. Kept in memory only.</summary>
+    /// <summary>The deck list imported this run (#185); null until one is, or when the imported
+    /// deck is <see cref="ImportedCommander"/>. Kept in memory only.</summary>
     public PlayableDeck? ImportedDeck { get; set; }
 
-    /// <summary>Your deck choice is <see cref="ImportedDeck"/>, not <see cref="ChosenDeck"/>.</summary>
+    /// <summary>The imported deck with a commander (#186), legal or not, with the engine's verdict
+    /// on it; one imported deck is held, this or <see cref="ImportedDeck"/>.</summary>
+    public DeckImportResult? ImportedCommander { get; set; }
+
+    /// <summary>Hold the checked list as the imported deck, in place of the one before.</summary>
+    public void KeepImport(DeckImportResult checkedList)
+    {
+        var commander = checkedList.Format.HasCommander;
+        ImportedCommander = commander ? checkedList : null;
+        ImportedDeck = commander ? null : checkedList.Deck;
+    }
+
+    /// <summary>Your deck choice is the imported deck, not <see cref="ChosenDeck"/>.</summary>
     public bool UseImported { get; set; }
 
     /// <summary>The text left in the import box.</summary>

@@ -59,6 +59,9 @@ public sealed record ScenarioOptions
     public string OpponentDeck { get; init; } = "Burn";
     public int Seed { get; init; } = 1;
     public string? Board { get; init; }
+
+    /// <summary>Launch on deck select instead of a game.</summary>
+    public bool DeckSelect { get; init; }
     public string Size { get; init; } = "1440x900";
 
     /// <summary>Pay mana automatically (the player setting; on by default, as for a new player).</summary>
@@ -101,7 +104,9 @@ public sealed class ClientApp : IDisposable
         process.EnsureStarted(options.Size);
         var app = new ClientApp(process, test);
         app.Call("setting", new JsonObject { ["name"] = "autoPayMana", ["value"] = options.AutoPayMana });
-        if (options.Board != null)
+        if (options.DeckSelect)
+            app.Call("decks", timeout: TimeSpan.FromSeconds(90));
+        else if (options.Board != null)
             app.Call("board", new JsonObject { ["name"] = options.Board }, TimeSpan.FromSeconds(20));
         else
         {
@@ -199,6 +204,12 @@ public sealed class ClientApp : IDisposable
     public LogView Log => new(this, State.Log);
 
     public IReadOnlyList<string> Commands => State.Commands;
+
+    /// <summary>Every line of words on screen.</summary>
+    public IReadOnlyList<string> Texts => Call("texts")["texts"]!.AsArray().Select(t => (string)t!).ToList();
+
+    /// <summary>Type into the focused text box (<paramref name="replace"/>: over what is there).</summary>
+    public void Type(string text, bool replace = false) => Act("type", null, new JsonObject { ["text"] = text, ["replace"] = replace });
 
     // ── Things on screen ──────────────────────────────────────────────────
     public CardArea Hand => new(this, "hand", null);

@@ -11,14 +11,23 @@ public sealed class MatchFormat
 {
     private MatchFormat(GameFormat engine) => Engine = engine;
 
-    /// <summary>Every format a game can be set up in, Modern first (the engine's order). Commander
-    /// is left out until a deck can name its commander (#186): the engine says which formats have
-    /// one (<c>DeckRules.HasCommander</c>).</summary>
+    /// <summary>Every format a deck can be built in, Modern first (the engine's order).</summary>
     public static IReadOnlyList<MatchFormat> All { get; } =
-        Enum.GetValues<GameFormat>().Where(f => !f.DeckRules().HasCommander).Select(f => new MatchFormat(f)).ToList();
+        Enum.GetValues<GameFormat>().Select(f => new MatchFormat(f)).ToList();
 
     /// <summary>What a game is in unless said otherwise (the engine's default).</summary>
     public static MatchFormat Modern { get; } = All.Single(f => f.Engine == GameFormat.Modern);
+
+    /// <summary>CR 903 (#186): what a list that names a commander is checked in.</summary>
+    public static MatchFormat Commander { get; } = All.Single(f => f.Engine == GameFormat.Commander);
+
+    /// <summary>A deck of this format marks its commander (CR 903.3): the engine's
+    /// <c>DeckRules.HasCommander</c>.</summary>
+    public bool HasCommander => Engine.DeckRules().HasCommander;
+
+    /// <summary>Why no game can be started in this format, or null when one can. The client does
+    /// not seat commanders yet (#188).</summary>
+    public string? WhyNoGame => HasCommander ? $"{Name} games can't be started yet." : null;
 
     /// <summary>The offered format with this <see cref="Id"/>, or null.</summary>
     public static MatchFormat? Find(string? id) => All.FirstOrDefault(f => string.Equals(f.Id, id, StringComparison.Ordinal));

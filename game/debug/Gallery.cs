@@ -199,6 +199,7 @@ public partial class Gallery : Node
             host.ChosenBotDeck = "Burn";
             host.RandomBot = false;
             host.ImportedDeck = null;
+            host.ImportedCommander = null;
             host.UseImported = false;
             host.ImportText = "";
             host.Format = MatchFormat.Modern;
@@ -299,6 +300,31 @@ public partial class Gallery : Node
         _ends.Add(("89i-deck-select-online-illegal", Screens.DeckSelect, () => { Legacy(); host.DeckMode = DeckSelectMode.Online; }, null));
         _ends.Add(("89j-format-picker-online", Screens.DeckSelect, () => { Decks(Whole); host.DeckMode = DeckSelectMode.Online; },
             n => ((Scenes.DeckSelect)n).OpenFormats()));
+        // #186: a Commander deck. Scripted verdicts in the engine's words: a list with no commander
+        // section asks for one; a pair with a card outside its colour identity says which; the kept
+        // deck is the first tile and its view puts the commander first.
+        void Commander(DeckImportResult? held)
+        {
+            Decks(Whole);
+            host.Format = MatchFormat.Commander;
+            host.ImportText = string.Join('\n', "98 Mountain", "1 Rograkh, Son of Rohgahh", "1 Prava of the Steel Legion");
+            if (held == null) return;
+            host.ImportedCommander = held;
+            host.UseImported = true;
+        }
+        _ends.Add(("89k-deck-import-commander-asks", Screens.DeckSelect, () =>
+        {
+            Commander(null);
+            Majik.Client.Game.Ui.ImportDeckModal.ScriptedCheck = _ => ScriptedCommander(marked: 0);
+        }, n => ((Scenes.DeckSelect)n).OpenImport().Check()));
+        _ends.Add(("89l-deck-import-commander-pair", Screens.DeckSelect, () =>
+        {
+            Commander(null);
+            Majik.Client.Game.Ui.ImportDeckModal.ScriptedCheck = _ => ScriptedCommander(marked: 2);
+        }, n => ((Scenes.DeckSelect)n).OpenImport().Check()));
+        _ends.Add(("89m-deck-select-commander", Screens.DeckSelect, () => Commander(ScriptedCommander(marked: 1)), null));
+        _ends.Add(("89n-deck-view-commander", Screens.DeckSelect, () => Commander(ScriptedCommander(marked: 2)),
+            n => ((Scenes.DeckSelect)n).OpenHeldDeckList()));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 
@@ -317,6 +343,26 @@ public partial class Gallery : Node
         ],
         Notes: ["Maybeboard: 3 cards left out, not part of the deck."],
         Deck: null);
+
+    // A Commander list of two partners and 98 cards, with none, one or both of them marked.
+    private static DeckImportResult ScriptedCommander(int marked)
+    {
+        CommanderCard[] partners = [new("Rograkh, Son of Rohgahh", "R"), new("Prava of the Steel Legion", "W")];
+        string[] problems = marked switch
+        {
+            0 => ["no commander is named; a Commander deck has one legendary creature, Vehicle or Spacecraft as its commander, or two that are partners (CR 903.3, 702.124a)"],
+            1 => ["Prava of the Steel Legion: colour identity {W} is outside Rograkh, Son of Rohgahh's colour identity ({R}) (CR 903.5c)"],
+            _ => ["Consider: colour identity {U} is outside the combined colour identity of Rograkh, Son of Rohgahh and Prava of the Steel Legion ({W}{R}) (CR 903.5c)"],
+        };
+        return new DeckImportResult(
+            [new(97, "Mountain"), new(1, "Consider"), new(1, partners[0].Name), new(1, partners[1].Name)], [], [], [],
+            problems, [new("Prava of the Steel Legion", 1, "Not yet proved in a game")], [], Deck: null)
+        {
+            Format = MatchFormat.Commander,
+            Commanders = partners.Take(marked).ToList(),
+            Candidates = partners,
+        };
+    }
 
     // A game-over board: your life and the life of every other player at the table.
     private static MatchView Lives(MatchView v, int other, int you) =>

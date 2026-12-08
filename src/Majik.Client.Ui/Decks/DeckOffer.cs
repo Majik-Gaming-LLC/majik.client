@@ -127,6 +127,14 @@ public static class DeckOffer
 
     private static DeckStart Blocked(string why) => new(null, null, null, why);
 
+    /// <summary>No game against the bot in <paramref name="format"/> at all (#186: Commander, until
+    /// #188), whatever the decks; null when games can be started in it.</summary>
+    public static DeckStart? NoGame(MatchFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(format);
+        return format.WhyNoGame is { } why ? Blocked(why) : null;
+    }
+
     // Why no built-in deck can be dealt: the format, or cards that are not playable yet.
     private static string Nothing(IReadOnlyList<DeckAvailability> decks) =>
         decks.FirstOrDefault(d => d.IsAvailable && d.Illegal != null)?.Illegal is { } illegal

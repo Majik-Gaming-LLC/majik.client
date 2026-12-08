@@ -10,9 +10,18 @@ public sealed record DeckListLine(int Count, string Name);
 /// <param name="Name">The deck's name, when the text gives one.</param>
 /// <param name="Unreadable">Lines that are neither a card, a heading nor a comment.</param>
 /// <param name="Notes">What was read in a way the player should know (cards left out).</param>
-/// <param name="HasCommander">The list marks a commander.</param>
+/// <param name="HasCommander">The list has a commander section or category.</param>
 public sealed record ParsedDeckList(string? Name, IReadOnlyList<DeckListLine> Main, IReadOnlyList<DeckListLine> Sideboard,
-    IReadOnlyList<string> Unreadable, IReadOnlyList<string> Notes, bool HasCommander);
+    IReadOnlyList<string> Unreadable, IReadOnlyList<string> Notes, bool HasCommander)
+{
+    /// <summary>The names the list puts in its commander section, as written; they are among
+    /// <see cref="Main"/> (CR 903.5a: the commander is one of the deck's cards).</summary>
+    public IReadOnlyList<string> Commanders { get; init; } = [];
+
+    /// <summary>The names the list puts in its companion section; they are among
+    /// <see cref="Sideboard"/>.</summary>
+    public IReadOnlyList<string> Companions { get; init; } = [];
+}
 
 /// <summary>
 /// Reads the common deck list text formats (#185): MTGO <c>.txt</c> ("4 Card Name", a blank line or
@@ -29,6 +38,8 @@ public static partial class DeckListParser
     public const int MaxCards = 500;
 
     private const int MaxCopiesPerLine = 250;
+
+    internal const string NoSideboardNote = "No sideboard was read. Put a line \"Sideboard\" before the sideboard cards.";
 
     private enum Section { Main, Sideboard, Maybeboard, Tokens, Commander, Companion, About }
 
@@ -58,6 +69,8 @@ public static partial class DeckListParser
         // A list that marks its parts or groups its cards says nothing with a blank line.
         var marked = false;
         var hasCommander = false;
+        // Cards read under the current heading.
+        var inSection = 0;
 
         foreach (var raw in text.TrimStart('﻿').ReplaceLineEndings("\n").Split('\n'))
         {
@@ -66,17 +79,24 @@ public static partial class DeckListParser
             {
                 if (cardsInBlock) { block++; cardsInBlock = false; }
                 // A commander or companion section holds a card or two and ends here.
-                if (section is Section.Commander or Section.Companion or Section.About) section = Section.Main;
+                if (section == Section.About || (section is Section.Commander or Section.Companion && inSection > 0))
+                    section = Section.Main;
                 continue;
             }
 
             var comment = line.StartsWith("//", StringComparison.Ordinal) || line.StartsWith('#');
             if (Heading(line.TrimStart('/', '#').Trim()) is var (heading, isGroup))
             {
-                if (isGroup) marked = true;
+                if (isGroup)
+                {
+                    marked = true;
+                    // "Creatures" after the commander is the deck again.
+                    if (section is Section.Commander or Section.Companion) section = Section.Main;
+                }
                 else
                 {
                     section = heading;
+                    inSection = 0;
                     marked |= heading is Section.Main or Section.Sideboard;
                     hasCommander |= heading == Section.Commander;
                 }
@@ -103,6 +123,7 @@ public static partial class DeckListParser
             marked |= where == Section.Sideboard;
             hasCommander |= where == Section.Commander;
             total += count;
+            inSection++;
             cards.Add((where, new DeckListLine(count, card), block));
             if (where == Section.Main) cardsInBlock = true;
         }
@@ -119,7 +140,7 @@ public static partial class DeckListParser
         }
         else if (blocks.Count > 1)
         {
-            notes.Add("No sideboard was read. Put a line \"Sideboard\" before the sideboard cards.");
+            notes.Add(NoSideboardNote);
         }
 
         // CR 702.139a — a companion is outside the game: in a constructed deck, in the sideboard.
@@ -136,7 +157,11 @@ public static partial class DeckListParser
             if (count > 0) notes.Add($"{label}: {count} {(count == 1 ? "card" : "cards")} left out, not part of the deck.");
         }
 
-        return new ParsedDeckList(name, main.Select(c => c.Line).ToList(), side, unreadable, notes, hasCommander);
+        return new ParsedDeckList(name, main.Select(c => c.Line).ToList(), side, unreadable, notes, hasCommander)
+        {
+            Commanders = cards.Where(c => c.Section == Section.Commander).Select(c => c.Line.Name).ToList(),
+            Companions = cards.Where(c => c.Section == Section.Companion).Select(c => c.Line.Name).ToList(),
+        };
     }
 
     // "Sideboard", "SIDEBOARD:", "Creatures (12)": a section, or a group inside one.

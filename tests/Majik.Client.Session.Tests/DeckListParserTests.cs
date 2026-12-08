@@ -118,8 +118,22 @@ public class DeckListParserTests
     [Theory]
     [InlineData("Commander\n1 Krenko, Mob Boss\n\nDeck\n99 Mountain")]
     [InlineData("99x Mountain\n1x Krenko, Mob Boss [Commander{top}]")]
-    public void ACommanderSection_IsReported(string text) =>
-        DeckListParser.Parse(text).HasCommander.Should().BeTrue();
+    public void ACommanderSection_IsReported(string text)
+    {
+        var list = DeckListParser.Parse(text);
+
+        list.HasCommander.Should().BeTrue();
+        list.Commanders.Should().Equal("Krenko, Mob Boss");
+        list.Main.Sum(l => l.Count).Should().Be(100, "the commander is one of the deck's cards");
+    }
+
+    [Theory]
+    // Moxfield and Arena head the section; Archidekt may group the cards under it with no blank line.
+    [InlineData("Commander\n1 Krenko, Mob Boss (2X2) 117 *F*\n\nDeck\n99 Mountain")]
+    [InlineData("Commander (1)\n1 Krenko, Mob Boss\nLands (99)\n99 Mountain")]
+    [InlineData("Commander\n\n1 Krenko, Mob Boss\n\n99 Mountain")]
+    public void TheCommanderSection_EndsWhereTheDeckGoesOn(string text) =>
+        DeckListParser.Parse(text).Commanders.Should().Equal("Krenko, Mob Boss");
 
     [Fact]
     public void SeveralBlankLines_GroupCardsAndAreNotASideboard()

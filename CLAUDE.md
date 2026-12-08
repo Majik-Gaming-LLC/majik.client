@@ -542,9 +542,20 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `GameHost`, because a refused card put onto the battlefield by an effect is not checked again. Never
   add another way to build one, and judge no card in the client. Refused cards with the same reason are
   one group with a count. Against the bot only; the deck is held in memory. Gallery 89-89c.
+- Commander decks (#186; `DeckImport.Check(text, format, commanders)`, `Ui.Decks.CommanderCopy`,
+  `ui/CommanderPicker`, `ui/CommanderDeckModal`): a deck has a format (`DeckImportResult.Format`); a list
+  with a commander section is a Commander deck whatever was chosen. Commanders come from the list's
+  section, else (Magic Online) from one or two single legendary non-companion cards in the sideboard of a
+  deck with room for them, else the player clicks them (at most two; a third replaces the oldest). Every
+  mark and every edit of the pasted text runs the engine's `DeckCheck.Problems` again, off the main
+  thread; all its messages are shown, each naming its card. The client offers legendary cards (and
+  whatever `DeckValidator.CanBeCommander` accepts) and judges none: the engine says what is legal. A
+  Commander deck is held legal or not (`CanKeep`, `SessionHost.ImportedCommander`) so it can be marked
+  and read; it is not a `PlayableDeck` unless nothing refuses it. No Commander game starts yet (#188):
+  `MatchFormat.WhyNoGame` blocks Start, `GameHost` / `OnlineHost` throw, and the online format list
+  leaves it out. Gallery 89k-89n; UI scenarios `DeckScenarios`.
 - Formats (#183; `Session/MatchFormat`, `Session/DeckLegality`): `MatchFormat.All` is the engine's
-  `GameFormat` list without the commander formats (#186), Modern unless changed; screens never use the
-  engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
+  `GameFormat` list, Modern unless changed; screens never use the engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
   `DeckCheck`; `FormatTests` pins the two equal): `GameHost.Start` checks every seat's deck and
   sideboard and throws `IllegalDeckException` (all reasons) before `GameFacade.Create(format:)`; cards
   the engine cannot play are not a matter of format and keep their own marks (#52). Every built-in list

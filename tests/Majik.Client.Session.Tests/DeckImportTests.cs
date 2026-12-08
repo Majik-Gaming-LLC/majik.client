@@ -72,15 +72,6 @@ public class DeckImportTests
         result.Deck.Should().BeNull();
     }
 
-    [Fact]
-    public void ACommanderList_CannotBePlayedYet()
-    {
-        var result = DeckImport.Check($"Commander\n1 Krenko, Mob Boss\n\nDeck\n{PlayableText()}");
-
-        result.Problems.Should().Contain(p => p.Contains("Commander"));
-        result.Deck.Should().BeNull();
-    }
-
     [Theory]
     [InlineData("lightning bolt", "Lightning Bolt")]
     [InlineData("Wear // Tear", "Wear // Tear")]

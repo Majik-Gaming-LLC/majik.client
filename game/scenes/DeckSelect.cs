@@ -26,7 +26,9 @@ namespace Majik.Client.Game.Scenes;
 /// imported deck is the first tile. The game's format (#183) is chosen from the button beside it;
 /// a deck illegal in it is marked with the engine's reason and starts no game. Online (#219) the
 /// player has not yet said whether they host or join, so the button is the hosting format, a line
-/// says a joined game uses the host's, and an illegal deck can still be taken to join with.
+/// says a joined game uses the host's, and an illegal deck can still be taken to join with. An
+/// imported deck with a commander (#186) is held legal or not, is checked in its own format and
+/// opens <see cref="CommanderDeckModal"/>; no game starts in such a format yet (#188).
 /// </summary>
 public partial class DeckSelect : Control
 {
@@ -57,13 +59,15 @@ public partial class DeckSelect : Control
     private IllegalInFormat? _importedIllegal;
     private GridContainer _grid = null!;
     private DeckSummary? _importedSummary;
+    private DeckRefusals? _importedRefused;
 
     private static bool ForOnline => Host.DeckMode == DeckSelectMode.Online;
 
     private static string FormatText => ForOnline ? $"Hosting format: {Host.Format.Name}" : $"Format: {Host.Format.Name}";
 
     /// <summary>Your choice is the imported deck (#185): against the bot only.</summary>
-    private static bool Imported => Host is { DeckMode: DeckSelectMode.Bot, UseImported: true, ImportedDeck: not null };
+    private static bool Imported => Host is { DeckMode: DeckSelectMode.Bot, UseImported: true }
+        && (Host.ImportedDeck != null || Host.ImportedCommander != null);
 
     /// <summary>Debug (gallery, scenarios): the availability the screen shows instead of the
     /// engine's, so a scripted screen does not change as cards are proved. Null = the engine's.</summary>
@@ -121,7 +125,7 @@ public partial class DeckSelect : Control
         _yourRefused = Label("", V.Warning);
         _yourRefused.Visible = false;
         _yourRefused.MouseFilter = MouseFilterEnum.Stop; // a label shows its tooltip only when it takes the pointer
-        _viewList = Button("View deck list", null, () => { if (Imported) ShowImportedList(); else ShowDeckList(Host.ChosenDeck!); }, 44);
+        _viewList = Button("View deck list", null, ViewList, 44);
         _viewList.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _botDeck = Label("", V.ModalTitle);
         _botFacts = new DeckFacts();
@@ -187,6 +191,8 @@ public partial class DeckSelect : Control
     // format. A remembered choice that is not available any more falls back to one that is.
     private void ReadDecks()
     {
+        // A format no game can be started in is no hosting format.
+        if (ForOnline && Host.Format.WhyNoGame != null) Host.Format = MatchFormat.Modern;
         _decks = ScriptedAvailability?.Invoke() ?? BuiltInDecks.Availabilities(Host.Format);
         Host.ChosenDeck = DeckOffer.Choice(_decks, Host.ChosenDeck, "Prowess");
         Host.ChosenBotDeck = DeckOffer.BotChoice(_decks, Host.ChosenBotDeck, "Burn") ?? Host.ChosenBotDeck;
@@ -236,7 +242,7 @@ public partial class DeckSelect : Control
         modal.PanelWidth = 560;
         var rows = VBox(8).Expand();
         Button? current = null;
-        foreach (var format in MatchFormat.All)
+        foreach (var format in MatchFormat.All.Where(f => !ForOnline || f.WhyNoGame == null))
         {
             var row = Button(format.Name, V.Chip, () => { SetFormat(format); modal.Close(); _format.CallDeferred(Control.MethodName.GrabFocus); }, 44);
             row.ToggleMode = true;
@@ -376,11 +382,27 @@ public partial class DeckSelect : Control
         }
         _importedSummary = null;
         _importedIllegal = null;
-        if (Host.DeckMode != DeckSelectMode.Bot || Host.ImportedDeck is not { } deck) return;
-        _importedSummary = DeckSummary.From(deck.Name, deck.Main, CardInfoService.Shared);
-        // The list was checked in the format of the day it was imported; the format may have changed.
-        _importedIllegal = IllegalInFormat.Of(Host.Format, DeckLegality.Problems(deck.Main, deck.Sideboard, Host.Format));
-        var tile = DeckTile.ForImport(deck, _importedSummary, ChooseImported, _importedIllegal);
+        _importedRefused = null;
+        if (Host.DeckMode != DeckSelectMode.Bot) return;
+        DeckTile tile;
+        if (Host.ImportedCommander is { } commander)
+        {
+            // Checked in its own format (#186), whatever the game's is.
+            var cards = commander.Main.SelectMany(l => Enumerable.Repeat(l.Name, l.Count)).ToList();
+            _importedSummary = DeckSummary.From(commander.Name, cards, CardInfoService.Shared);
+            _importedIllegal = IllegalInFormat.Of(commander.Format, commander.Illegalities);
+            _importedRefused = commander.Refused.Count == 0 ? null
+                : new DeckRefusals(commander.Refused.Select(r => new RefusedEntry(r.Copies, r.Name, r.Why)).ToList());
+            tile = DeckTile.ForCommander(commander, _importedSummary, ChooseImported, _importedIllegal, _importedRefused);
+        }
+        else
+        {
+            if (Host.ImportedDeck is not { } deck) return;
+            _importedSummary = DeckSummary.From(deck.Name, deck.Main, CardInfoService.Shared);
+            // The list was checked in the format of the day it was imported; the format may have changed.
+            _importedIllegal = IllegalInFormat.Of(Host.Format, DeckLegality.Problems(deck.Main, deck.Sideboard, Host.Format));
+            tile = DeckTile.ForImport(deck, _importedSummary, ChooseImported, _importedIllegal);
+        }
         tile.ButtonPressed = Host.UseImported;
         _tiles.Insert(0, tile);
         _grid.AddChild(tile);
@@ -390,9 +412,13 @@ public partial class DeckSelect : Control
     /// <summary>Open the import box (#185).</summary>
     public ImportDeckModal OpenImport()
     {
-        var modal = new ImportDeckModal(GetViewportRect().Size, Host.Format, Host.ImportText, text => Host.ImportText = text, deck =>
+        // The commander marked on the list last held is kept while the box still holds that list.
+        var marks = Host.ImportedCommander is { } held && held.Text == Host.ImportText
+            ? held.Commanders.Select(c => c.Name).ToList()
+            : null;
+        var modal = new ImportDeckModal(GetViewportRect().Size, Host.Format, Host.ImportText, marks, text => Host.ImportText = text, checkedList =>
         {
-            Host.ImportedDeck = deck;
+            Host.KeepImport(checkedList);
             Host.UseImported = true;
             ShowImportedTile();
             _search.Text = "";
@@ -455,10 +481,18 @@ public partial class DeckSelect : Control
         var notice = plan.Blocked ?? plan.Notice ?? "";
         // That line must not push the buttons off a short window: the curve gives way to it.
         var tight = notice.Length > 0 && IsInsideTree() && GetViewportRect().Size.Y < Tokens.DeckPanelShort;
-        if (Imported)
+        if (Imported && Host.ImportedCommander is { } commander)
+        {
+            _yourDeck.Text = commander.Name;
+            _yourFacts.Set(commander.CommanderColours, commander.Format.Name);
+            _yourCounts.Text = $"{CommanderCopy.Names(commander)}\n{_importedSummary?.CountsLine}";
+            _yourCurve.Set(tight ? null : _importedSummary?.Curve);
+            ShowMark(_importedIllegal, _importedRefused);
+        }
+        else if (Imported)
         {
             _yourDeck.Text = Host.ImportedDeck!.Name;
-            _yourFacts.Set(_importedSummary?.Colours, null);
+            _yourFacts.Set(_importedSummary?.Colours, profile: null);
             _yourCounts.Text = _importedSummary?.CountsLine ?? "";
             _yourCurve.Set(tight ? null : _importedSummary?.Curve);
             // A list with a refused card is never imported; the format can still be changed after.
@@ -516,6 +550,7 @@ public partial class DeckSelect : Control
     /// <summary>What Start does with the choices as they stand.</summary>
     private DeckStart Plan(int seed) => Host.DeckMode == DeckSelectMode.Online
         ? DeckOffer.StartOnline(_decks, Host.ChosenDeck)
+        : DeckOffer.NoGame(Imported && Host.ImportedCommander is { } commander ? commander.Format : Host.Format) is { } none ? none
         : Imported ? DeckOffer.StartImported(_decks, Host.ChosenBotDeck, Host.RandomBot, seed, _importedIllegal)
         : DeckOffer.Start(_decks, Host.ChosenDeck, Host.ChosenBotDeck, Host.RandomBot, seed, BuiltInDecks.Label);
 
@@ -545,6 +580,26 @@ public partial class DeckSelect : Control
         // Focus the current choice, so Enter keeps it and arrows move from it.
         var current = grid.GetChildren().OfType<DeckTile>().FirstOrDefault(t => t.ButtonPressed) ?? random;
         current.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private void ViewList()
+    {
+        if (!Imported) ShowDeckList(Host.ChosenDeck!);
+        else if (Host.ImportedCommander != null) ShowCommanderList();
+        else ShowImportedList();
+    }
+
+    // The commander first (#186); a card marked there is checked at once and the tile follows.
+    private void ShowCommanderList()
+    {
+        var modal = new CommanderDeckModal(GetViewportRect().Size, Host.ImportedCommander!, changed =>
+        {
+            Host.KeepImport(changed);
+            ShowImportedTile();
+            Filter();
+            Refresh();
+        });
+        AddChild(modal);
     }
 
     private void ShowImportedList()
@@ -653,6 +708,14 @@ public partial class DeckSelect : Control
     /// <summary>Debug (gallery): open the chosen deck's list.</summary>
     public void OpenChosenDeckList() => ShowDeckList(Host.ChosenDeck!);
 
+    /// <summary>Debug (gallery): "View deck list" for whatever is chosen, an imported deck too.</summary>
+    public void OpenHeldDeckList() => ViewList();
+
+    /// <summary>Debug (scenarios): the deck lists are read and no open box is checking a list.</summary>
+    public bool Settled => Loaded
+        && !GetChildren().OfType<ImportDeckModal>().Any(m => m.Busy)
+        && !GetChildren().OfType<CommanderDeckModal>().Any(m => m.Busy);
+
     /// <summary>Debug (gallery): show the bot's deck picker.</summary>
     public void OpenBotDeckPicker() => ChangeBotDeck();
 
@@ -727,6 +790,22 @@ public partial class DeckTile : Button
 
     // No game starts with it: not available, or illegal in the format (#183).
     private readonly bool _refusedDeck;
+
+    /// <summary>The tile of an imported deck with a commander (#186): the commander first among its
+    /// cards, its colour identity as the pips, and what the engine says against it.</summary>
+    public static DeckTile ForCommander(DeckImportResult deck, DeckSummary summary, Action onPressed,
+        IllegalInFormat? illegal, DeckRefusals? refused)
+    {
+        var commanders = deck.Commanders.Select(c => c.Name).ToList();
+        var cards = commanders.Concat(summary.Entries.Where(e => !commanders.Contains(e.Name))
+            .OrderBy(e => e.IsLand).ThenByDescending(e => e.Count).Select(e => e.Name)).Take(3).ToList();
+        var availability = illegal == null ? null : DeckAvailability.Whole(LocalGameOptions.ImportedDeck, summary.CardCount) with { Illegal = illegal };
+        var tile = new DeckTile(LocalGameOptions.ImportedDeck, onPressed, availability,
+            imported: (deck.Name, cards, CommanderCopy.Names(deck)));
+        tile.SetSummary(summary, refused);
+        tile._facts.Set(deck.CommanderColours, deck.Format.Name);
+        return tile;
+    }
 
     /// <summary>The tile of an imported deck (#185): its name, three of its cards, its counts.</summary>
     public static DeckTile ForImport(PlayableDeck deck, DeckSummary summary, Action onPressed, IllegalInFormat? illegal = null)
@@ -868,6 +947,13 @@ public partial class DeckFacts : HBoxContainer
         _pips.SetCost(colours == null ? "" : colours.Length == 0 ? "{C}" : string.Concat(colours.Select(c => $"{{{c}}}")));
         _tag.Text = profile?.Archetype.ToString() ?? "";
         _tag.ThemeTypeVariation = V.Eyebrow;
+    }
+
+    /// <summary>Pips for <paramref name="colours"/> and a word beside them ("Commander").</summary>
+    public void Set(string colours, string tag)
+    {
+        Set(colours, profile: null);
+        _tag.Text = tag;
     }
 
     public void SetText(string text)
