@@ -127,9 +127,17 @@ public static class DeckImport
         {
             // A format with no sideboard needs no advice on writing one.
             notes.Remove(DeckListParser.NoSideboardNote);
-            var listed = parsed.Commanders.Count > 0
-                ? parsed.Commanders.Select(PoolName).ToList()
-                : FromSideboard(main, side, parsed.Companions.Select(PoolName).ToList(), chosen, notes);
+            var fromSideboard = parsed.Commanders.Count == 0
+                ? FromSideboard(main, side, parsed.Companions.Select(PoolName).ToList(), chosen)
+                : [];
+            var listed = parsed.Commanders.Count > 0 ? parsed.Commanders.Select(PoolName).ToList() : fromSideboard;
+            // A section nothing ends holds the whole deck: no card of it is taken as the commander.
+            var inSection = listed.Distinct(StringComparer.OrdinalIgnoreCase).Count();
+            if (inSection > 2)
+            {
+                notes.Add($"The commander section holds {inSection} cards, so none is marked. Click the commander.");
+                listed = [];
+            }
             // Marks of which the list holds none were made on another list: its own stand.
             var own = commanders?.Select(PoolName).ToList();
             if (own is { Count: > 0 } && !own.Any(n => main.Concat(side).Any(l => Same(l.Name, n)))) own = null;
@@ -137,6 +145,8 @@ public static class DeckImport
             // CR 903.5a — the commander is one of the deck's cards, wherever the list had it.
             foreach (var card in marked) MoveToMain(card, side, main);
             marked.RemoveAll(card => !main.Any(l => Same(l.Name, card)));
+            if (fromSideboard.Count > 0 && fromSideboard.All(n => marked.Any(m => Same(m, n))))
+                notes.Add($"{string.Join(" and ", fromSideboard)} read from the sideboard as the commander, where a Magic Online list keeps it.");
         }
 
         var copies = Merge(main.Concat(side).Where(l => !unknownNames.Contains(l.Name)));
@@ -184,7 +194,7 @@ public static class DeckImport
     // An MTGO list has no commander section: Magic Online keeps the commander in the sideboard. One
     // or two single legendary cards outside a deck that has room for them are read as the commander.
     private static List<string> FromSideboard(List<DeckListLine> main, List<DeckListLine> side,
-        IReadOnlyList<string> companions, MatchFormat format, List<string> notes)
+        IReadOnlyList<string> companions, MatchFormat format)
     {
         var outside = side.Where(l => !companions.Any(c => Same(c, l.Name))).ToList();
         if (outside.Count is < 1 or > 2 || outside.Any(l => l.Count != 1)
@@ -193,8 +203,24 @@ public static class DeckImport
             return [];
         var names = outside.Select(l => l.Name).ToList();
         foreach (var name in names) MoveToMain(name, side, main);
-        notes.Add($"{string.Join(" and ", names)} read from the sideboard as the commander, where a Magic Online list keeps it.");
         return names;
+    }
+
+    /// <summary>The cards the player marked on <paramref name="markedOn"/> still stand for
+    /// <paramref name="text"/>: it says the same of its commander, in its commander section and in
+    /// its sideboard (where a Magic Online list keeps it). A list that says something else is read
+    /// by its own.</summary>
+    public static bool MarksStand(string markedOn, string text)
+    {
+        return Said(markedOn).SequenceEqual(Said(text), StringComparer.OrdinalIgnoreCase);
+
+        static IEnumerable<string> Said(string list)
+        {
+            var parsed = DeckListParser.Parse(list);
+            return parsed.Commanders.Order(StringComparer.OrdinalIgnoreCase)
+                .Append("") // between the two parts, so a card that moves from one to the other counts
+                .Concat(parsed.Sideboard.Select(l => l.Name).Order(StringComparer.OrdinalIgnoreCase));
+        }
     }
 
     private static void MoveToMain(string name, List<DeckListLine> side, List<DeckListLine> main)

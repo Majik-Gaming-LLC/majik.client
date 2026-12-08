@@ -81,6 +81,37 @@ public class CommanderImportTests
         Marked(DeckImport.Check($"Commander\n1 {Rograkh}\n\nDeck\n99 Mountain", MatchFormat.Commander, [Krenko]))
             .Should().Equal(Rograkh);
 
+    // The player swaps commanders in a deck builder and pastes the export again: the old commander
+    // is still in the 99, and the old mark must not win over what the new text says.
+    [Theory]
+    [InlineData($"Commander\n1 {Rograkh}\n\nDeck\n98 Mountain\n1 {Krenko}", $"Commander\n1 {Krenko}\n\nDeck\n98 Mountain\n1 {Rograkh}")]
+    [InlineData($"98 Mountain\n1 {Krenko}\n\n1 {Rograkh}", $"98 Mountain\n1 {Rograkh}\n\n1 {Krenko}")]
+    public void AMark_DoesNotOutliveTheListsOwnCommander(string markedOn, string pasted) =>
+        DeckImport.MarksStand(markedOn, pasted).Should().BeFalse();
+
+    [Fact]
+    public void AMark_StandsThroughAnEditOfTheOtherCards() =>
+        DeckImport.MarksStand($"1 {Rograkh}\n99 Mountain", $"1 {Rograkh}\n98 Mountain\n1 Shock").Should().BeTrue();
+
+    [Fact]
+    public void ASectionWithMoreCardsThanAPair_MarksNone_AndSaysSo()
+    {
+        var result = Check($"Commander\n1 {Rograkh}\n1 {Prava}\n98 Mountain");
+
+        result.Commanders.Should().BeEmpty("a list with no end to its commander section is asked about");
+        result.Candidates.Select(c => c.Name).Should().Equal(Prava, Rograkh);
+        result.Notes.Should().ContainSingle(n => n.StartsWith("The commander section holds 3 cards", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void TheSideboardNote_GoesWhenAnotherCardIsMarked()
+    {
+        var text = $"98 Mountain\n1 {Prava}\n\n1 {Rograkh}";
+
+        Check(text).Notes.Should().Contain(n => n.Contains("read from the sideboard"));
+        DeckImport.Check(text, MatchFormat.Commander, [Prava]).Notes.Should().NotContain(n => n.Contains("read from the sideboard"));
+    }
+
     [Fact]
     public void AMarkedSideboardCard_JoinsTheDeck()
     {

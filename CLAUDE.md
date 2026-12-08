@@ -546,7 +546,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `ui/CommanderPicker`, `ui/CommanderDeckModal`): a deck has a format (`DeckImportResult.Format`); a list
   with a commander section is a Commander deck whatever was chosen. Commanders come from the list's
   section, else (Magic Online) from one or two single legendary non-companion cards in the sideboard of a
-  deck with room for them, else the player clicks them (at most two; a third replaces the oldest). Every
+  deck with room for them, else the player clicks them (at most two; a third replaces the oldest). A
+  section of more than two cards marks none. The player's marks are dropped when the pasted text says
+  something else of its commander (`DeckImport.MarksStand`). Every
   mark and every edit of the pasted text runs the engine's `DeckCheck.Problems` again, off the main
   thread; all its messages are shown, each naming its card. The client offers legendary cards (and
   whatever `DeckValidator.CanBeCommander` accepts) and judges none: the engine says what is legal. A

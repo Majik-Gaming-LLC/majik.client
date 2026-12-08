@@ -29,6 +29,8 @@ public partial class ImportDeckModal : ModalShell
     private string _checkedText = "";
     // The cards the player marked as the commander; null takes the list's own.
     private IReadOnlyList<string>? _marks;
+    // The text they were marked on: a list that says something else of its commander drops them.
+    private string _marksOn;
     private CommanderPicker? _picker;
     private string _focus = "";
     // Seconds since the last edit of a text not checked yet; null when there is none.
@@ -61,6 +63,7 @@ public partial class ImportDeckModal : ModalShell
         _used = used;
         _format = format;
         _marks = marks;
+        _marksOn = text;
         Set("Deck import", "Import a deck list", format == MatchFormat.Modern
             ? "Paste a list from MTGO, Moxfield or Archidekt, then check it."
             : $"Paste a list from MTGO, Moxfield or Archidekt, then check it for {format.Name}.");
@@ -120,6 +123,7 @@ public partial class ImportDeckModal : ModalShell
         var text = _checkedText = TextBox.Text;
         var scripted = ScriptedCheck;
         var format = _format;
+        if (_marks != null && !DeckImport.MarksStand(_marksOn, text)) _marks = null;
         var marks = _marks;
         _result = null;
         _checking = Task.Run(() => scripted?.Invoke(text) ?? DeckImport.Check(text, format, marks));
@@ -131,6 +135,7 @@ public partial class ImportDeckModal : ModalShell
     {
         if (!Checked) return;
         _marks = commanders;
+        _marksOn = _checkedText;
         _focus = clicked;
         _picker?.Busy();
         Run();
