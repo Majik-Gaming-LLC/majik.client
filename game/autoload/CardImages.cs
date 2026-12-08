@@ -120,7 +120,7 @@ public partial class CardImages : Node
         for (var i = 0; i < LoadsPerFrame && _toLoad.Count > 0; i++)
         {
             var (name, path) = _toLoad.Dequeue();
-            var image = new Image();
+            using var image = new Image();
             if (image.Load(path) != Error.Ok)
             {
                 GD.PushWarning($"[images] unreadable image for {name}; deleting it so it is fetched again");

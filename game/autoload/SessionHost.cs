@@ -668,7 +668,8 @@ public partial class SessionHost : Node
         if (what == NotificationWMCloseRequest) Quit(0);
     }
 
-    /// <summary>End any game, wait briefly for the engine task to stop, then exit.</summary>
+    /// <summary>End any game, wait briefly for the engine task to stop, release the screen
+    /// (<see cref="EngineShutdown"/>), then exit. The only way the client quits.</summary>
     public void Quit(int exitCode)
     {
         if (_quitting) return;
@@ -709,7 +710,38 @@ public partial class SessionHost : Node
         if (Majik.Client.Game.Table.CardNode.Bakes > 0)
             GD.Print($"[faces] {Majik.Client.Game.Table.CardNode.Bakes} bakes, {Majik.Client.Game.Table.CardNode.BakeMs / Majik.Client.Game.Table.CardNode.Bakes:0.00} ms each; "
                 + $"peak {Majik.Client.Game.Table.CardNode.PeakAlive} baked faces, {Majik.Client.Game.Table.CardNode.PeakBytes / 1048576.0:0.0} MB");
-        GetTree().Quit(exitCode);
+        ReleaseAndExit(exitCode);
+    }
+
+    private bool _checkingShutdown;
+
+    private async void ReleaseAndExit(int exitCode)
+    {
+        var tree = GetTree();
+        try
+        {
+            // A frame on: none of a node's own code (the one that asked to quit) is on the stack.
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            EngineShutdown.FreeNodes(tree.Root, this);
+            // Another: whatever was already queued for deletion is gone too.
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            EngineShutdown.RunFinalizers();
+            if (Args.Has("autoplay") || Args.Has("gallery") || Args.Has("scenario-host"))
+            {
+                EngineShutdown.HoldFinalizers();
+                _checkingShutdown = true;
+            }
+        }
+        finally
+        {
+            tree.Quit(exitCode);
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        // The shutdown check's last look (EngineShutdown.HoldFinalizers).
+        if (_checkingShutdown) GC.Collect();
     }
 }
 

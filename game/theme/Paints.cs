@@ -25,7 +25,7 @@ public static class Paints
     {
         if (Cache.TryGetValue(key, out var t)) return t;
         var img = Painter.Render(w, h, layers());
-        var image = Image.CreateFromData(img.Width, img.Height, false, Image.Format.Rgba8, img.Pixels);
+        using var image = Image.CreateFromData(img.Width, img.Height, false, Image.Format.Rgba8, img.Pixels);
         image.GenerateMipmaps();
         t = ImageTexture.CreateFromImage(image);
         Cache[key] = t;

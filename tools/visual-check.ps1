@@ -45,12 +45,34 @@ $tier = if ($Full) { 'Full' } else { 'Quick' }
 
 # Automated runs never show a window or take focus: Godot runs on a hidden desktop. The launcher
 # warns (in the run's log) if the visible desktop's foreground window changes meanwhile.
+# Every run's shutdown is checked here (#200): the client holds its finalizer thread at quit, so a
+# Godot resource left for a finalizer is always named by the engine ("Leaked unsafe reference").
+# Such a run exits 97. A run that finished its work and then died says so.
+$shutdownProblems = [System.Collections.Generic.List[string]]::new()
 function Invoke-Godot {
     # Callers quote '--' (the user-argument separator): a bare -- is eaten by PowerShell when it calls a function.
-    if ($Visible) { & $godot @args; return }
-    $launcher = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
-    if (-not (Test-Path $launcher)) { dotnet build (Join-Path $repo 'tools\VisualCheck') -v q -nologo | Out-Null }
-    & $launcher hidden -- $godot --audio-driver Dummy @args # no sound either
+    $run = @{ leaks = 0; done = $false }
+    $watch = {
+        $line = "$_"
+        if ($line -match 'Leaked unsafe reference') { $run.leaks++ }
+        if ($line -match '^\[(gallery|autoplay)\].*done: exit 0') { $run.done = $true }
+        $line
+    }
+    if ($Visible) { & $godot @args 2>&1 | ForEach-Object $watch }
+    else {
+        $launcher = Join-Path $repo 'tools\VisualCheck\bin\Debug\net10.0\Majik.Client.VisualCheck.exe'
+        if (-not (Test-Path $launcher)) { dotnet build (Join-Path $repo 'tools\VisualCheck') -v q -nologo | Out-Null }
+        & $launcher hidden -- $godot --audio-driver Dummy @args 2>&1 | ForEach-Object $watch # no sound either
+    }
+    $code = $LASTEXITCODE
+    $what = ($args | Where-Object { "$_" -match '^--(gallery|autoplay|resolution=|seed=|deck=)' }) -join ' '
+    if ($run.done -and $code -ne 0) {
+        $shutdownProblems.Add("shutdown ($what): the run finished its work (done: exit 0) and then died with exit $code")
+    }
+    if ($run.leaks -gt 0) {
+        $shutdownProblems.Add("shutdown ($what): $($run.leaks) Godot resource(s) left for a finalizer ('Leaked unsafe reference' in the log)")
+        if ($code -eq 0) { $global:LASTEXITCODE = 97 }
+    }
 }
 $art = Join-Path $repo 'artifacts\visual-check'
 $golden = Join-Path $repo 'tests\golden'
@@ -92,6 +114,7 @@ if ($DesignReview) {
         }
     }
     & $tool design-review --dir $dr | Write-Host
+    foreach ($p in $shutdownProblems) { Write-Host "  failed: $p" -ForegroundColor Red }
     Write-Host ("design review: {0:n0} s, worst exit {1}; folder {2}" -f ((Get-Date) - $start).TotalSeconds, $worst, $dr)
     exit $worst
 }
@@ -229,6 +252,7 @@ Step 'review pack' {
 Write-Host ''
 Write-Host "visual check ($tier): $(if ($failed.Count -eq 0) { 'PASSED' } else { 'FAILED' })" -ForegroundColor $(if ($failed.Count -eq 0) { 'Green' } else { 'Red' })
 foreach ($f in $failed) { Write-Host "  failed: $f" -ForegroundColor Red }
+foreach ($p in $shutdownProblems) { Write-Host "  failed: $p" -ForegroundColor Red }
 # A warning, not a failure: the person's foreground window changed while a run was going (the
 # runs are on a hidden desktop, so it was another program; the line names it).
 $fg = Get-ChildItem $art -Recurse -Include *.log, *.txt -ErrorAction SilentlyContinue |

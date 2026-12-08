@@ -129,6 +129,19 @@ public sealed class ClientProcess : IDisposable
         return JsonNode.Parse(line)!.AsObject();
     }
 
+    /// <summary>Ask the client to quit, wait until it is gone, and return its exit code and
+    /// everything it printed (for the shutdown scenario). The next scenario starts a fresh one.</summary>
+    public (int ExitCode, IReadOnlyList<string> Output) QuitAndWait(TimeSpan timeout)
+    {
+        var process = _process ?? throw new InvalidOperationException("the client is not running");
+        _writer!.WriteLine("{\"op\":\"quit\"}");
+        if (!process.WaitForExit(timeout)) throw new TimeoutException($"the client did not exit:\n{string.Join("\n", OutputTail)}");
+        process.WaitForExit(); // drains the redirected output
+        var result = (process.ExitCode, (IReadOnlyList<string>)_output.ToArray());
+        Stop();
+        return result;
+    }
+
     private void Stop()
     {
         if (_process == null) return;
