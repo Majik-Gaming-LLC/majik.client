@@ -26,8 +26,7 @@ public sealed class SplitCardCastTests
                 (prompt, command) =>
                 {
                     if (prompt.LegalActions?.CastOptions?.Any(o => o.Kind == "SplitHalf") == true) offered.Add((prompt, command));
-                },
-                hooks: new SessionTestHooks(AnyDeck: true));
+                });
             if (offered.Count > 0) break;
         }
 

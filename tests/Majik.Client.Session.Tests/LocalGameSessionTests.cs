@@ -312,7 +312,7 @@ public class LocalGameSessionTests
             Guid opponentId = Guid.Empty;
             await using var session = LocalGameSession.Start(
                 new LocalGameOptions("Tester", "Burn", "AzoriusControl", seed),
-                new SessionTestHooks(AnyDeck: true, ConfigureFacade: f =>
+                new SessionTestHooks(ConfigureFacade: f =>
                 {
                     opponentId = f.Bob.Id;
                     f.SubscribeEnvelopes(envelopes.Enqueue);

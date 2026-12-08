@@ -43,9 +43,9 @@ public sealed class FormatTests
     }
 
     [Fact]
-    public void EveryDeckAGameIsDealt_IsLegalInModern()
+    public void EveryBuiltInDeck_IsLegalInModern()
     {
-        foreach (var deck in BuiltInDecks.Names)
+        foreach (var deck in BuiltInDecks.AllNames)
             DeckLegality.OfBuiltIn(deck, MatchFormat.Modern).Should().BeEmpty(deck);
     }
 
@@ -113,7 +113,7 @@ public sealed class FormatTests
     [Fact]
     public void BuiltInDecks_SayWhichAreIllegalInTheChosenFormat()
     {
-        BuiltInDecks.Availabilities().Where(d => BuiltInDecks.Names.Contains(d.Deck)).Should().OnlyContain(d => d.Illegal == null);
+        BuiltInDecks.Availabilities().Should().OnlyContain(d => d.Illegal == null);
 
         var legacy = BuiltInDecks.Availabilities(Format("legacy"));
         legacy.Single(d => d.Deck == "Burn").Illegal.Should().BeNull();

@@ -12,14 +12,11 @@ namespace Majik.Client.Session;
 /// <param name="AliceDeckCards">Replaces the Alice seat's built-in deck with this card list (no sideboard).</param>
 /// <param name="BobDeckCards">Replaces the Bob seat's built-in deck with this card list (no sideboard);
 /// a bot seat keeps its deck name for its strategy.</param>
-/// <param name="AnyDeck">Deals the built-in lists as they are, without the format's deck check: some
-/// lists that no game is offered yet break it (more than four copies with the sideboard).</param>
 internal sealed record SessionTestHooks(
     Action<GameFacade>? ConfigureFacade = null,
     Action? OnEngineCallback = null,
     IReadOnlyList<string>? AliceDeckCards = null,
-    IReadOnlyList<string>? BobDeckCards = null,
-    bool AnyDeck = false);
+    IReadOnlyList<string>? BobDeckCards = null);
 
 /// <summary>
 /// Owns one engine game: the <see cref="GameFacade"/>, the background task running it, fault
@@ -135,11 +132,8 @@ public sealed class GameHost : IAsyncDisposable
 
         // CR 100.2 — the engine's deck check, before any game is built (the facade checks no deck).
         // A card the engine cannot play yet is not a matter of format and does not stop a game here.
-        if (!hooks.AnyDeck)
-        {
-            if (hooks.AliceDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Alice, o.Format);
-            if (hooks.BobDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Bob, o.Format);
-        }
+        if (hooks.AliceDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Alice, o.Format);
+        if (hooks.BobDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Bob, o.Format);
 
         var repo = CardPool.Value;
         var facade = GameFacade.Create(
