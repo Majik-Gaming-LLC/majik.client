@@ -34,6 +34,10 @@ public sealed record MatchView(
     IReadOnlyList<StackItemView> Stack,
     long Seq)
 {
+    /// <summary>CR 903.10a — the combat damage from one commander that loses the game, as the
+    /// snapshot says it; null in a game without commanders.</summary>
+    public int? LethalCommanderDamage { get; init; }
+
     /// <summary>The view before the first snapshot arrives: the viewer alone at the table.</summary>
     public static MatchView Empty(Guid viewerId) => new(Guid.Empty, viewerId, 0, null, Guid.Empty, null,
         [PlayerView.Empty(viewerId)], [], 0);
@@ -116,6 +120,15 @@ public sealed record PlayerView(
 {
     public int HandCount => Hand.Count;
 
+    /// <summary>CR 903.6 — the command zone, public to every viewer; empty outside Commander.</summary>
+    public IReadOnlyList<CardView> Command { get; init; } = [];
+
+    /// <summary>CR 903.3 — the commanders this player began with, wherever the cards are now.</summary>
+    public IReadOnlyList<CommanderView> Commanders { get; init; } = [];
+
+    /// <summary>CR 903.10a — the combat damage each commander of the game has dealt to this player.</summary>
+    public IReadOnlyList<CommanderDamageView> CommanderDamage { get; init; } = [];
+
     /// <summary>The front rank: battlefield creatures (animated lands and artifacts too).</summary>
     public IReadOnlyList<CardView> Creatures => NonLands.Where(c => BattlefieldRank.Of(c) == Rank.Creatures).ToList();
 
@@ -147,10 +160,20 @@ public sealed record PlayerView(
     /// <summary>Battlefield permanents, lands last.</summary>
     public IEnumerable<CardView> Battlefield => NonLands.Concat(Lands);
 
-    internal IEnumerable<CardView> AllCards => Hand.Concat(NonLands).Concat(Lands).Concat(Graveyard).Concat(Exile);
+    internal IEnumerable<CardView> AllCards => Hand.Concat(NonLands).Concat(Lands).Concat(Graveyard).Concat(Exile).Concat(Command);
 
     public static PlayerView Empty(Guid id) => new(id, "", 0, false, ManaPoolDto.Empty, false, [], [], [], [], [], 0, false);
 }
+
+/// <summary>One of a player's commanders (CR 903.3), as the snapshot lists it.</summary>
+/// <param name="CardId">The card's instance id, the same in every zone.</param>
+/// <param name="Tax">CR 903.8 — the additional cost of its next cast from the command zone, in the
+/// engine's brace form ("{0}", "{2}", ...). The client adds nothing to any cost itself.</param>
+public sealed record CommanderView(Guid CardId, string Name, string Tax);
+
+/// <summary>The combat damage one commander has dealt to the player who lists it (CR 903.10a).</summary>
+/// <param name="CommanderName">The commander's name ("" when the snapshot lists no such commander).</param>
+public sealed record CommanderDamageView(Guid CommanderId, string CommanderName, int Damage);
 
 /// <summary>Why a card glows (spec art direction: gold = playable now, cyan = selectable/targeted).</summary>
 public enum CardHighlight
@@ -213,7 +236,8 @@ public sealed record CardView(
     bool IsRevealed = false,
     IReadOnlyList<string>? Keywords = null,
     IReadOnlyList<string>? Colors = null,
-    string? NotPlayable = null)
+    string? NotPlayable = null,
+    bool IsCommander = false)
 {
     /// <summary>The engine refuses this card (#52): it is never offered to cast or play, whatever
     /// the mana or the timing. Not the same as a card that can't be cast right now.</summary>
@@ -254,6 +278,9 @@ public sealed record StackItemView(Guid Id, string Kind, Guid? ControllerId, str
 {
     public StackItemView(Guid id, string kind, Guid? controllerId, string description, bool isSelectable)
         : this(id, kind, controllerId, description, isSelectable, []) { }
+
+    /// <summary>This spell's card is a commander (CR 903.3; a copy is not).</summary>
+    public bool IsCommander { get; init; }
 }
 
 /// <summary>One chosen target of a stack object.</summary>

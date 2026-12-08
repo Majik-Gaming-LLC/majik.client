@@ -38,7 +38,7 @@ public sealed class MatchViewModel
         _session = session ?? throw new ArgumentNullException(nameof(session));
         Cards = cards ?? throw new ArgumentNullException(nameof(cards));
         View = MatchView.Empty(session.ViewerId);
-        _log = new GameLog(session.ViewerId, NameOf);
+        _log = new GameLog(session.ViewerId, NameOf, id => CommanderLoss.Of(View, id));
         _recorder = new GameRecorder(session.ViewerId);
     }
 
@@ -261,8 +261,8 @@ public sealed class MatchViewModel
         foreach (var p in state.Players)
         {
             _names[p.Id] = PlayerView.Short(p.Name);
-            foreach (var zone in new[] { p.Hand, p.Battlefield, p.Graveyard, p.Exile })
-                foreach (var c in zone.Cards)
+            foreach (var zone in new[] { p.Hand, p.Battlefield, p.Graveyard, p.Exile, p.Command })
+                foreach (var c in zone?.Cards ?? [])
                     if (c.InstanceId != Guid.Empty) _names[c.InstanceId] = c.Name;
         }
         foreach (var s in state.Stack) _names[s.Id] = s.Description;

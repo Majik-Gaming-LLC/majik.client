@@ -91,7 +91,7 @@ public partial class GameOver : Control
         }
         else if (recap != null)
         {
-            if (recap.Ending == EndingKind.Damage) column.AddChild(Margin(FinalBlow(recap, outcome), 0, 18, 0, 0));
+            if (recap.Ending is EndingKind.Damage or EndingKind.CommanderDamage) column.AddChild(Margin(FinalBlow(recap, outcome), 0, 18, 0, 0));
             var biggest = recap.BiggestHit is { } hit ? hit.SourceName is { } name ? $"biggest hit ({name})" : "biggest hit" : "biggest hit";
             var stats = HBox(12,
                 Stat(recap.Turns.ToString(), "turns"),
@@ -132,7 +132,7 @@ public partial class GameOver : Control
     {
         var card = recap.FinalBlow?.SourceName is { } name ? name : null;
         var text = VBox(6,
-            Label(card != null ? "Final blow" : "How it ended", V.Eyebrow),
+            Label(recap.Ending == EndingKind.CommanderDamage ? "Commander damage" : card != null ? "Final blow" : "How it ended", V.Eyebrow),
             Label(recap.Line, V.Line, wrap: true).MinSize(Tokens.FinalBlowLineWidth, 0));
         text.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         var row = HBox(18);

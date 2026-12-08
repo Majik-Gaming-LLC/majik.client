@@ -73,6 +73,13 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// play (the battlefield, the stack).</summary>
     public string? NotPlayable { get; init; }
 
+    /// <summary>The card is a commander (CR 903.3): marked wherever it shows (#187).</summary>
+    public bool IsCommander { get; init; }
+
+    /// <summary>The command zone's note (<see cref="CommanderReadout.Note"/>: the tax and the cost
+    /// offered); elsewhere a commander's note is the word alone.</summary>
+    public string? CommandNote { get; init; }
+
     /// <summary>The printed card has two faces (the engine's refusal judges the front one).</summary>
     public bool IsDoubleFaced { get; init; }
 
@@ -84,6 +91,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
         get
         {
             var parts = new List<string>();
+            if (IsCommander) parts.Add(CommandNote ?? "Commander");
             if (RefusedCard.Note(this) is { } refused) parts.Add(refused.TrimEnd('.'));
             if (PrintedPowerToughness is { } printed && PowerToughness is { } now && printed != now)
                 parts.Add($"Now {now} (printed {printed})");
@@ -123,6 +131,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
                 PowerToughness = card.Power is int fp && card.Toughness is int ft ? $"{fp}/{ft}" : null,
                 Counters = CountersText(card.Counters),
                 IsFaceDown = true,
+                IsCommander = card.IsCommander,
                 Peek = card.FaceDownCard is { } real ? From(real, cards) : null,
             };
         var info = cards.Printed(card.Name);
@@ -146,6 +155,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
             GainedKeywords = Gained(card.Keywords, info?.OracleText),
             NotPlayable = card.NotPlayable,
+            IsCommander = card.IsCommander,
             IsDoubleFaced = info?.IsDoubleFaced == true,
         };
     }
@@ -184,11 +194,12 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
         // A split half, a fused card or an adventure is on the stack as that face (its name,
         // cost and types, engine #3813): show the face, not the whole card.
         if (item.Kind.Contains("Spell", StringComparison.OrdinalIgnoreCase) && cards.PrintedSpell(item.Description) is { } info)
-            return Named(item.Description, info, null, null);
+            return Named(item.Description, info, null, null) with { IsCommander = item.IsCommander };
         // The description is the title (it stays when the small frame drops its rules text);
         // the kind is the type line.
         return new CardFace(item.Description, "", Humanize(item.Kind), item.RulesText ?? "", null, null, null, false)
         {
+            IsCommander = item.IsCommander,
             Source = source is { IsHidden: false, IsFaceDown: false } ? From(source, cards) with { Counters = null, PowerToughness = null } : null,
         };
     }

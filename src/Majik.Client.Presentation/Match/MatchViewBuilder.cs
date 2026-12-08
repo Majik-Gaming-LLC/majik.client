@@ -18,6 +18,8 @@ public static class MatchViewBuilder
         var you = viewerId != Guid.Empty ? viewerId : state.YouPlayerId ?? Guid.Empty;
         if (prompt != null && prompt.PlayerId != you) prompt = null;
         var marks = Marks.From(prompt);
+        // CR 903.3 — every commander of the game by card id (damage entries and the stack name one).
+        var commanders = state.Players.SelectMany(p => p.Commanders ?? []).ToDictionary(c => c.CardId, c => c.Name);
 
         return new MatchView(
             GameId: state.GameId,
@@ -27,18 +29,28 @@ public static class MatchViewBuilder
             ActivePlayerId: state.ActivePlayerId,
             PriorityPlayerId: prompt is PriorityPrompt ? you : state.PriorityPlayerId,
             // The snapshot's order is the seat order; every seat is built the same way.
-            Players: state.Players.Select(p => Player(p, state, marks, isViewer: p.Id == you)).ToList(),
+            Players: state.Players.Select(p => Player(p, state, marks, commanders, isViewer: p.Id == you)).ToList(),
             // The wire stack is bottom-to-top (the engine's Stack.GetAll reverses its LIFO
             // array); the view is top first (CR 405.2: the last object put on resolves first).
             Stack: state.Stack.Reverse()
                 .Select(s => new StackItemView(s.Id, s.Kind, s.ControllerId, s.Description, marks.Selectable.Contains(s.Id),
                     (s.Targets ?? []).Select(t => new StackTargetView(t.Id, t.Kind)).ToList(), s.IsBeingCast, s.SourceCardId,
-                    s.RulesText, s.AbilityId))
+                    s.RulesText, s.AbilityId)
+                {
+                    // A spell still being cast carries no card (engine #4118): its source id says
+                    // which card it is.
+                    IsCommander = s.Card is { } card ? card.IsCommander
+                        : s.IsBeingCast && s.SourceCardId is Guid source && commanders.ContainsKey(source),
+                })
                 .ToList(),
-            Seq: state.Seq);
+            Seq: state.Seq)
+        {
+            LethalCommanderDamage = state.LethalCommanderDamage,
+        };
     }
 
-    private static PlayerView Player(PlayerDto p, GameStateDto state, Marks marks, bool isViewer)
+    private static PlayerView Player(PlayerDto p, GameStateDto state, Marks marks,
+        IReadOnlyDictionary<Guid, string> commanders, bool isViewer)
     {
         // A mana prompt (CR 601.2g): your untapped permanents with a mana ability are the sources
         // you may pick (the prompt does not list them).
@@ -59,7 +71,14 @@ public static class MatchViewBuilder
             Graveyard: p.Graveyard.Cards.Select(c => Card(c, marks)).ToList(),
             Exile: p.Exile.Cards.Select(c => Card(c, marks)).ToList(),
             LibraryCount: p.Library.Cards.Count,
-            IsSelectable: marks.Selectable.Contains(p.Id));
+            IsSelectable: marks.Selectable.Contains(p.Id))
+        {
+            Command = (p.Command?.Cards ?? []).Select(c => Card(c, marks)).ToList(),
+            Commanders = (p.Commanders ?? []).Select(c => new CommanderView(c.CardId, c.Name, c.CommandZoneCastTax)).ToList(),
+            CommanderDamage = (p.CommanderDamage ?? [])
+                .Select(d => new CommanderDamageView(d.CommanderId, commanders.GetValueOrDefault(d.CommanderId, "a commander"), d.Damage))
+                .ToList(),
+        };
     }
 
     private static CardView Card(CardSnapshotDto c, Marks marks, bool forceSelectable = false)
@@ -83,7 +102,8 @@ public static class MatchViewBuilder
             Colors: c.Colors,
             // #52 — the engine's verdict and words only; the client judges no card.
             NotPlayable: c.IsPlayable ? null
-                : c.NotPlayableSummary ?? c.NotPlayableReason ?? CardView.RefusedWithoutReason);
+                : c.NotPlayableSummary ?? c.NotPlayableReason ?? CardView.RefusedWithoutReason,
+            IsCommander: c.IsCommander);
     }
 
     /// <summary>The id sets a prompt highlights.</summary>

@@ -68,7 +68,8 @@ public partial class Match : Control
     // other player has a plate above it, in turn order; one of them is shown: their battlefield and
     // hand are drawn across from yours, and their plate is the full one.
     private readonly List<PlayerPlate> _otherPlates = new();
-    private VBoxContainer _otherColumn = null!;
+    private VBoxContainer _otherColumn = null!, _leftColumn = null!;
+    private Control _leftFoot = null!;
     private Guid? _pinned;
     private bool _platesChanged;
 
@@ -117,6 +118,8 @@ public partial class Match : Control
             plate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
             plate.ZoneClicked += OpenPile;
             plate.ShowClicked += ShowPlayer;
+            plate.CommandRoom.ItemRectChanged += Board.Relayout;
+            plate.CommandRoom.VisibilityChanged += Board.Relayout;
             _otherPlates.Add(plate);
             _otherColumn.AddChild(plate);
             _platesChanged = true;
@@ -394,13 +397,15 @@ public partial class Match : Control
 
         // ── Left: the other players' plates, the hover hint, your plate ──
         // (#77: the enlarged card floats beside the hovered card, over the board.)
-        _otherColumn = VBox(14);
+        _otherColumn = VBox(Tokens.LeftGap);
         YourPlate = new PlayerPlate(true);
         _previewHint = Label("Hover any card to enlarge it", V.Muted, HorizontalAlignment.Center, wrap: true);
         _previewHint.CustomMinimumSize = new Vector2(180, 0);
         var hintRoom = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Expand(true, true);
         hintRoom.AddChild(_previewHint);
-        var left = VBox(14, _otherColumn, hintRoom, YourPlate, new Control().MinSize(0, 18)).MinSize(Tokens.LeftColumn, 0);
+        _leftFoot = new Control().MinSize(0, Tokens.LeftFoot);
+        var left = _leftColumn = VBox(Tokens.LeftGap, _otherColumn, hintRoom, YourPlate, _leftFoot);
+        left.MinSize(Tokens.LeftColumn, 0);
         // A plate added or removed for another seat (#190) moves the blocks of the left column: once
         // the column has sorted with the new set of plates, the glass moves behind them.
         left.SortChildren += () =>
@@ -480,6 +485,7 @@ public partial class Match : Control
             ShownHand = _shownHand,
             ShownOthers = _shownOthers,
             YourOthers = _yourOthers,
+            CommandRegion = id => PlateOf(id)?.CommandArea,
             // The hidden hand spans the centre column from its left edge (UpdateInlay).
             ShownLandsLimit = () => _shownHand.LeftEdge(Shown.HandRevealed, _centre.Size.X) is float x ? _centre.GetGlobalRect().Position.X + x : null,
         }.Full();
@@ -503,7 +509,7 @@ public partial class Match : Control
         _cueLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(_cueLayer);
         // The floating preview (#77): over the board, its arrows and cues, under modals.
-        _preview = new PreviewPanel { KeepClear = PreviewKeepClear, AnchorRect = AnchorRect }.Full();
+        _preview = new PreviewPanel { KeepClear = PreviewKeepClear, AnchorRect = PreviewAnchor }.Full();
         AddChild(_preview);
         ModalLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(new ConnectionBanner());
@@ -515,6 +521,8 @@ public partial class Match : Control
         SyncPlates(Vm.View);
         YourPlate.LifeClicked += id => { if (!Vm.IsSubmitting) _controller.PlayerClicked(id); };
         YourPlate.ZoneClicked += OpenPile;
+        YourPlate.CommandRoom.ItemRectChanged += Board.Relayout;
+        YourPlate.CommandRoom.VisibilityChanged += Board.Relayout;
         Cluster.Concede += () => _ = Vm.Concede();
         Cluster.TabOrderChanged += LinkTabRing;
     }
@@ -567,6 +575,8 @@ public partial class Match : Control
         {
             if (player.Graveyard.Any(c => c.InstanceId == id)) return Centre(plate.GraveButton);
             if (player.Exile.Any(c => c.InstanceId == id)) return Centre(plate.ExileButton);
+            // A commander going back (CR 903.9), or one cast from here.
+            if (player.Command.Any(c => c.InstanceId == id)) return Centre(plate.CommandRoom);
         }
         return null;
     }
@@ -787,6 +797,18 @@ public partial class Match : Control
     {
         SyncPlates(v);
         var shown = Shown.Id;
+        // Four or five Commander plates fill the column (#187): the hint gives up its line and the
+        // blocks sit closer.
+        var crowded = v.Others.Count >= 3 && v.Others.Any(CommanderReadout.Applies);
+        if (_previewHint.Visible == crowded)
+        {
+            _previewHint.Visible = !crowded;
+            var gap = crowded ? Tokens.LeftGapCrowded : Tokens.LeftGap;
+            _leftColumn.AddThemeConstantOverride("separation", gap);
+            _otherColumn.AddThemeConstantOverride("separation", gap);
+            _leftFoot.CustomMinimumSize = new Vector2(0, crowded ? Tokens.LeftGapCrowded : Tokens.LeftFoot);
+            _platesChanged = true;
+        }
         // #92: a pile holding cards the prompt lets you act on is lit with their count (gold to
         // cast, cyan to choose), for every player.
         foreach (var (player, plate) in Seats(v))
@@ -800,7 +822,8 @@ public partial class Match : Control
             plate.Render(player, _controller.PlayerSelectable(player.Id), _controller.PlayerChosen(player.Id),
                 _controller.PlateStatus(player.Id) ?? (you && v.IsYourTurn ? $"Your turn {v.TurnNumber}" : null),
                 hasPriority: v.PriorityPlayerId == player.Id,
-                castableFromGrave: grave.Count, castableFromExile: exile.Count, choose: choose);
+                castableFromGrave: grave.Count, castableFromExile: exile.Count, choose: choose,
+                commandCost: CommanderReadout.OfferedCost(player, Vm.CurrentPrompt), lethalDamage: v.LethalCommanderDamage);
         }
     }
 
@@ -881,7 +904,7 @@ public partial class Match : Control
     {
         foreach (var plate in _otherPlates) yield return plate.GetGlobalRect();
         yield return YourPlate.GetGlobalRect();
-        yield return _previewHint.GetGlobalRect();
+        if (_previewHint.Visible) yield return _previewHint.GetGlobalRect();
         if (_stackCaption.Visible) yield return _stackCaption.GetGlobalRect().Merge(_stackInfo.GetGlobalRect());
         yield return _log.GetGlobalRect();
         yield return Cluster.GetGlobalRect();
@@ -931,6 +954,16 @@ public partial class Match : Control
 
     // The hovered card where it settles (a hand card rises and grows on hover), as drawn: its
     // layout target turned by its rotation, in global coordinates, with its glow ring.
+    // A card in a command zone is on a plate (#187): the preview goes clear of the whole left
+    // column, so it never lies across that column's piles.
+    private Rect2 PreviewAnchor(Control c)
+    {
+        var rect = AnchorRect(c);
+        if (c is CardNode { Zone: BoardZone.Command })
+            rect.Size = new Vector2(Math.Max(rect.Size.X, YourPlate.GetGlobalRect().End.X - rect.Position.X), rect.Size.Y);
+        return rect;
+    }
+
     public static Rect2 AnchorRect(Control c)
     {
         if (c is not CardNode { Target: { } target } card || card.GetParent() is not CanvasItem parent) return Drawn(c);

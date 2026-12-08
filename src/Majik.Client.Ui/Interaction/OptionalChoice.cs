@@ -46,10 +46,24 @@ public static partial class OptionalChoice
     public static (string Yes, string No) Answers(string? question, string yesLabel = "Yes", string noLabel = "No")
     {
         if (yesLabel != "Yes" || noLabel != "No") return (yesLabel, noLabel);
+        if (CommandZone(question) is { } commander) return commander;
         if (Action(question) is not { } action) return ("Yes", "No");
         var verb = action.Split(' ')[0];
         var yes = action.Length <= MaxActionLength ? action : verb;
         return (yes, "Don't " + verb.ToLowerInvariant());
+    }
+
+    // CR 903.9a/b, the engine's two wordings (its buttons are plain Yes / No until engine #5088):
+    // "Put X into the command zone from your graveyard?" / "... instead of your hand?".
+    [GeneratedRegex(@"^Put .+ into the command zone (from|instead of) (your graveyard|exile|your hand|your library)\?$")]
+    private static partial Regex CommandZoneQuestion();
+
+    // Both answers say where the card ends up.
+    private static (string Yes, string No)? CommandZone(string? question)
+    {
+        if (question == null || CommandZoneQuestion().Match(question) is not { Success: true } m) return null;
+        var zone = m.Groups[2].Value.Replace("your ", "", StringComparison.Ordinal);
+        return ("To the command zone", m.Groups[1].Value == "from" ? $"Leave it in {zone}" : $"Put it in {zone}");
     }
 
     /// <summary>The action a question asks about ("Sacrifice a creature"), or null when it is not one.</summary>

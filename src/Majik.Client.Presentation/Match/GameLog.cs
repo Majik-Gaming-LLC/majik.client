@@ -27,7 +27,7 @@ public sealed record LogEntry(long Seq, string EventType, string Text, bool IsMi
 /// land's sacrifice-and-life cost folded into its activation ("Bot cracks Arid Mesa for Steam Vents
 /// (pays 1 life)") become minor.</para>
 /// </summary>
-internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
+internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf, Func<Guid, CommanderLoss?>? commanderLoss = null)
 {
     /// <summary><see cref="LogEntry.EventType"/> of a line reporting an unknown or empty-required prompt.</summary>
     public const string PromptDefect = "PromptDefect";
@@ -64,6 +64,13 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             names[stack] = what;
     }
 
+    // CR 704.6c: a loss to commander damage says so (the event gives no reason; the snapshot's
+    // totals do). Never for a concession.
+    private string LossReason(JsonElement p) =>
+        Str(p, "reason") != "Conceded" && Id(p, "playerId") is Guid lost && commanderLoss?.Invoke(lost) is { } by
+            ? $": {by.Damage} commander damage from {by.CommanderName}"
+            : "";
+
     public void AddDefect(long seq, string text) => Push(new LogEntry(seq, PromptDefect, text, IsMinor: false), default);
 
     public void AddNote(long seq, string text) => Push(new LogEntry(seq, ClientNote, text, IsMinor: false), default);
@@ -90,7 +97,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             "CardRevealedEvent" when Bool(p, "hidden") || Id(p, "cardId") is null => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} a card",
             "CardRevealedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} {Card(p, "cardId", "cardName")}",
             "LifeChangedEvent" => $"{Possessive(Id(p, "playerId"))} life: {Int(p, "previous")} → {Int(p, "current")}",
-            "PlayerLostEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "lose")} the game",
+            "PlayerLostEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "lose")} the game{LossReason(p)}",
             "SpellCastEvent" => $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "cast")} {Str(p, "cardName") ?? Str(p, "description") ?? "a spell"}",
             "StackObjectAddedEvent" => $"{Str(p, "description") ?? "An ability"} goes on the stack",
             "StackObjectResolvedEvent" => Resolved(p),
@@ -128,19 +135,19 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             _ => Humanize(e.Type.EndsWith("Event", StringComparison.Ordinal) ? e.Type[..^"Event".Length] : e.Type),
         };
         // Hidden by default: bookkeeping; an event whose payload is empty (it would say nothing
-        // useful); a spell moving from hand to the stack (the cast line says it).
+        // useful); a spell moving from hand or the command zone to the stack (the cast line says it).
         var minor = Minor.Contains(type)
             || IsEmpty(p)
-            || (type == "CardMovedEvent" && Str(p, "from") == "Hand" && Str(p, "to") == "Stack");
+            || (type == "CardMovedEvent" && StartsCast(p));
         var index = _entries.Count;
         if (type == "ManaAbilityActivatedEvent" && MergeMana(p, e))
         {
             Fold(type, p, _entries.Count - 1);
             return;
         }
-        // A cancelled cast (CR 601.2 / 732): the card went hand -> stack, and comes back with no
+        // A cancelled cast (CR 601.2 / 732): the card went to the stack, and comes back with no
         // SpellCast in between. Nothing happened; the lines of that attempt become minor.
-        if (type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") == "Hand"
+        if (type == "CardMovedEvent" && Str(p, "from") == "Stack" && Str(p, "to") is "Hand" or "Command"
             && Id(p, "cardId") is Guid back && _castStarts.Remove(back, out var started))
         {
             for (var i = started; i < _entries.Count; i++)
@@ -150,7 +157,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             _mana = null;
             return;
         }
-        if (type == "CardMovedEvent" && Str(p, "from") == "Hand" && Str(p, "to") == "Stack" && Id(p, "cardId") is Guid casting)
+        if (type == "CardMovedEvent" && StartsCast(p) && Id(p, "cardId") is Guid casting)
             _castStarts[casting] = index;
         if (type == "SpellCastEvent" && Id(p, "cardId") is Guid cast) _castStarts.Remove(cast);
         // A permanent spell resolving then entering: one line, "Goblin Guide enters the battlefield".
@@ -495,6 +502,9 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
         return $"{Subject(p, "playerId")} {Verb(p, "playerId", "surveil")} {n}" + (parts.Count > 0 ? ": " + string.Join(", ", parts) : "");
     }
 
+    // CR 601.2a, 903.8: a spell is cast from a hand, or a commander from the command zone.
+    private static bool StartsCast(JsonElement p) => Str(p, "from") is "Hand" or "Command" && Str(p, "to") == "Stack";
+
     private string Moved(JsonElement p)
     {
         var from = Str(p, "from") ?? "?";
@@ -510,6 +520,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
             "Graveyard" when from == "Battlefield" && Items(p, "types").Any(t => t.ValueKind == JsonValueKind.String && t.GetString() == "Creature") => $"{card} dies",
             "Graveyard" => $"{card} is put into {Owner(p)} graveyard from {Zone(from)}",
             "Exile" => $"{card} is exiled from {Zone(from)}",
+            // CR 903.9: its owner chose it.
+            "Command" => $"{card} goes to the command zone",
             // A spell leaving the stack for the hand: its cast was cancelled or it was bounced.
             "Hand" when from == "Stack" => $"{card} returns to {Owner(p)} hand",
             "Hand" => $"{card} is put into {Owner(p)} hand from {Zone(from)}",

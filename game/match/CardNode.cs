@@ -94,10 +94,11 @@ public partial class CardNode : Control
     private readonly Label _pt, _loyalty, _counters, _tag, _count;
     private readonly TapMark _tapMark;
     private readonly RefusedMark _refusedMark;
+    private readonly CommanderMark _commanderMark;
 
     /// <summary>Audit (#38): the badges drawn on this card now (plaque, counters, tag, pile count, tap mark).</summary>
     public IEnumerable<Control> ShownBadges =>
-        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark, _refusedMark }.Where(b => b.Visible && b.IsVisibleInTree());
+        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark, _refusedMark, _commanderMark }.Where(b => b.Visible && b.IsVisibleInTree());
 
     /// <summary>Audit (#38): the name bar's box in the card's own (canonical) coordinates (the top
     /// of the frame, through the bar), or null when the face is not drawn.</summary>
@@ -275,6 +276,8 @@ public partial class CardNode : Control
         AddChild(_tapMark);
         _refusedMark = new RefusedMark { Visible = false };
         AddChild(_refusedMark);
+        _commanderMark = new CommanderMark { Visible = false };
+        AddChild(_commanderMark);
         foreach (var b in new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
         AddToGroup(FacesGroup);
         HookFace(_face);
@@ -407,7 +410,7 @@ public partial class CardNode : Control
 
     private void UpdateFocusable()
     {
-        var can = !Leaving && (_keyboardFocusable ?? (_zone is BoardZone.Hand or BoardZone.ShownHand || (_glowKind > CardGlow.None && !_dim)));
+        var can = !Leaving && (_keyboardFocusable ?? (_zone is BoardZone.Hand or BoardZone.ShownHand or BoardZone.Command || (_glowKind > CardGlow.None && !_dim)));
         FocusMode = can ? FocusModeEnum.All : FocusModeEnum.None;
         if (!can && HasFocus()) ReleaseFocus();
     }
@@ -1211,7 +1214,7 @@ public partial class CardNode : Control
         // badge never shows before the face it belongs to has been drawn (a baked face is hidden
         // until its first bake), so none floats without its card.
         var faceShown = !Baked || _quad.Visible;
-        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone is not (BoardZone.Stack or BoardZone.Fan) && faceShown;
+        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone is not (BoardZone.Stack or BoardZone.Fan or BoardZone.Command) && faceShown;
         // #35: a creature planeswalker's loyalty is a shield just left of its P/T plaque.
         _loyalty.Text = Face.CurrentLoyalty?.ToString() ?? "";
         _loyaltyBadge.Visible = Face.LoyaltyBesidePlaque && _ptBadge.Visible && _zone != BoardZone.Modal;
@@ -1240,6 +1243,15 @@ public partial class CardNode : Control
         // when the next card covers it (its foot, where a tag goes, is under the window's edge).
         _refusedMark.Visible = _refused && _zone == BoardZone.Hand && faceShown;
         Place(_refusedMark, new Vector2(-half.X + Tokens.RefusedMarkInset, -half.Y + Tokens.RefusedMarkDrop), new Vector2(0.5f, 1), Mathf.Min(k, 1.4f));
+        // #187: a commander is marked wherever it shows: the bottom-left corner, and in the hand,
+        // whose foot is under the window's edge, the top-left (beside a refusal's mark). Not in the
+        // command zone, which says it itself.
+        _commanderMark.Visible = Face.IsCommander && !_preview && _zone != BoardZone.Command && faceShown;
+        var inHand = _zone == BoardZone.Hand;
+        Place(_commanderMark, inHand
+                ? new Vector2(-half.X + Tokens.RefusedMarkInset + (_refusedMark.Visible ? Tokens.RefusedMarkSize : 0), -half.Y + Tokens.RefusedMarkDrop)
+                : new Vector2(-half.X + 2, half.Y - 2),
+            inHand ? new Vector2(0.5f, 1) : new Vector2(0.25f, 0.75f), Mathf.Min(k, _zone == BoardZone.Hand ? 1.4f : 2.2f));
         _tapMark.Visible = CompactTile && Card is { Tapped: true } && faceShown;
         // In the bottom-right corner of the art window (a two-line name runs on the left and the cost
         // sits at the top right), at a fixed screen size, smaller only when the window is shorter.

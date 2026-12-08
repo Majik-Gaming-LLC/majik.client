@@ -310,6 +310,15 @@ public partial class ScenarioHost : Node
         var seed = (int?)op.Req["seed"] ?? 1;
         _commands.Clear();
         _actions.Clear();
+        if ((string?)op.Req["position"] == "commander")
+        {
+            // A real game from a set starting position (#187).
+            var (session, options) = Majik.Client.Session.Scripting.CommanderPosition.Start(seed);
+            SessionHost.Instance.Attach(session, options);
+            _demoAttached = false;
+            Remember(_actions, $"start the Commander position, seed {seed}");
+            return Ok();
+        }
         SessionHost.Instance.StartLocalGame(new LocalGameOptions("You", deck, bot, seed));
         Remember(_actions, $"start {deck} vs {bot} seed {seed}");
         return Ok();
@@ -458,6 +467,9 @@ public partial class ScenarioHost : Node
             ["graveyard"] = Names(p.Graveyard),
             ["exile"] = Names(p.Exile),
             ["library"] = p.LibraryCount,
+            ["command"] = Cards(p.Command),
+            ["commanderTax"] = new JsonArray(p.Commanders.Select(c => (JsonNode)c.Tax!).ToArray()),
+            ["commanderDamage"] = new JsonArray(p.CommanderDamage.Select(d => (JsonNode)d.Damage).ToArray()),
         };
     }
 

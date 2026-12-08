@@ -183,6 +183,13 @@ public partial class Gallery : Node
             () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
                 v => Lives(v with { TurnNumber = 4 }, other: 14, you: 9),
                 DemoGames.Defeat(me, bot).Take(6), concede: true), null));
+        // A loss to 21 combat damage from one commander (CR 903.10a), with life still on the plate.
+        var krenkoId = Guid.NewGuid();
+        _ends.Add(("74-gameover-commander-damage", Screens.GameOver,
+            () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
+                v => Lives(v with { TurnNumber = 11, LethalCommanderDamage = 21 }, other: 28, you: 19)
+                    .WithPlayer(v.ViewerId, p => p with { CommanderDamage = [new CommanderDamageView(krenkoId, "Krenko, Mob Boss", 21)] }),
+                DemoGames.Commander(me)), null));
         _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), null));
         // Every button variant in every state (#28), over the main menu.
         _ends.Add(("85-buttons", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new ButtonGallery())));
@@ -538,6 +545,18 @@ public static class DemoGames
 
     private static EventDto Draw(Guid who) => E("CardDrawnEvent", new { playerId = who, cardId = Guid.NewGuid(), cardName = "Mountain" });
 
+    /// <summary>A commander's third attack makes 21 (#187).</summary>
+    public static IEnumerable<EventDto> Commander(Guid me)
+    {
+        yield return E("TurnStartedEvent", new { playerId = me, turn = 1 });
+        for (var i = 0; i < 9; i++) yield return Draw(me);
+        yield return Cast(me, "Savannah Lions");
+        yield return Hit(me, 7, "Krenko, Mob Boss", "Combat");
+        yield return Hit(me, 7, "Krenko, Mob Boss", "Combat");
+        yield return E("TurnStartedEvent", new { playerId = me, turn = 11 });
+        yield return Hit(me, 7, "Krenko, Mob Boss", "Combat");
+    }
+
     /// <summary>Prowess beats Burn on turn 9: Monastery Swiftspear attacks for the last 4.</summary>
     public static IEnumerable<EventDto> Victory(Guid me, Guid bot)
     {
@@ -648,8 +667,10 @@ public static class DemoBoards
         {
             Hand = In(p.Hand, "Hand", p.Id), Battlefield = In(p.Battlefield, "Battlefield", p.Id),
             Graveyard = In(p.Graveyard, "Graveyard", p.Id), Exile = In(p.Exile, "Exile", p.Id),
+            Command = p.Command is { } command ? In(command, "Command", p.Id) : null,
         }).ToList();
-        var placed = players.SelectMany(p => p.Hand.Cards.Concat(p.Battlefield.Cards).Concat(p.Graveyard.Cards).Concat(p.Exile.Cards))
+        var placed = players.SelectMany(p => p.Hand.Cards.Concat(p.Battlefield.Cards).Concat(p.Graveyard.Cards).Concat(p.Exile.Cards)
+                .Concat(p.Command?.Cards ?? []))
             .Where(c => c.InstanceId != Guid.Empty).DistinctBy(c => c.InstanceId).ToDictionary(c => c.InstanceId);
         var candidates = prompt.Candidates?.Select(c => placed.TryGetValue(c.InstanceId, out var at) ? c with { Zone = at.Zone, OwnerId = at.OwnerId } : c).ToList();
         return (name, state with { Players = players }, prompt with { Candidates = candidates });
@@ -1719,8 +1740,115 @@ public static class DemoBoards
         Shows["99b-table-five-seats-show-board"] = TableDee;
         yield return ("99b-table-five-seats-show-board", Seated(ann, cy, dee), priority);
 
+        foreach (var scene in CommanderScenes(me, bot)) yield return scene;
+
         // Last, as before the table scenes: the game-over scenes stand on the last board shown.
         yield return turnOneScene;
+    }
+
+    // Commander on the match screen (#187): the command zones on the plates, the tax, the mark on a
+    // commander in every zone, commander damage, 40 life and the command-zone question (CR 903.9).
+    private static IEnumerable<(string, GameStateDto, PromptDto)> CommanderScenes(Guid me, Guid bot)
+    {
+        static CardSnapshotDto Leader(CardSnapshotDto card) => card with { IsCommander = true };
+        static CommanderDto Entry(CardSnapshotDto card, int casts) =>
+            new(card.InstanceId, card.Name, [], casts, "{" + (2 * casts) + "}");
+
+        var isamaru = Leader(C("Isamaru, Hound of Konda", "{W}", ["Creature"], 2, 2));
+        var krenko = Leader(C("Krenko, Mob Boss", "{2}{R}{R}", ["Creature"], 3, 3));
+        var akroma = Leader(C("Akroma, Angel of Wrath", "{5}{W}{W}{W}", ["Creature"], 6, 6));
+        var thrun = Leader(C("Thrun, the Last Troll", "{2}{G}{G}", ["Creature"], 4, 4));
+        var path = C("Path to Exile", "{W}", ["Instant"]);
+        var myLands = new[] { Land("Plains", "W"), Land("Plains", "W"), Land("Plains", "W"), Land("Plains", "W") };
+        var botLands = new[] { Land("Mountain", "R"), Land("Mountain", "R"), Land("Mountain", "R", true) };
+        var lions = C("Savannah Lions", "{W}", ["Creature"], 2, 1);
+
+        GameStateDto Table(PlayerDto mine, PlayerDto theirs, IReadOnlyList<StackObjectDto>? stack = null, params PlayerDto[] more) =>
+            new(Game, 9, "PreCombatMain", me, [mine, theirs, .. more], stack ?? [], me, Seq: 300)
+            { Format = "commander", LethalCommanderDamage = 21 };
+        PlayerDto Seat(Guid id, string name, int life, IEnumerable<CardSnapshotDto> hand, IEnumerable<CardSnapshotDto> field,
+            IEnumerable<CardSnapshotDto> command, IReadOnlyList<CommanderDto> commanders, IEnumerable<CardSnapshotDto>? grave = null,
+            IReadOnlyList<CommanderDamageDto>? damage = null, int library = 86) =>
+            new(id, name, life, false, ManaPoolDto.Empty, Z(hand), Z(field), Z(grave ?? []), Hiddens(library), Z([]))
+            { Command = Z(command), Commanders = commanders, CommanderDamage = damage ?? [] };
+
+        // Your commander waits in the command zone with its tax; theirs is on the battlefield.
+        var mine = Seat(me, "You", 40, [path, lions, Land("Plains", "W")], myLands, [isamaru], [Entry(isamaru, 1)],
+            damage: [new CommanderDamageDto(krenko.InstanceId, 6)]);
+        var theirs = Seat(bot, "Bot — Goblins", 34, Enumerable.Range(0, 4).Select(_ => Hidden()), [krenko, .. botLands], [],
+            [Entry(krenko, 1)], damage: [new CommanderDamageDto(isamaru.InstanceId, 4)]);
+        var cast = P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [isamaru.InstanceId, lions.InstanceId, path.InstanceId], [])
+            {
+                CastOptions =
+                [
+                    new CastOptionDto("command", isamaru.InstanceId, "Command", "Normal", "{2}{W}", "Cast Isamaru, Hound of Konda"),
+                    new CastOptionDto("normal", lions.InstanceId, "Hand", "Normal", "{W}", "Cast Savannah Lions"),
+                    new CastOptionDto("normal", path.InstanceId, "Hand", "Normal", "{W}", "Cast Path to Exile"),
+                ],
+            },
+        };
+        foreach (var name in new[] { "100-commander-cast", "100b-commander-preview", "101-commander-marks", "102-commander-damage",
+                     "103-commander-return-graveyard", "103b-commander-return-hand", "104-commander-five-seats" })
+            Formats[name] = "commander";
+        yield return ("100-commander-cast", Table(mine, theirs), cast);
+        Hovers["100b-commander-preview"] = isamaru.InstanceId;
+        yield return ("100b-commander-preview", Table(mine, theirs), cast);
+
+        // The mark in a hand, on the stack, in a graveyard, on the battlefield; partners in one command zone.
+        // You are the red and green seat here, so the stack's words lie over a dark half of the table.
+        var akromaSpell = new StackObjectDto(Guid.NewGuid(), "Spell", bot, akroma.Name, []) { SourceCardId = akroma.InstanceId, Card = akroma };
+        var shock = C("Shock", "{R}", ["Instant"]);
+        yield return ("101-commander-marks",
+            Table(Seat(me, "You", 40, [thrun, shock], [krenko, .. botLands.Select(l => l with { InstanceId = Guid.NewGuid() })], [],
+                    [Entry(krenko, 2), Entry(thrun, 0)]),
+                Seat(bot, "Bot — Angels", 40, [Hidden(), Hidden()], myLands, [], [Entry(isamaru, 2), Entry(akroma, 1)], grave: [isamaru]),
+                [akromaSpell]),
+            P(me, "PassPriorityCommand") with { LegalActions = new LegalActionsDto([], [shock.InstanceId], []) });
+
+        // Commander damage near the line, from two commanders; low life against 40.
+        yield return ("102-commander-damage",
+            Table(Seat(me, "You", 12, [lions], [akroma, .. myLands], [isamaru], [Entry(isamaru, 3), Entry(akroma, 1)],
+                    damage: [new CommanderDamageDto(krenko.InstanceId, 20), new CommanderDamageDto(thrun.InstanceId, 8)]),
+                Seat(bot, "Bot — Goblins", 3, [Hidden()], [krenko, thrun, .. botLands], [], [Entry(krenko, 1), Entry(thrun, 1)],
+                    damage: [new CommanderDamageDto(akroma.InstanceId, 18)])),
+            P(me, "PassPriorityCommand") with { LegalActions = new LegalActionsDto([], [], []) });
+
+        // CR 903.9a (from a graveyard) and 903.9b (instead of a hand), in the engine's words.
+        var returning = Table(Seat(me, "You", 40, [lions], myLands, [], [Entry(isamaru, 1)], grave: [isamaru]), theirs);
+        yield return ("103-commander-return-graveyard", returning, P(me, "ChooseYesNoCommand") with
+        {
+            YesNoView = new YesNoViewDto("Put Isamaru, Hound of Konda into the command zone from your graveyard?", SourceCardName: "Isamaru, Hound of Konda"),
+        });
+        yield return ("103b-commander-return-hand", returning, P(me, "ChooseYesNoCommand") with
+        {
+            YesNoView = new YesNoViewDto("Put Isamaru, Hound of Konda into the command zone instead of your hand?", SourceCardName: "Isamaru, Hound of Konda"),
+        });
+
+        // A larger table (#190): every plate has its own command zone line and damage.
+        PlayerDto Far(Guid id, string name, CardSnapshotDto leader, int casts, int damage) =>
+            Seat(id, name, 40, [Hidden(), Hidden()], [Land("Forest", "G")], [leader], [Entry(leader, casts)],
+                damage: damage == 0 ? [] : [new CommanderDamageDto(isamaru.InstanceId, damage)]);
+        // The tallest the left column gets: both full plates hurt by four commanders, the short
+        // plates each by one.
+        var ezuri = Leader(C("Ezuri, Renegade Leader", "{1}{G}{G}", ["Creature"], 2, 2));
+        var talrand = Leader(C("Talrand, Sky Summoner", "{2}{U}{U}", ["Creature"], 2, 2));
+        var odric = Leader(C("Odric, Lunarch Marshal", "{3}{W}", ["Creature"], 3, 3));
+        PlayerDto Hurt(PlayerDto p) => p with
+        {
+            CommanderDamage =
+            [
+                new CommanderDamageDto(krenko.InstanceId, 6), new CommanderDamageDto(ezuri.InstanceId, 3),
+                new CommanderDamageDto(talrand.InstanceId, 12), new CommanderDamageDto(odric.InstanceId, 8),
+            ],
+        };
+        yield return ("104-commander-five-seats",
+            Table(Hurt(mine), Hurt(theirs), null,
+                Far(TableAnn, "Ann", ezuri, 1, 5),
+                Far(TableCy, "Cy", talrand, 0, 7),
+                Far(TableDee, "Dee", odric, 2, 11)),
+            cast);
     }
 
     // The extra seats of the table scenes (96 to 99b).

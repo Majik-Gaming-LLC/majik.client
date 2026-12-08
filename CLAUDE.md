@@ -530,8 +530,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   / `AllCommanderNames`, for you and the bots; you may import your own, #186), and the panel's title row
   chooses 2 to 5 players (`MatchFormat.SeatCounts`; other formats offer two). At a table one deck is
   every bot's, or "A mix of decks" (`DeckOffer.BotDecks`: the available decks in turn, from one the
-  seed picks). Choices are kept per kind of list (`SessionHost.ChosenDeck`). Gallery 89o-89s. The match
-  screen's Commander display (command zone, tax, commander damage) is #187. Tab ring: search, chips, visible
+  seed picks). Choices are kept per kind of list (`SessionHost.ChosenDeck`). Gallery 89o-89s. Tab ring: search, chips, visible
   tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
   Decks that are not available (#205, engine #4886: a card is refused until every printed line is
@@ -550,6 +549,25 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`DeckSelect.ScriptedAvailability`: 81-84 every deck, 87 one holding refused cards, 88-88e some, one and none; the refused cards of #52 are scripted with it), so its pictures
   do not change as cards are proved. The client never sets `GameOptions.UnprovedCardsArePlayable`
   (`DeckAvailabilityTests`).
+- Commander on the match screen (#187; `Ui.Board.CommanderReadout`, `match/CommandSlot`, `match/CommanderMark`):
+  all of it is drawn per player from `PlayerView.Command` / `Commanders` / `CommanderDamage`, and every number
+  and cost is the engine's (the client adds no tax and knows no 21: `MatchView.LethalCommanderDamage`).
+  - **Command zone.** In a Commander game the plate's piles are command, grave, exile; the library count is a
+    line beside the life ring. The commander is a `BoardView` node (`BoardZone.Command`) on the slot, so it is
+    hovered, focused, clicked and animated like a hand card; the preview clears the whole left column. Under it
+    "Tax N" ("Tax 2 / 0" for a pair) and, while the prompt offers the cast (`CastOption.Zone` "Command"), the
+    option's total cost as pips.
+  - **Mark.** `CardSnapshotDto.IsCommander`: a crown on the card in a hand, on the battlefield, the stack, a
+    pile and the fan; the preview note says "Commander".
+  - **Damage** (CR 903.10a). Under the plate's piles, per commander, the most first (two, then "N more"); a short
+    plate shows only the highest. The log's loss line and the game-over screen (`EndingKind.CommanderDamage`,
+    `CommanderLoss`) name the commander.
+  - **The CR 903.9 question** is a yes / no; `OptionalChoice` answers it "To the command zone" or where the card
+    goes instead (the engine's own labels win).
+  - **Short plates** (#190) have no piles: the tax sits beside the hand count. With three or more other players
+    the hover hint is dropped and the column's gaps close. The table layout is #191.
+  - Gallery 74, 100-104. UI scenarios `CommanderScenarios`: a real game from `Session.Scripting.CommanderPosition`
+    (cast, die, return, cast with the tax, win on 21) played by clicks; guard `CommanderGameTests` (FullGame).
 - Deck import (#185; `Session/Import`, `Ui.Decks.ImportReport`, `ui/ImportDeckModal`): `DeckListParser`
   reads the text (MTGO, Moxfield, Archidekt, Arena layouts; a blank line is the sideboard only in an
   unmarked list of two blocks), `CardNames` finds the pool's name (either face, `A/B`, accents), and

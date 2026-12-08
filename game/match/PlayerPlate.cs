@@ -2,6 +2,7 @@ using Godot;
 using Majik.Client.Game.Theme;
 using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
+using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Paint;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
@@ -27,13 +28,16 @@ public partial class PlayerPlate : VBoxContainer
     private readonly Button _show;
     private readonly Control _zones;
     private string _ringState = "";
+    private readonly CommandSlot _command;
+    private readonly Label _libraryLine;
+    private readonly Label _commanderDamage;
 
-    private const int LifeRingSize = 64, InfoGap = 12;
+    private const int LifeRingSize = 64, InfoGap = 12, PlateGap = 10, DamageEntries = 2;
 
     public PlayerPlate(bool isYou)
     {
         _isYou = isYou;
-        AddThemeConstantOverride("separation", 10);
+        AddThemeConstantOverride("separation", PlateGap);
         _life = new Button { CustomMinimumSize = new Vector2(LifeRingSize, LifeRingSize), FocusMode = FocusModeEnum.All, ThemeTypeVariation = V.LifeRing };
         _life.Pressed += () => { if (_player != null) LifeClicked?.Invoke(_player.Id); };
         _name = Label("", V.Eyebrow);
@@ -55,7 +59,12 @@ public partial class PlayerPlate : VBoxContainer
         _show = Button("Show board", V.ChipSmall, () => { if (_player != null) ShowClicked?.Invoke(_player.Id); });
         _show.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _show.Visible = false;
-        var info = VBox(4, _name, _priority, _status, _pips, _show);
+        // A Commander game (#187): the command zone takes the library's place among the piles, so
+        // the count is a line of its own; a short plate puts the tax beside the hand count; and the
+        // commander damage taken is under the zones (CR 903.10a).
+        _libraryLine = Label("", V.Muted);
+        _libraryLine.Visible = false;
+        var info = VBox(4, _name, _priority, _status, _libraryLine, _pips, _show);
         info.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         info.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         info.CustomMinimumSize = new Vector2(110, 0);
@@ -70,8 +79,15 @@ public partial class PlayerPlate : VBoxContainer
         _grave.Pressed += () => ZoneClicked?.Invoke(_player!, "Graveyard");
         _exile = new ZonePile("Exile");
         _exile.Pressed += () => ZoneClicked?.Invoke(_player!, "Exile");
-        _zones = HBox(6, _library.Expand(), _grave.Expand(), _exile.Expand());
+        _command = new CommandSlot { Visible = false };
+        // A little wider than a pile: its caption is the longest word of the row.
+        _command.SizeFlagsStretchRatio = Tokens.CommandStretch;
+        _zones = HBox(6, _library.Expand(), _command.Expand(), _grave.Expand(), _exile.Expand());
         AddChild(_zones);
+        _commanderDamage = Label("", V.Muted, wrap: true);
+        _commanderDamage.Size = new Vector2(Tokens.LeftColumn, 0);
+        _commanderDamage.Visible = false;
+        AddChild(_commanderDamage);
         SetRing("");
     }
 
@@ -86,7 +102,14 @@ public partial class PlayerPlate : VBoxContainer
     /// and the piles show only while a pile is lit, and "Show board" brings their side up.</summary>
     public bool Compact { get; set; }
 
-    public Control LibraryButton => _library;
+    /// <summary>Where the library is on this plate: its tile, or its line in a Commander game.</summary>
+    public Control LibraryButton => _library.Visible ? _library : _libraryLine;
+
+    /// <summary>The room the commander card is drawn in, or null while the plate shows no command zone.</summary>
+    public Control? CommandArea => _command.IsVisibleInTree() ? _command.CardArea : null;
+
+    /// <summary>The command zone's card room, shown or not (to follow its moves).</summary>
+    public Control CommandRoom => _command.CardArea;
 
     /// <summary>Printed card data, for the faces on the piles.</summary>
     public ICardInfoService? Cards { get; set; }
@@ -105,7 +128,7 @@ public partial class PlayerPlate : VBoxContainer
     /// prompt lets you act on shows their count: gold to cast or use, cyan (<paramref name="choose"/>)
     /// to pick for a target or choice (#92).</summary>
     public void Render(PlayerView player, bool selectable, bool chosen, string? statusOverride = null, bool hasPriority = false,
-        int castableFromGrave = 0, int castableFromExile = 0, bool choose = false)
+        int castableFromGrave = 0, int castableFromExile = 0, bool choose = false, string? commandCost = null, int? lethalDamage = null)
     {
         _player = player;
         IsSelectable = selectable;
@@ -116,7 +139,8 @@ public partial class PlayerPlate : VBoxContainer
         _libraryCount.Text = player.LibraryCount.ToString();
         _grave.Render(player.Graveyard, Cards, castableFromGrave, choose);
         _exile.Render(player.Exile, Cards, castableFromExile, choose);
-        _status.Text = statusOverride ?? (_isYou ? "" : $"{player.HandCount} card{(player.HandCount == 1 ? "" : "s")} in hand");
+        _status.Text = statusOverride ?? (_isYou ? "" : Compact && CommanderReadout.Applies(player) ? CommanderReadout.ShortStatus(player)
+            : $"{player.HandCount} card{(player.HandCount == 1 ? "" : "s")} in hand");
         _status.ThemeTypeVariation = statusOverride != null ? V.Warning : V.Muted;
         // A selectable player's caption ("Legal target") is cyan, the colour of what can be picked.
         if (statusOverride != null && selectable) _status.AddThemeColorOverride("font_color", Tokens.TargetCaption);
@@ -128,7 +152,29 @@ public partial class PlayerPlate : VBoxContainer
         _show.Visible = Compact;
         _show.TooltipText = $"Show {player.ShortName}'s side of the table";
         _zones.Visible = !Compact || _grave.IsLit || _exile.IsLit;
+        RenderCommander(player, commandCost, lethalDamage);
         SetRing(chosen ? "chosen" : selectable ? "target" : player.IsActive ? "active" : "");
+    }
+
+    private void RenderCommander(PlayerView player, string? commandCost, int? lethalDamage)
+    {
+        var commander = CommanderReadout.Applies(player);
+        _library.Visible = !commander;
+        _command.Visible = commander;
+        if (commander) _command.Render(player, commandCost);
+        _libraryLine.Text = $"{player.LibraryCount} in library";
+        _libraryLine.Visible = commander && !Compact;
+        // The blocks sit closer and the life ring stays round: the column has less to spare.
+        AddThemeConstantOverride("separation", commander ? Tokens.CommandPlateGap : PlateGap);
+        _life.SizeFlagsVertical = commander ? SizeFlags.ShrinkCenter : SizeFlags.Fill;
+        _status.TooltipText = commander && Compact ? CommanderReadout.Names(player) : "";
+        _status.MouseFilter = commander && Compact ? MouseFilterEnum.Pass : MouseFilterEnum.Ignore;
+        _commanderDamage.Text = (Compact ? CommanderReadout.MostDamage(player, lethalDamage)
+            : CommanderReadout.Damage(player, lethalDamage, DamageEntries)) ?? "";
+        _commanderDamage.TooltipText = CommanderReadout.Damage(player, lethalDamage) ?? "";
+        _commanderDamage.MouseFilter = MouseFilterEnum.Pass;
+        _commanderDamage.Visible = _commanderDamage.Text.Length > 0;
+        _commanderDamage.ThemeTypeVariation = CommanderReadout.IsLethal(player, lethalDamage) ? V.Warning : V.Muted;
     }
 
     private void RenderPips(Majik.Core.Api.Dtos.ManaPoolDto mana)
