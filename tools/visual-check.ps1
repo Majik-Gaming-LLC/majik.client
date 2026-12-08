@@ -76,7 +76,7 @@ if ($DesignReview) {
     New-Item -ItemType Directory -Force $dr | Out-Null
     $start = Get-Date
     if (-not $NoBuild) { dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null }
-    $plays = @(@('Prowess', 'Burn', 1), @('DimirMidrange', 'AzoriusControl', 2))
+    $plays = @(@('Yawg', 'Burn', 1), @('Burn', 'Yawg', 2))
     $worst = 0
     foreach ($size in '1920x1080', '1280x720') {
         $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
@@ -144,7 +144,7 @@ Step 'golden compare' {
 
 # ── Layer 2: real games answered through the screen ──
 if ($tier -eq 'Full') {
-    $pairs = @(@('Prowess', 'Burn'), @('EldraziRamp', 'Affinity'), @('DimirMidrange', 'AzoriusControl'))
+    $pairs = @(@('Yawg', 'Burn'), @('Burn', 'Yawg'), @('Yawg', 'Yawg'))
     foreach ($inp in 'mouse', 'keyboard') {
         Step "via-ui $inp" {
             $worst = 0
@@ -164,8 +164,8 @@ if ($tier -eq 'Full') {
     Step 'via-ui sizes' {
         $worst = 0
         foreach ($size in '1280x720', '1920x1080', '2560x1440') {
-            $run = "via-ui-mouse-prowess-s1-$size"
-            $code = Godot @('--autoplay', '--via-ui=mouse', '--seed=1', '--deck=Prowess', '--bot=Burn', '--offline', "--resolution=$size",
+            $run = "via-ui-mouse-yawg-s1-$size"
+            $code = Godot @('--autoplay', '--via-ui=mouse', '--seed=1', '--deck=Yawg', '--bot=Burn', '--offline', "--resolution=$size",
                 '--timeout-s=60', "--audit=$art\audit\$run", "--audit-layer=$run", '--audit-every') "$art\$run.log"
             Write-Host "   $run exit $code"
             $worst = [math]::Max($worst, $code)
@@ -184,11 +184,11 @@ if ($tier -eq 'Full' -or $Motion) {
         $mo = Join-Path $art 'motion'
         if (Test-Path $mo) { Get-ChildItem $mo -Force | Remove-Item -Recurse -Force }
         New-Item -ItemType Directory -Force (Join-Path $mo 'runs') | Out-Null
-        $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Prowess', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
-        Invoke-Godot --path $game --write-movie "$mo\prowess-vs-burn-s1.avi" --fixed-fps 30 '--' @($game_ + '--turns=3') *> "$mo\movie.log"
+        $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Yawg', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
+        Invoke-Godot --path $game --write-movie "$mo\yawg-vs-burn-s1.avi" --fixed-fps 30 '--' @($game_ + '--turns=3') *> "$mo\movie.log"
         $a = $LASTEXITCODE
         $b = 0
-        foreach ($run in @(@(1, 'Prowess', 'Burn'), @(2, 'Burn', 'Prowess'), @(3, 'Prowess', 'DimirMidrange'))) {
+        foreach ($run in @(@(1, 'Yawg', 'Burn'), @(2, 'Burn', 'Yawg'), @(3, 'Yawg', 'Yawg'))) {
             $d = Join-Path $mo "runs\$($run[1])-vs-$($run[2])-s$($run[0])"
             Invoke-Godot --path $game --fixed-fps 60 '--' --autoplay --via-ui=mouse --offline "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
                 --resolution=1440x900 "--motion=$d" --timeout-s=400 *> "$d.log"

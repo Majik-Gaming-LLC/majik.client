@@ -50,11 +50,12 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
 
     /// <summary>Every refused card of every built-in deck has a reason a player can read: a sentence
     /// with no item number, no card name (it is shown beside the card) and no engine word. The
-    /// deck screen's count is by copy, main deck and sideboard together.</summary>
+    /// deck screen's count is by copy, main deck and sideboard together. Every list is read, the decks
+    /// a game is not dealt yet included (#205): the decks that are dealt may hold no refused card.</summary>
     [Fact]
     public void EveryBuiltInDecksRefusedCards_HaveAReasonAPlayerCanRead()
     {
-        var why = DeckSupport.Unsupported(BuiltInDecks.Names.SelectMany(n => BuiltInDecks.GetCardNames(n).Concat(BuiltInDecks.GetSideboardNames(n))))
+        var why = DeckSupport.Unsupported(BuiltInDecks.AllNames.SelectMany(n => BuiltInDecks.GetCardNames(n).Concat(BuiltInDecks.GetSideboardNames(n))))
             .ToDictionary(c => c.Name, c => c.Why, StringComparer.Ordinal);
 
         why.Should().NotBeEmpty("today some built-in decks hold refused cards; when none does, drop this line");
@@ -65,7 +66,7 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
             reason.Should().NotContain(name, "the reason is shown beside the card");
             reason.Should().NotContainAny(["engine", "template", "factory", "~"], name);
         }
-        foreach (var deck in BuiltInDecks.Names)
+        foreach (var deck in BuiltInDecks.AllNames)
         {
             var main = BuiltInDecks.GetCardNames(deck);
             var side = BuiltInDecks.GetSideboardNames(deck);

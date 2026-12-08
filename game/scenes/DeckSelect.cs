@@ -19,7 +19,8 @@ namespace Majik.Client.Game.Scenes;
 /// a line on how it plays, card count and mana curve) with a search box and archetype chips; the
 /// bot's deck from the same tiles or a random opponent; who goes first; an optional seed; Start.
 /// Counts, colours and curve come from the deck lists; archetype, description and key cards from
-/// <see cref="DeckProfiles"/>.
+/// <see cref="DeckProfiles"/>. A deck the engine marks not available (#205, engine #4886) is
+/// listed greyed with the reason and can't be chosen for either seat (<see cref="DeckOffer"/>).
 /// </summary>
 public partial class DeckSelect : Control
 {
@@ -42,19 +43,27 @@ public partial class DeckSelect : Control
     private readonly Dictionary<string, DeckRefusals> _refusals = new();
     private Label _yourRefused = null!;
     private Task<(Dictionary<string, DeckSummary> Summaries, Dictionary<string, DeckRefusals> Refusals)>? _loading;
+    private IReadOnlyList<DeckAvailability> _decks = [];
+    private Label _notice = null!;
+
+    /// <summary>Debug (gallery, scenarios): the availability the screen shows instead of the
+    /// engine's, so a scripted screen does not change as cards are proved. Null = the engine's.</summary>
+    public static Func<IReadOnlyList<DeckAvailability>>? ScriptedAvailability { get; set; }
 
     private static SessionHost Host => SessionHost.Instance;
-    private static IReadOnlyList<string> Names => BuiltInDecks.Names;
 
     public override void _Ready()
     {
-        Host.ChosenDeck ??= Names.Contains("Prowess") ? "Prowess" : Names[0];
-        if (Host.ChosenBotDeck == null && !Host.RandomBot) Host.ChosenBotDeck = Names.Contains("Burn") ? "Burn" : Names[^1];
+        // Every deck the engine lists, with what it says is left of each. A remembered choice
+        // that is not available any more falls back to one that is (null when none is).
+        _decks = ScriptedAvailability?.Invoke() ?? BuiltInDecks.Availabilities();
+        Host.ChosenDeck = DeckOffer.Choice(_decks, Host.ChosenDeck, "Prowess");
+        Host.ChosenBotDeck = DeckOffer.Choice(_decks, Host.ChosenBotDeck, "Burn");
 
         AddChild(new TableBackground(Tokens.TableCentre, 0.5f, 0.4f).Full());
 
         // ── Left: your deck ─────────────────────────────────────────────
-        _search = new LineEdit { PlaceholderText = $"Search {Names.Count} decks", ClearButtonEnabled = true }.MinSize(0, 44).Expand();
+        _search = new LineEdit { PlaceholderText = $"Search {_decks.Count} decks", ClearButtonEnabled = true }.MinSize(0, 44).Expand();
         _search.TextChanged += _ => Filter();
         var filters = HBox(8, _search);
         foreach (var chip in new DeckArchetype?[] { null, DeckArchetype.Aggro, DeckArchetype.Midrange, DeckArchetype.Control, DeckArchetype.Combo })
@@ -70,9 +79,10 @@ public partial class DeckSelect : Control
         var grid = new GridContainer { Columns = 2 }.Expand();
         grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
-        foreach (var name in Names)
+        foreach (var deck in Listed())
         {
-            var tile = new DeckTile(name, () => Choose(name));
+            var name = deck.Deck;
+            var tile = new DeckTile(name, () => Choose(name), deck);
             tile.ButtonPressed = name == Host.ChosenDeck;
             _tiles.Add(tile);
             grid.AddChild(tile);
@@ -116,6 +126,8 @@ public partial class DeckSelect : Control
         _seed = new LineEdit { PlaceholderText = "Random", MaxLength = 9 }.MinSize(0, 44).Expand()
             .Tip("The same seed and decks replay the same shuffle");
         _start = Button("Start game", V.Primary, StartGame, Tokens.PrimaryHeight);
+        _notice = Label("", V.Sub, wrap: true);
+        _notice.SetMeta("deck_notice", true);
         _back = Button("Back to menu", null, () => { Host.DeckMode = DeckSelectMode.Bot; Host.GoTo(Screens.MainMenu); }, 44);
         var botBox = VBox(4, Label("The bot plays", V.Muted), _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0));
         var botDivider = Divider();
@@ -130,7 +142,7 @@ public partial class DeckSelect : Control
             firstBox,
             seedBox,
             Spacer(),
-            VBox(10, _start, _back));
+            VBox(10, _notice, _start, _back));
         var panel = Panel(V.Log, Margin(right, 12, 12, 12, 12)).MinSize(Tokens.DeckPanelWidth, 0);
 
         var columns = HBox(Tokens.DeckColumnGap, left, panel);
@@ -145,11 +157,18 @@ public partial class DeckSelect : Control
         SetFirst(Host.FirstSeat);
         Refresh();
         Filter();
+        var names = _decks.Select(d => d.Deck).ToList();
+        var decks = _decks;
+        var scripted = ScriptedAvailability != null;
         _loading = Task.Run(() => (
-            Names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)),
-            ReadRefusals()));
-        _start.CallDeferred(Control.MethodName.GrabFocus);
+            names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)),
+            scripted ? ScriptedRefusals(decks) : ReadRefusals(DeckOffer.Available(decks))));
+        (_start.Disabled ? (Control)_search : _start).CallDeferred(Control.MethodName.GrabFocus);
     }
+
+    /// <summary>The decks in the order the tiles show them: the engine's order, the available
+    /// ones first. None is left out.</summary>
+    private IEnumerable<DeckAvailability> Listed() => _decks.OrderBy(d => d.IsAvailable ? 0 : 1);
 
     public override void _Process(double delta)
     {
@@ -171,14 +190,21 @@ public partial class DeckSelect : Control
         }
     }
 
-    // #52: one engine deck check for every built-in deck's cards (main deck and sideboard), then
-    // each deck's own count and list.
-    private static Dictionary<string, DeckRefusals> ReadRefusals()
+    // #52: one engine deck check for the cards (main deck and sideboard) of every deck that can be
+    // chosen, then each deck's own count and list. A deck that is not available (#205) has its
+    // reason and the cards it waits on from the engine's availability instead.
+    private static Dictionary<string, DeckRefusals> ReadRefusals(IReadOnlyList<string> names)
     {
-        var why = DeckSupport.Unsupported(Names.SelectMany(n => BuiltInDecks.GetCardNames(n).Concat(BuiltInDecks.GetSideboardNames(n))))
+        var why = DeckSupport.Unsupported(names.SelectMany(n => BuiltInDecks.GetCardNames(n).Concat(BuiltInDecks.GetSideboardNames(n))))
             .ToDictionary(c => c.Name, c => c.Why, StringComparer.Ordinal);
-        return Names.ToDictionary(n => n, n => DeckRefusals.From(BuiltInDecks.GetCardNames(n), BuiltInDecks.GetSideboardNames(n), why));
+        return names.ToDictionary(n => n, n => DeckRefusals.From(BuiltInDecks.GetCardNames(n), BuiltInDecks.GetSideboardNames(n), why));
     }
+
+    // A scripted screen (gallery) shows the refused cards its script names, never the engine's of
+    // the day, so its pictures do not change as cards are proved.
+    private static Dictionary<string, DeckRefusals> ScriptedRefusals(IReadOnlyList<DeckAvailability> decks) =>
+        decks.Where(d => d.IsAvailable).ToDictionary(d => d.Deck, d => d.Refused.Count == 0 ? DeckRefusals.None
+            : new DeckRefusals(d.Refused.Select(r => new RefusedEntry(r.Copies, r.Name, r.Reason)).ToList()));
 
     private static Control Divider() => new ColorRect { Color = Tokens.BrassLine, CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
 
@@ -198,6 +224,7 @@ public partial class DeckSelect : Control
             if (tile.Visible) shown++;
         }
         _showing.Text = shown == _tiles.Count ? $"Showing all {shown} decks" : $"Showing {shown} of {_tiles.Count} decks";
+        if (DeckOffer.Count(_decks) is { Length: > 0 } available) _showing.Text += $" · {available}";
         LinkTabRing();
     }
 
@@ -211,7 +238,8 @@ public partial class DeckSelect : Control
         ring.AddRange([_viewList, _change, _random]);
         ring.AddRange(_firstChips);
         ring.AddRange([_seed, _start, _back]);
-        ring.RemoveAll(c => !c.IsVisibleInTree());
+        // A deck that can't be chosen (or a disabled button) is not a stop.
+        ring.RemoveAll(c => !c.IsVisibleInTree() || c is BaseButton { Disabled: true });
         for (var i = 0; i < ring.Count; i++)
         {
             ring[i].FocusNext = ring[i].GetPathTo(ring[(i + 1) % ring.Count]);
@@ -219,19 +247,29 @@ public partial class DeckSelect : Control
         }
     }
 
-    public void Choose(string deck)
+    /// <summary>Choose your deck. A deck that is not available is not chosen (false).</summary>
+    public bool Choose(string deck)
     {
+        if (!DeckOffer.CanChoose(_decks, deck)) return false;
         Host.ChosenDeck = deck;
         foreach (var tile in _tiles) tile.SetPressedNoSignal(tile.Deck == deck);
         Refresh();
+        return true;
     }
 
-    public void SetBotDeck(string deck)
+    /// <summary>Choose the bot's deck. A deck that is not available is not chosen (false).</summary>
+    public bool SetBotDeck(string deck)
     {
+        if (!DeckOffer.CanChoose(_decks, deck)) return false;
         Host.ChosenBotDeck = deck;
         Host.RandomBot = false;
         Refresh();
+        return true;
     }
+
+    /// <summary>Debug (autoplay): why <paramref name="deck"/> can't be chosen.</summary>
+    public string WhyNot(string deck) =>
+        _decks.FirstOrDefault(d => d.Deck == deck) is { } d ? DeckOffer.Reason(d) : "no such deck";
 
     /// <summary>A random opponent: the deck is picked when the game starts.</summary>
     public void SetRandomBot()
@@ -250,28 +288,57 @@ public partial class DeckSelect : Control
 
     private void Refresh()
     {
-        var you = Host.ChosenDeck!;
-        _yourDeck.Text = BuiltInDecks.Label(you);
-        var summary = _summaries.GetValueOrDefault(you);
-        _yourFacts.Set(summary?.Colours, DeckProfiles.For(you));
-        _yourCounts.Text = summary?.CountsLine ?? "Reading the deck list...";
-        _yourCurve.Set(summary?.Curve);
-        var refused = _refusals.GetValueOrDefault(you);
-        _yourRefused.Text = refused?.Badge ?? "";
-        _yourRefused.TooltipText = refused?.Line ?? "";
-        _yourRefused.Visible = refused is { Any: true };
-        if (Host.RandomBot)
+        var any = DeckOffer.Available(_decks).Count > 0;
+        if (Host.ChosenDeck is { } you)
+        {
+            _yourDeck.Text = BuiltInDecks.Label(you);
+            var summary = _summaries.GetValueOrDefault(you);
+            _yourFacts.Set(summary?.Colours, DeckProfiles.For(you));
+            _yourCounts.Text = summary?.CountsLine ?? "Reading the deck list...";
+            _yourCurve.Set(summary?.Curve);
+            var refused = _refusals.GetValueOrDefault(you);
+            _yourRefused.Text = refused?.Badge ?? "";
+            _yourRefused.TooltipText = refused?.Line ?? "";
+            _yourRefused.Visible = refused is { Any: true };
+        }
+        else
+        {
+            _yourDeck.Text = "No deck";
+            _yourFacts.SetText("");
+            _yourCounts.Text = "";
+            _yourCurve.Set(null);
+            _yourRefused.Visible = false;
+        }
+        if (Host.RandomBot && any)
         {
             _botDeck.Text = "Random opponent";
             _botFacts.SetText("Picked when the game starts");
         }
-        else
+        else if (Host.ChosenBotDeck is { } bot)
         {
-            var bot = Host.ChosenBotDeck!;
             _botDeck.Text = BuiltInDecks.Label(bot);
             _botFacts.Set(_summaries.GetValueOrDefault(bot)?.Colours, DeckProfiles.For(bot));
         }
+        else
+        {
+            _botDeck.Text = "No deck";
+            _botFacts.SetText("");
+        }
+        // Start only deals decks the engine marks available; with none there is no game, and the
+        // line above the button says why (or that one deck plays both seats).
+        var plan = Plan(0);
+        _notice.Text = plan.Blocked ?? (Host.DeckMode == DeckSelectMode.Bot ? plan.Notice : null) ?? "";
+        _notice.Visible = _notice.Text.Length > 0;
+        _start.Disabled = !plan.CanStart;
+        _viewList.Disabled = Host.ChosenDeck == null;
+        _change.Disabled = _random.Disabled = !any;
+        if (IsInsideTree()) LinkTabRing();
     }
+
+    /// <summary>What Start does with the choices as they stand.</summary>
+    private DeckStart Plan(int seed) => Host.DeckMode == DeckSelectMode.Online
+        ? DeckOffer.StartOnline(_decks, Host.ChosenDeck)
+        : DeckOffer.Start(_decks, Host.ChosenDeck, Host.ChosenBotDeck, Host.RandomBot, seed, BuiltInDecks.Label);
 
     private void ChangeBotDeck()
     {
@@ -282,9 +349,10 @@ public partial class DeckSelect : Control
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
         var random = new DeckTile(null, () => { SetRandomBot(); modal.Close(); }) { ButtonPressed = Host.RandomBot };
         grid.AddChild(random);
-        foreach (var name in Names)
+        foreach (var deck in Listed())
         {
-            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.Close(); });
+            var name = deck.Deck;
+            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.Close(); }, deck);
             tile.ButtonPressed = !Host.RandomBot && name == Host.ChosenBotDeck;
             if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s, _refusals.GetValueOrDefault(name));
             grid.AddChild(tile);
@@ -333,10 +401,12 @@ public partial class DeckSelect : Control
     /// <summary>Start with the chosen decks, first player and seed (random when the box is empty).</summary>
     public void StartGame()
     {
-        if (Host.DeckMode == DeckSelectMode.Online) { Host.PrepareOnline(Host.ChosenDeck!); return; }
         var seed = int.TryParse(_seed.Text.Trim(), out var n) ? n : System.Random.Shared.Next(1, 1_000_000);
-        var bot = Host.RandomBot ? Names[new System.Random(seed).Next(Names.Count)] : Host.ChosenBotDeck!;
-        Host.StartLocalGame(new LocalGameOptions("You", Host.ChosenDeck!, bot, seed, FirstSeat: Host.FirstSeat));
+        // Never a deck that is not available, by button, Space or a script: no plan, no game.
+        var plan = Plan(seed);
+        if (!plan.CanStart) return;
+        if (Host.DeckMode == DeckSelectMode.Online) { Host.PrepareOnline(plan.PlayerDeck!); return; }
+        Host.StartLocalGame(new LocalGameOptions("You", plan.PlayerDeck!, plan.BotDeck!, seed, FirstSeat: Host.FirstSeat));
     }
 
     /// <summary>Debug/autoplay: start with an explicit seed.</summary>
@@ -354,9 +424,8 @@ public partial class DeckSelect : Control
     /// open its deck list; returns its name, or "" when no deck has any.</summary>
     public string OpenRefusedDeckList()
     {
-        var deck = Names.FirstOrDefault(n => _refusals.GetValueOrDefault(n) is { Any: true });
-        if (deck == null) return "";
-        Choose(deck);
+        var deck = DeckOffer.Available(_decks).FirstOrDefault(n => _refusals.GetValueOrDefault(n) is { Any: true });
+        if (deck == null || !Choose(deck)) return "";
         ShowDeckList(deck);
         return deck;
     }
@@ -427,8 +496,15 @@ public partial class DeckTile : Button
     public string Label { get; }
     public DeckProfile? Profile { get; }
 
-    public DeckTile(string? deck, Action onPressed)
+    /// <summary>What the engine says is left of the deck; null for "Random opponent".</summary>
+    public DeckAvailability? Availability { get; }
+
+    /// <summary>The deck is listed but can't be chosen (the engine marks it not available).</summary>
+    public bool Unavailable => Availability is { IsAvailable: false };
+
+    public DeckTile(string? deck, Action onPressed, DeckAvailability? availability = null)
     {
+        Availability = availability;
         Deck = deck ?? "";
         Label = deck == null ? "Random opponent" : BuiltInDecks.Label(deck);
         Profile = deck == null ? null : DeckProfiles.For(deck);
@@ -439,6 +515,10 @@ public partial class DeckTile : Button
         SizeFlagsHorizontal = SizeFlags.ExpandFill;
         Pressed += onPressed;
         SetMeta("deck", Deck);
+        // Not available: greyed (the disabled tile, its key cards dimmed), not clickable, not a
+        // Tab stop; the reason and the count are on the tile.
+        Disabled = Unavailable;
+        if (Unavailable) FocusMode = FocusModeEnum.None;
 
         _fan.CustomMinimumSize = new Vector2(Tokens.DeckFanWidth, 0);
         if (Profile != null)
@@ -450,6 +530,7 @@ public partial class DeckTile : Button
                 card.MouseFilter = MouseFilterEnum.Ignore;
                 // No P/T or loyalty badge: at thumbnail size they only crowd the fan.
                 card.SetFace(CardFace.FromName(Profile.KeyCards[i], CardInfoService.Shared) with { PowerToughness = null, Loyalty = null });
+                if (Unavailable) card.SetLook(CardGlow.None, dim: true);
                 var mid = (Profile.KeyCards.Count - 1) / 2f;
                 var tilt = (i - mid) * Tokens.DeckThumbTilt;
                 card.MoveTo(new Placement(new Box(4 + i * Tokens.DeckThumbStep, 22 + Mathf.Abs(i - mid) * 5,
@@ -482,7 +563,13 @@ public partial class DeckTile : Button
         var description = UiKit.Label(Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
         description.MaxLinesVisible = Tokens.DeckDescriptionLines;
         description.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _count = UiKit.Label("", V.Muted);
+        _count = Unavailable ? UiKit.Label(DeckOffer.Reason(availability!), V.Sub) : UiKit.Label("", V.Muted);
+        if (Unavailable)
+        {
+            _count.SetMeta("deck_unavailable", Deck);
+            _curve.Set(null);
+            TooltipText = $"{Label}: {DeckOffer.Detail(availability!)}";
+        }
         if (deck != null) _facts.Set(null, Profile);
         else _facts.Visible = false;
         _refused.Visible = false;
@@ -502,6 +589,7 @@ public partial class DeckTile : Button
     public void SetSummary(DeckSummary s, DeckRefusals? refused = null)
     {
         _facts.Set(s.Colours, Profile);
+        if (Unavailable) return; // the tile keeps its reason; the curve of a deck you can't play is noise
         _count.Text = $"{s.CardCount} cards";
         _curve.Set(s.Curve);
         // #52: a deck holding cards the engine refuses is marked with their count.

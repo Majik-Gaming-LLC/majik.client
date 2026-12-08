@@ -17,7 +17,7 @@ public sealed class TransportTests
         var (loopback, newGuest) = LoopbackTransport.Create();
         await using var host = OnlineHost.Start(new HostSettings("Brett", "Burn", Seed: 1), loopback);
         host.Transport.Should().BeSameAs(loopback);
-        var guest = await OnlineGuest.JoinAsync(newGuest(), host.Code, "Sam", "Prowess").WaitAsync(TimeSpan.FromSeconds(10));
+        var guest = await OnlineGuest.JoinAsync(newGuest(), host.Code, "Sam", "Yawg").WaitAsync(TimeSpan.FromSeconds(10));
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         game.GuestName.Should().Be("Sam");
         guest.OpponentName.Should().Be("Brett");
@@ -34,7 +34,7 @@ public sealed class TransportTests
         var recording = new RecordingHost(loopback);
         await using var host = OnlineHost.Start(new HostSettings("Brett", "Burn", Seed: 5), recording);
         var transport = new CuttableGuest(newGuest());
-        var guest = await OnlineGuest.JoinAsync(transport, host.Code, "Sam", "Prowess").WaitAsync(TimeSpan.FromSeconds(10));
+        var guest = await OnlineGuest.JoinAsync(transport, host.Code, "Sam", "Yawg").WaitAsync(TimeSpan.FromSeconds(10));
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         await Eventually.True(() => guest.GetState() != null, "the guest has the first state");
 
@@ -72,7 +72,7 @@ public sealed class TransportTests
         var (loopback, newGuest) = LoopbackTransport.Create();
         var recording = new RecordingHost(loopback);
         await using var host = OnlineHost.Start(new HostSettings("Brett", "Burn"), recording);
-        var guest = await OnlineGuest.JoinAsync(newGuest(), host.Code, "Sam", "Prowess").WaitAsync(TimeSpan.FromSeconds(10));
+        var guest = await OnlineGuest.JoinAsync(newGuest(), host.Code, "Sam", "Yawg").WaitAsync(TimeSpan.FromSeconds(10));
         await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
 
         await Eventually.True(() => recording.Admitted.Count == 1, "the transport heard of the admission");

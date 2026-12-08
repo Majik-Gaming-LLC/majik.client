@@ -5,11 +5,12 @@ using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Session;
 using Majik.Client.Session.Scripting;
+using Majik.Client.Ui.Decks;
 
 namespace Majik.Client.Game.Debug;
 
 /// <summary>
-/// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Prowess] [--bot=Burn] [--policy=active|passive]
+/// Smoke path: <c>-- --autoplay [--seed=N] [--deck=Burn] [--bot=Yawg] [--policy=active|passive]
 /// [--games=1] [--delay-ms=40] [--shots=dir] [--timeout-s=90] [--live[=dir] --turns=N]</c>.
 /// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
 /// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
@@ -22,6 +23,8 @@ namespace Majik.Client.Game.Debug;
 /// scenes render, and exits 0. Exit codes: 1 exception, 2 unanswerable or unknown prompt,
 /// 3 engine fault, 4 no progress, 5 refused too often, 7 the online game never came up or ended
 /// on a lost link.
+/// 8 an asked-for deck is not available (#205; with no <c>--deck</c> / <c>--bot</c> the deck-select
+/// screen's own choice of available decks plays).
 /// Online (<c>--online=public|private</c> with <c>--host</c> or <c>--join[=invite]</c>): deck select goes to the Play online
 /// screen, and every online control (Host a public game, Host a private game, a listed game's
 /// Join, Copy invite, Join with an invite)
@@ -212,9 +215,12 @@ public partial class Autoplay : Node
                     host.GoTo(Screens.DeckSelect);
                     _scene = null;
                     break;
-                case DeckSelect when _sceneTime > 0.8 && host.DeckMode == DeckSelectMode.Online:
+                case DeckSelect online when _sceneTime > 0.8 && host.DeckMode == DeckSelectMode.Online:
+                    // An asked-for deck that is not available is an error, never a quiet swap (#205).
+                    if (host.Args.Get("deck") is { } mine && !online.Choose(mine)) { Fail(8, $"--deck={mine}: {online.WhyNot(mine)}"); return; }
+                    if (host.ChosenDeck == null) { Fail(8, DeckOffer.NoneAvailable); return; }
                     Progress();
-                    host.PrepareOnline(host.Args.Get("deck") ?? (_onlineHost ? "Burn" : "Prowess"));
+                    host.PrepareOnline(host.ChosenDeck);
                     _scene = null;
                     break;
                 case PlayOnline play when _sceneTime > 0.8:
@@ -225,8 +231,11 @@ public partial class Autoplay : Node
                     break;
                 case DeckSelect deck when _sceneTime > 0.8:
                     var a = host.Args;
-                    deck.Choose(a.Get("deck") ?? "Prowess");
-                    deck.SetBotDeck(a.Get("bot") ?? "Burn");
+                    // No --deck / --bot: the screen's own choice (an available deck). An asked-for
+                    // deck that is not available is an error, never a quiet swap (#205).
+                    if (a.Get("deck") is { } asked && !deck.Choose(asked)) { Fail(8, $"--deck={asked}: {deck.WhyNot(asked)}"); return; }
+                    if (a.Get("bot") is { } askedBot && !deck.SetBotDeck(askedBot)) { Fail(8, $"--bot={askedBot}: {deck.WhyNot(askedBot)}"); return; }
+                    if (host.ChosenDeck == null) { Fail(8, DeckOffer.NoneAvailable); return; }
                     if (Shot("02-deck-select")) return;
                     Progress();
                     deck.StartGame(a.GetInt("seed", 1));

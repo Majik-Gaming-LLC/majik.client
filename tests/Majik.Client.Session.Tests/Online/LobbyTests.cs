@@ -94,7 +94,7 @@ public sealed class LobbyTests
 
         var listing = (await LobbyBrowser.SearchAsync(guestUser, default)).Single();
         await using var transport = GuestTransport(guestUser, listing.LobbyId);
-        var guest = await OnlineGuest.JoinAsync(transport, listing.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(transport, listing.Code, "Sam", "Yawg").WaitAsync(Wait);
         var game = await host.GameStarted.WaitAsync(Wait);
         game.GuestName.Should().Be("Sam");
 
@@ -146,7 +146,7 @@ public sealed class LobbyTests
         LobbyInvite.TryParse(transport.Invite.ToString(), out var invite, out _).Should().BeTrue();
 
         await using var guestTransport = GuestTransport(network.NewUser(), invite!.LobbyId);
-        var guest = await OnlineGuest.JoinAsync(guestTransport, invite.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(guestTransport, invite.Code, "Sam", "Yawg").WaitAsync(Wait);
         await host.GameStarted.WaitAsync(Wait);
         await Eventually.True(() => guest.GetState() != null, "the guest has the first state");
         await guest.DisposeAsync();
@@ -177,7 +177,7 @@ public sealed class LobbyTests
         var next = network.NewUser();
         (await LobbyBrowser.SearchAsync(next, default)).Select(l => l.LobbyId).Should().Equal(lobbyId);
         await using var nextTransport = GuestTransport(next, lobbyId);
-        var guest = await OnlineGuest.JoinAsync(nextTransport, transport.Invite.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(nextTransport, transport.Invite.Code, "Sam", "Yawg").WaitAsync(Wait);
         await host.GameStarted.WaitAsync(Wait);
         await guest.DisposeAsync();
     }
@@ -309,7 +309,7 @@ public sealed class LobbyTests
         network.Lobby(lobbyId)!.Attributes[LobbyAttributes.State].Should().Be(LobbyAttributes.Open);
 
         await using var next = GuestTransport(network.NewUser(), lobbyId);
-        var guest = await OnlineGuest.JoinAsync(next, transport.Invite.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(next, transport.Invite.Code, "Sam", "Yawg").WaitAsync(Wait);
         await host.GameStarted.WaitAsync(Wait);
         await guest.DisposeAsync();
     }
@@ -343,7 +343,7 @@ public sealed class LobbyTests
         var lobbyId = transport.Invite.LobbyId;
 
         await using var guestTransport = GuestTransport(network.NewUser(), lobbyId);
-        var guest = await OnlineGuest.JoinAsync(guestTransport, transport.Invite.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(guestTransport, transport.Invite.Code, "Sam", "Yawg").WaitAsync(Wait);
         await host.GameStarted.WaitAsync(Wait);
 
         await Eventually.True(() => network.Lobby(lobbyId)!.Locked, "the lobby is locked once the game starts");
@@ -370,7 +370,7 @@ public sealed class LobbyTests
         var guestUser = network.NewUser();
         await using var guestTransport = GuestTransport(guestUser, lobbyId);
         var counting = new CountingGuest(guestTransport);
-        var guest = await OnlineGuest.JoinAsync(counting, transport.Invite.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(counting, transport.Invite.Code, "Sam", "Yawg").WaitAsync(Wait);
         var game = await host.GameStarted.WaitAsync(Wait);
         await Eventually.True(() => network.Lobby(lobbyId)!.Locked && guest.GetState() != null, "locked, and the guest has the first state");
 
@@ -398,7 +398,7 @@ public sealed class LobbyTests
         await using var _h = host;
         var lobbyId = transport.Invite.LobbyId;
         await using var guestTransport = GuestTransport(network.NewUser(), lobbyId);
-        var guest = await OnlineGuest.JoinAsync(guestTransport, transport.Invite.Code, "Sam", "Prowess").WaitAsync(Wait);
+        var guest = await OnlineGuest.JoinAsync(guestTransport, transport.Invite.Code, "Sam", "Yawg").WaitAsync(Wait);
         await host.GameStarted.WaitAsync(Wait);
         await Eventually.True(() => network.Lobby(lobbyId)!.Locked);
 
@@ -423,7 +423,7 @@ public sealed class LobbyTests
         var time = new FakeTimeProvider();
         var guestUser = network.NewUser();
         await using var guestTransport = GuestTransport(guestUser, lobbyId, time);
-        var join = OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Prowess", time);
+        var join = OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Yawg", time);
         await Eventually.True(() => network.PendingConnects == 1, "the guest is waiting for the host to answer");
         time.Advance(OnlineGuest.ConnectTimeout - TimeSpan.FromSeconds(1));
         await Task.Delay(50);
@@ -445,7 +445,7 @@ public sealed class LobbyTests
         await transport.DisposeAsync();
 
         await using var guestTransport = GuestTransport(network.NewUser(), lobbyId);
-        var act = async () => await OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Prowess").WaitAsync(Wait);
+        var act = async () => await OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Yawg").WaitAsync(Wait);
         (await act.Should().ThrowAsync<OnlineConnectException>()).Which.Message.Should().Be(OnlineCopy.NoLongerAvailable);
     }
 
@@ -457,7 +457,7 @@ public sealed class LobbyTests
         network.Unreachable = true;
 
         await using var guestTransport = GuestTransport(network.NewUser(), transport.Invite.LobbyId);
-        var act = async () => await OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Prowess").WaitAsync(Wait);
+        var act = async () => await OnlineGuest.JoinAsync(guestTransport, "K7FQ2M", "Sam", "Yawg").WaitAsync(Wait);
         (await act.Should().ThrowAsync<OnlineConnectException>()).Which.Message.Should().Be(OnlineCopy.EpicUnreachable);
     }
 

@@ -242,7 +242,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   per name), read off the main thread with the deck lists; `Ui.Decks.DeckRefusals` counts by copy (main deck and
   sideboard) and words it: the tile's "8 not supported", the same count beside the panel's "View deck list", and the deck list's first section with each
   card and its reason. It takes any name lists, for the deck import flow (#185). The gallery waits for
-  `DeckSelect.Loaded` before a deck-select shot. Gallery 61-61e, 87. Guard: `RefusedCardsTests` (Session; real engine).
+  `DeckSelect.Loaded` before a deck-select shot. Only decks that can be chosen are checked: a deck that is not available (#205) shows its own reason. Gallery 61-61e, 87. Guard: `RefusedCardsTests` (Session; real engine).
 - `theme/RichRow`: a focusable Button row whose text holds mana pips, with an optional reason
   line; used by mode, choice and cast-sheet lists (Enter / Space and disabled behave like any
   Button).
@@ -517,6 +517,22 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`GameHost.StartingSlot`; null = the seed's flip, CR 103.1). Tab ring: search, chips, visible
   tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
+  Decks that are not available (#205, engine #4886: a card is refused until every printed line is
+  proved in a real game): the screen lists every built-in deck with what the engine says is left of
+  it (`BuiltInDecks.Availabilities` over `AllNames`, the engine's `AllArchetypes` and `BotDeckAvailability`;
+  `BuiltInDecks.Names`, the engine's `Archetypes`, is only the decks a game is dealt, and the online host
+  refuses any other; the client counts nothing
+  and hides no deck by name). `Ui.Decks.DeckOffer` is the one place that says what is offered: a deck
+  the engine marks not available is a disabled tile after the available ones (key cards dimmed, "Not
+  available yet: 25 of 60 cards are playable", the cards it waits on in the tooltip, no Tab stop) in
+  both pickers; a remembered choice that is not available falls back (`DeckOffer.Choice`); the random
+  bot deck is one of the available ones; `DeckOffer.Start` deals only available decks. With one deck
+  available both seats play it and the line above Start says so; with none Start is off and the line
+  says why. `--autoplay --deck=X` / `--bot=X` naming a deck that is not available is exit 8 (no quiet
+  swap); with neither, the screen's own choice plays. The gallery scripts availability per scene
+  (`DeckSelect.ScriptedAvailability`: 81-84 every deck, 87 one holding refused cards, 88-88e some, one and none; the refused cards of #52 are scripted with it), so its pictures
+  do not change as cards are proved. The client never sets `GameOptions.UnprovedCardsArePlayable`
+  (`DeckAvailabilityTests`).
 - Game over (#20, `scenes/GameOver`): the result word (warm / cool blue / grey, a soft halo
   behind it), the final blow (the source card of the last damage event to the loser, ringed in the
   result's colour, "Monastery Swiftspear attacked for 4." / "Lightning Bolt dealt 3 damage."),

@@ -9,7 +9,7 @@
   while the other lost. -DropAtTurn N makes the guest drop its link at that turn, so the game must
   resume. Run `dotnet build Majik.Client.sln` first. Never prints an id: the invite goes through a file.
 #>
-param([int]$Seed = 1, [int]$DropAtTurn = 0, [string]$HostDeck = 'Burn', [string]$GuestDeck = 'Prowess', [int]$TimeoutSeconds = 600,
+param([int]$Seed = 1, [int]$DropAtTurn = 0, [string]$HostDeck = 'Burn', [string]$GuestDeck = 'Yawg', [int]$TimeoutSeconds = 600,
       [string]$Exe = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
