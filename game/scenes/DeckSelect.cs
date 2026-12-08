@@ -39,7 +39,9 @@ public partial class DeckSelect : Control
     private LineEdit _seed = null!;
     private Button _start = null!;
     private Button _viewList = null!, _change = null!, _random = null!, _back = null!;
-    private Task<Dictionary<string, DeckSummary>>? _loading;
+    private readonly Dictionary<string, DeckRefusals> _refusals = new();
+    private Label _yourRefused = null!;
+    private Task<(Dictionary<string, DeckSummary> Summaries, Dictionary<string, DeckRefusals> Refusals)>? _loading;
 
     private static SessionHost Host => SessionHost.Instance;
     private static IReadOnlyList<string> Names => BuiltInDecks.Names;
@@ -89,6 +91,11 @@ public partial class DeckSelect : Control
         _yourFacts = new DeckFacts();
         _yourCounts = Label("Reading the deck list...", V.Sub, wrap: true);
         _yourCurve = new CurveStrip(panel: true);
+        // #52: how many cards of the chosen deck the engine refuses, beside the button that lists
+        // them with their reasons (a line of its own would push the panel's foot off a 720p window).
+        _yourRefused = Label("", V.Warning);
+        _yourRefused.Visible = false;
+        _yourRefused.MouseFilter = MouseFilterEnum.Stop; // a label shows its tooltip only when it takes the pointer
         _viewList = Button("View deck list", null, () => ShowDeckList(Host.ChosenDeck!), 44);
         _viewList.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _botDeck = Label("", V.ModalTitle);
@@ -116,7 +123,7 @@ public partial class DeckSelect : Control
         var seedBox = HBox(10, Label("Seed", V.Muted), _seed);
         var right = VBox(14,
             Label("Your match", V.Eyebrow),
-            VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(_viewList, 0, 4, 0, 0)),
+            VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(HBox(12, _viewList, _yourRefused), 0, 4, 0, 0)),
             Divider(),
             botBox,
             botDivider,
@@ -138,7 +145,9 @@ public partial class DeckSelect : Control
         SetFirst(Host.FirstSeat);
         Refresh();
         Filter();
-        _loading = Task.Run(() => Names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)));
+        _loading = Task.Run(() => (
+            Names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)),
+            ReadRefusals()));
         _start.CallDeferred(Control.MethodName.GrabFocus);
     }
 
@@ -149,9 +158,10 @@ public partial class DeckSelect : Control
             _loading = null;
             if (done.IsCompletedSuccessfully)
             {
-                foreach (var (k, v) in done.Result) _summaries[k] = v;
+                foreach (var (k, v) in done.Result.Summaries) _summaries[k] = v;
+                foreach (var (k, v) in done.Result.Refusals) _refusals[k] = v;
                 foreach (var tile in _tiles)
-                    if (_summaries.TryGetValue(tile.Deck, out var s)) tile.SetSummary(s);
+                    if (_summaries.TryGetValue(tile.Deck, out var s)) tile.SetSummary(s, _refusals.GetValueOrDefault(tile.Deck));
                 Refresh();
             }
             else
@@ -159,6 +169,15 @@ public partial class DeckSelect : Control
                 _yourCounts.Text = "The deck list could not be read.";
             }
         }
+    }
+
+    // #52: one engine deck check for every built-in deck's cards (main deck and sideboard), then
+    // each deck's own count and list.
+    private static Dictionary<string, DeckRefusals> ReadRefusals()
+    {
+        var why = DeckSupport.Unsupported(Names.SelectMany(n => BuiltInDecks.GetCardNames(n).Concat(BuiltInDecks.GetSideboardNames(n))))
+            .ToDictionary(c => c.Name, c => c.Why, StringComparer.Ordinal);
+        return Names.ToDictionary(n => n, n => DeckRefusals.From(BuiltInDecks.GetCardNames(n), BuiltInDecks.GetSideboardNames(n), why));
     }
 
     private static Control Divider() => new ColorRect { Color = Tokens.BrassLine, CustomMinimumSize = new Vector2(0, 1), MouseFilter = MouseFilterEnum.Ignore };
@@ -237,6 +256,10 @@ public partial class DeckSelect : Control
         _yourFacts.Set(summary?.Colours, DeckProfiles.For(you));
         _yourCounts.Text = summary?.CountsLine ?? "Reading the deck list...";
         _yourCurve.Set(summary?.Curve);
+        var refused = _refusals.GetValueOrDefault(you);
+        _yourRefused.Text = refused?.Badge ?? "";
+        _yourRefused.TooltipText = refused?.Line ?? "";
+        _yourRefused.Visible = refused is { Any: true };
         if (Host.RandomBot)
         {
             _botDeck.Text = "Random opponent";
@@ -263,7 +286,7 @@ public partial class DeckSelect : Control
         {
             var tile = new DeckTile(name, () => { SetBotDeck(name); modal.Close(); });
             tile.ButtonPressed = !Host.RandomBot && name == Host.ChosenBotDeck;
-            if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s);
+            if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s, _refusals.GetValueOrDefault(name));
             grid.AddChild(tile);
         }
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }
@@ -288,7 +311,19 @@ public partial class DeckSelect : Control
         text.Text = string.Join("\n", lines);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.MinSize(0, 460);
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        scroll.AddChild(text);
+        var list = VBox(14).Expand();
+        // #52: the cards a game refuses come first, each with what it is missing.
+        if (_refusals.GetValueOrDefault(deck) is { Any: true } refused)
+        {
+            var section = VBox(6, Label(refused.Heading, V.Warning), Label(DeckRefusals.Explanation, V.Sub, wrap: true)).Expand();
+            section.SetMeta("refused", refused.Copies);
+            foreach (var e in refused.Entries)
+                section.AddChild(VBox(0, Label(e.Line, null, wrap: true), Label(e.Why, V.Sub, wrap: true)).Expand());
+            list.AddChild(section);
+            list.AddChild(Divider());
+        }
+        list.AddChild(text);
+        scroll.AddChild(Margin(list, 0, 0, 12, 0).Expand());
         modal.Body.AddChild(scroll);
         modal.AddButton("Close", V.Secondary, modal.Close);
         AddChild(modal);
@@ -309,6 +344,21 @@ public partial class DeckSelect : Control
     {
         _seed.Text = seed.ToString(System.Globalization.CultureInfo.InvariantCulture);
         StartGame();
+    }
+
+    /// <summary>The deck lists and the engine's deck check (#52) have been read: every tile shows
+    /// its counts, curve and refused cards.</summary>
+    public bool Loaded => _loading == null;
+
+    /// <summary>Debug (gallery): choose the first deck holding cards the engine refuses (#52) and
+    /// open its deck list; returns its name, or "" when no deck has any.</summary>
+    public string OpenRefusedDeckList()
+    {
+        var deck = Names.FirstOrDefault(n => _refusals.GetValueOrDefault(n) is { Any: true });
+        if (deck == null) return "";
+        Choose(deck);
+        ShowDeckList(deck);
+        return deck;
     }
 
     /// <summary>Debug (gallery): show the bot's deck picker.</summary>
@@ -369,6 +419,7 @@ public partial class DeckTile : Button
 {
     private readonly DeckFacts _facts = new();
     private readonly Label _count;
+    private readonly Label _refused = UiKit.Label("", V.Warning);
     private readonly CurveStrip _curve = new(panel: false);
     private readonly Control _fan = new() { MouseFilter = MouseFilterEnum.Ignore };
 
@@ -434,7 +485,8 @@ public partial class DeckTile : Button
         _count = UiKit.Label("", V.Muted);
         if (deck != null) _facts.Set(null, Profile);
         else _facts.Visible = false;
-        var bottom = HBox(10, _count, _curve);
+        _refused.Visible = false;
+        var bottom = HBox(10, _count, _curve, _refused);
         bottom.Alignment = BoxContainer.AlignmentMode.Begin;
         var text = VBox(4, name, _facts, description, bottom).Expand(true, true);
         var row = HBox(8, _fan, text);
@@ -444,12 +496,19 @@ public partial class DeckTile : Button
         AddChild(margin);
     }
 
-    public void SetSummary(DeckSummary s)
+    /// <summary>How many of its cards the engine refuses, as the tile shows it (0 for none; audit, tests).</summary>
+    public int RefusedCopies { get; private set; }
+
+    public void SetSummary(DeckSummary s, DeckRefusals? refused = null)
     {
         _facts.Set(s.Colours, Profile);
         _count.Text = $"{s.CardCount} cards";
         _curve.Set(s.Curve);
-        TooltipText = $"{Label}: {s.CountsLine}\nMana curve (0 to 6+): {string.Join(" · ", s.Curve)}";
+        // #52: a deck holding cards the engine refuses is marked with their count.
+        RefusedCopies = refused?.Copies ?? 0;
+        _refused.Text = refused?.Badge ?? "";
+        _refused.Visible = refused is { Any: true };
+        TooltipText = (refused?.Line is { } line ? line + "\n" : "") +$"{Label}: {s.CountsLine}\nMana curve (0 to 6+): {string.Join(" · ", s.Curve)}";
     }
 }
 

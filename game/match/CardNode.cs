@@ -93,10 +93,11 @@ public partial class CardNode : Control
     private readonly PanelContainer _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill;
     private readonly Label _pt, _loyalty, _counters, _tag, _count;
     private readonly TapMark _tapMark;
+    private readonly RefusedMark _refusedMark;
 
     /// <summary>Audit (#38): the badges drawn on this card now (plaque, counters, tag, pile count, tap mark).</summary>
     public IEnumerable<Control> ShownBadges =>
-        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark }.Where(b => b.Visible && b.IsVisibleInTree());
+        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark, _refusedMark }.Where(b => b.Visible && b.IsVisibleInTree());
 
     /// <summary>Audit (#38): the name bar's box in the card's own (canonical) coordinates (the top
     /// of the frame, through the bar), or null when the face is not drawn.</summary>
@@ -272,6 +273,8 @@ public partial class CardNode : Control
         (_countPill, _count) = Badge(V.Pill, V.Tag);
         _tapMark = new TapMark { Visible = false };
         AddChild(_tapMark);
+        _refusedMark = new RefusedMark { Visible = false };
+        AddChild(_refusedMark);
         foreach (var b in new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
         AddToGroup(FacesGroup);
         HookFace(_face);
@@ -911,7 +914,7 @@ public partial class CardNode : Control
     private readonly HashSet<ulong> _hooked = new();
     private SubViewport? _bakeVp;
     private ImageTexture? _baked;
-    private bool _bakeQueued, _bakeAgain, _slight;
+    private bool _bakeQueued, _bakeAgain, _slight, _refused;
     private Vector2 _bakeOrigin;
 
     /// <summary>Debug: bakes so far, their total time (capture + mipmaps), and the baked faces alive.</summary>
@@ -1047,13 +1050,15 @@ public partial class CardNode : Control
     // The dim (and tapped's slight dim): on the quad when baked, on the face when drawn live.
     private void ApplyDim()
     {
-        var b = !_dim ? 1f : _slight ? Tokens.TappedBrightness : Tokens.DimBrightness;
-        var s = !_dim ? 1f : _slight ? Tokens.TappedSaturation : Tokens.DimSaturation;
+        // A card the engine refuses (#52) is grey, not dimmed: no colour left at all.
+        var b = _refused ? Tokens.RefusedBrightness : !_dim ? 1f : _slight ? Tokens.TappedBrightness : Tokens.DimBrightness;
+        var s = _refused ? Tokens.RefusedSaturation : !_dim ? 1f : _slight ? Tokens.TappedSaturation : Tokens.DimSaturation;
         _quadMaterial.SetShaderParameter("brightness", Baked ? b : 1f);
         _quadMaterial.SetShaderParameter("saturation", Baked ? s : 1f);
         _material.SetShaderParameter("brightness", Baked ? 1f : b);
         _material.SetShaderParameter("saturation", Baked ? 1f : s);
-        _frame.Modulate = Baked || !_dim ? Colors.White
+        _frame.Modulate = Baked || !(_dim || _refused) ? Colors.White
+            : _refused ? new Color(Tokens.RefusedBrightness, Tokens.RefusedBrightness, Tokens.RefusedBrightness)
             : _slight ? new Color(Tokens.TappedBrightness, Tokens.TappedBrightness, Tokens.TappedBrightness) : new Color(0.62f, 0.62f, 0.66f);
         _artRing.Modulate = _frame.Modulate;
     }
@@ -1231,6 +1236,10 @@ public partial class CardNode : Control
         }
         Place(_counterBadge, new Vector2(0, -half.Y - 6), new Vector2(0.5f, 1), k);
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
+        // #52: a refused hand card's mark hangs over its top-left corner, on the strip that shows
+        // when the next card covers it (its foot, where a tag goes, is under the window's edge).
+        _refusedMark.Visible = _refused && _zone == BoardZone.Hand && faceShown;
+        Place(_refusedMark, new Vector2(-half.X + Tokens.RefusedMarkInset, -half.Y + Tokens.RefusedMarkDrop), new Vector2(0.5f, 1), Mathf.Min(k, 1.4f));
         _tapMark.Visible = CompactTile && Card is { Tapped: true } && faceShown;
         // In the bottom-right corner of the art window (a two-line name runs on the left and the cost
         // sits at the top right), at a fixed screen size, smaller only when the window is shorter.
@@ -1260,6 +1269,22 @@ public partial class CardNode : Control
         var local = Body / 2 + visualOffset.Rotated(-Rotation);
         badge.Position = local - size * pivot;
     }
+
+    /// <summary>A card the engine refuses (#52, <see cref="Majik.Client.Ui.Board.RefusedCard"/>): drawn
+    /// grey whatever the prompt, until this is cleared.</summary>
+    public void SetRefused(bool refused)
+    {
+        if (_refused == refused) return;
+        _refused = refused;
+        ApplyDim();
+        UpdateBadges();
+    }
+
+    /// <summary>The card is drawn refused (audit, tests).</summary>
+    public bool IsRefused => _refused;
+
+    /// <summary>A refused hand card's mark when it is shown (audit).</summary>
+    public Control? RefusedMarkBadge => _refusedMark.Visible ? _refusedMark : null;
 
     /// <summary>Glow and dimming (colour meaning is fixed, see <see cref="CardGlow"/>).</summary>
     public void SetLook(CardGlow glow, bool dim, bool slight = false)
