@@ -9,7 +9,7 @@ plans live on the [project board](https://github.com/users/bg9m9r/projects/4).
 
 ## Download
 
-Windows builds are on the [releases page](https://github.com/Majik-Gaming-LLC/majik.client/releases). Unzip
+Windows builds are on the [releases page](https://github.com/Majik-Gaming/majik.client/releases). Unzip
 anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so Windows may show
 "Windows protected your PC": choose "More info", then "Run anyway".
 
@@ -80,7 +80,7 @@ client talks to it only through `IGameSession`, which wraps the engine's `GameFa
 ## Build and test
 
 Prerequisites: the .NET SDK in `global.json` (10.0.104 or a later feature band), and a checkout of
-[`majik.core`](https://github.com/Majik-Gaming-LLC/majik) beside this repo (`../majik.core`), which the
+[`majik.core`](https://github.com/Majik-Gaming/majik) beside this repo (`../majik.core`), which the
 client references by `ProjectReference`. The engine projects do not see this repo's
 `nuget.config`, so pass the nuget.org source explicitly:
 

@@ -40,7 +40,7 @@ jobs:
 
       - uses: actions/checkout@v7
         with:
-          repository: Majik-Gaming-LLC/majik
+          repository: Majik-Gaming/majik
           ref: main
           path: majik.core
 

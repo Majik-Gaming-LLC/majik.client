@@ -144,7 +144,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   one picture) and `WithBackFaces(deck)` for the prefetch. The pool's one power / toughness is the
   first face's; a back face never prints it, nor a mana cost. The pool has no cost or colours for a
   double-faced card (the snapshot supplies the front's cost and the colours) and no rules text for any
-  multi-face card (Majik-Gaming-LLC/majik#4528), so a back face's text frame has no rules text until it does. Guard:
+  multi-face card (Majik-Gaming/majik#4528), so a back face's text frame has no rules text until it does. Guard:
   `TransformedFaceInAGameTests` (FullGame, real engine #4417).
 - Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
   deck, seed, strategy)` (#45), the same bot the engine's full-game gate plays; who plays first
@@ -285,7 +285,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   you do with it?"). Only listed abilities count (engine #3740: `ExpectedKinds` may name
   `ActivateAbilityCommand` with nothing listed). A browsed pile's hint says "use" instead of "cast" when its
   cards have abilities. Ability rows are labelled by `AbilityText` from the printed text for the card's
-  zone (the snapshot names activated abilities by type, Majik-Gaming-LLC/majik#3764); a readable description wins.
+  zone (the snapshot names activated abilities by type, Majik-Gaming/majik#3764); a readable description wins.
   Unknown cast option kinds (split halves, fuse, adventure, engine #3732) show the engine's label.
   Gallery 58, 58b, 42j.
 - Ability menu (#114, owner decision 2026-12-04; `Ui.Interaction.AbilityMenu`, `Ui.Layout.MenuPlacement`,
@@ -295,7 +295,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Each row has its cost in a fixed column (pips, a loyalty shield, short words: "Remove a +1/+1 counter"),
   the ability's whole text, and its number key. Abilities the engine does not offer are greyed and can't be
   picked, with the engine's reason (`PriorityPrompt.Unavailable`, engine `LegalActionsDto.UnavailableAbilities`,
-  Majik-Gaming-LLC/majik#4362; "Can't activate now" when it gives none; an older engine with no list shows only
+  Majik-Gaming/majik#4362; "Can't activate now" when it gives none; an older engine with no list shows only
   offered rows). Identical rows get "(copy N)". One offered row and nothing greyed, or a single mana row,
   acts on the click (`AbilityMenu.ActsAtOnce`); greyed rows alone still open the menu. The menu sits on the
   modal layer beside the card as drawn (right side first, else left, moved up and clamped on screen),
@@ -351,7 +351,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `answerable` counts a lit pile and the fan's choosable cards; the via-UI driver clicks the card in the fan
   (opening the lit pile first if it was put away). Anything it takes from a graveyard or exile is also counted in the exercised list (`Cast(graveyard)`,
   `Targets(graveyard)`, "..., several") and printed as `[via-ui] from a pile: ...`.
-  The engine offers no cancel at an ability's targets yet (Majik-Gaming-LLC/majik#4343): only Clear. Gallery 42l.
+  The engine offers no cancel at an ability's targets yet (Majik-Gaming/majik#4343): only Clear. Gallery 42l.
 - Target counts (#116, engine #4356 `PromptDto.TargetsView`): `TargetsPrompt.MinTargets` / `MaxTargets` /
   `Step`; `TargetPick` confirms at any count from the minimum to the maximum (capped at the candidates
   offered; 1..any without a view), and a pick beyond the maximum drops the oldest (one target: a new
