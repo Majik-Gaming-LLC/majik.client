@@ -32,6 +32,9 @@ public sealed class Connection : IAsyncDisposable
     private long _lastSent;
     private long _lastReceived;
     private int _started;
+    private long _accepted;
+    private long _written;
+    private long _read;
 
     /// <param name="guardFloods">True on the host's end: frames from the guest are limited to
     /// <see cref="WireConstants.GuestFrameBudget"/> per <see cref="WireConstants.GuestFrameWindow"/>.</param>
@@ -53,6 +56,12 @@ public sealed class Connection : IAsyncDisposable
     public CloseReason? Reason => _closed.Task.IsCompleted ? _closed.Task.Result : null;
 
     public bool IsClosed => _closed.Task.IsCompleted;
+
+    /// <summary>Test seam: messages queued, frames written and frames read, each counted after the
+    /// heartbeat's timestamp for it is set. A test on a fake clock moves it only once these show
+    /// nothing in flight.</summary>
+    internal (long Queued, long Written, long Read) TrafficForTest =>
+        (Interlocked.Read(ref _accepted), Interlocked.Read(ref _written), Interlocked.Read(ref _read));
 
     /// <summary>Starts the loops. <paramref name="onMessage"/> runs on the read loop, one message
     /// at a time, in arrival order (pings are not passed on); if it throws, the connection closes
@@ -89,7 +98,9 @@ public sealed class Connection : IAsyncDisposable
             Close(CloseReason.ProtocolError);
             return false;
         }
-        return _out.Writer.TryWrite(message);
+        if (!_out.Writer.TryWrite(message)) return false;
+        Interlocked.Increment(ref _accepted);
+        return true;
     }
 
     /// <summary>Closes. With <paramref name="flush"/>, messages already queued (a <see cref="Bye"/>)
@@ -149,6 +160,7 @@ public sealed class Connection : IAsyncDisposable
                 Interlocked.Decrement(ref _queued);
                 await Framing.WriteAsync(_stream, WireJson.Serialize(message), _cts.Token).ConfigureAwait(false);
                 Interlocked.Exchange(ref _lastSent, _time.GetTimestamp());
+                Interlocked.Increment(ref _written);
             }
         }
         catch (Exception) when (IsClosed || _cts.IsCancellationRequested)
@@ -171,6 +183,7 @@ public sealed class Connection : IAsyncDisposable
                 if (frame == null) break;
                 var now = _time.GetTimestamp();
                 Interlocked.Exchange(ref _lastReceived, now);
+                Interlocked.Increment(ref _read);
                 if (_guardFloods && Flooded(now))
                 {
                     reason = CloseReason.FloodGuard;

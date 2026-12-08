@@ -81,14 +81,23 @@ public sealed class ConnectionTests
             Guest.Start(m => { AtGuest.Enqueue(m); return ValueTask.CompletedTask; });
         }
 
-        /// <summary>Advances fake time in one-second steps, letting real I/O catch up between.</summary>
+        /// <summary>Advances fake time in one-second steps. A heartbeat's ping travels on real
+        /// threads, so each step waits until everything queued has arrived (never, on a frozen
+        /// link: nothing arrives whatever the machine does).</summary>
         public async Task Advance(int seconds)
         {
             for (var i = 0; i < seconds; i++)
             {
                 Time.Advance(TimeSpan.FromSeconds(1));
-                await Task.Delay(15);
+                if (!Link.Frozen) await Eventually.True(Delivered, "every queued message arrived");
             }
+        }
+
+        private bool Delivered()
+        {
+            var (host, guest) = (Host.TrafficForTest, Guest.TrafficForTest);
+            return host.Written == host.Queued && guest.Written == guest.Queued
+                && guest.Read == host.Written && host.Read == guest.Written;
         }
 
         public async ValueTask DisposeAsync()
@@ -114,6 +123,9 @@ public sealed class ConnectionTests
         await p.Advance(60);
         p.Host.IsClosed.Should().BeFalse();
         p.Guest.IsClosed.Should().BeFalse();
+        // One ping each way per interval.
+        p.Host.TrafficForTest.Read.Should().Be(12);
+        p.Guest.TrafficForTest.Read.Should().Be(12);
         p.AtHost.Should().BeEmpty("pings are not passed to the handler");
     }
 
