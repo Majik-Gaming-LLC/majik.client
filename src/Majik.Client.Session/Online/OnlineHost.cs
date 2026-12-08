@@ -54,6 +54,11 @@ public sealed class OnlineHost : IAsyncDisposable
     /// transport is then disposed).</exception>
     public static OnlineHost Start(HostSettings settings, IHostTransport transport, TimeProvider? time = null)
     {
+        if (settings.Format.WhyNoGame is { } noGame)
+        {
+            _ = transport.DisposeAsync().AsTask();
+            throw new NotSupportedException(noGame);
+        }
         try { CheckHostDeck(settings.Deck, settings.Format); }
         catch (IllegalDeckException)
         {

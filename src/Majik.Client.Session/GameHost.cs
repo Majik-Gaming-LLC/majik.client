@@ -114,6 +114,8 @@ public sealed class GameHost : IAsyncDisposable
     /// mulligan prompt (possibly preceded by events).</summary>
     /// <exception cref="ArgumentException">Unknown deck name.</exception>
     /// <exception cref="IllegalDeckException">A seat's deck or sideboard is illegal in the format.</exception>
+    /// <exception cref="NotSupportedException">No game can be started in the format yet
+    /// (<see cref="MatchFormat.WhyNoGame"/>).</exception>
     /// <exception cref="InvalidOperationException">A deck card is missing from the pool or the deck is too small.</exception>
     public static GameHost Start(GameHostOptions options) => Start(options, new SessionTestHooks());
 
@@ -127,6 +129,7 @@ public sealed class GameHost : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(o.Bob.Name);
         if (o.MaxTurns < 1) throw new ArgumentOutOfRangeException(nameof(o), "MaxTurns must be at least 1.");
         if (!Enum.IsDefined(o.BotPolicy)) throw new ArgumentOutOfRangeException(nameof(o), o.BotPolicy, "Unknown bot policy.");
+        if (o.Format.WhyNoGame is { } noGame) throw new NotSupportedException(noGame);
         if (new[] { o.Alice, o.Bob }.Any(s => s is { Controller: SeatController.Bot, List: not null }))
             throw new ArgumentException("A bot plays a built-in deck: its deck name is its archetype.", nameof(o));
 

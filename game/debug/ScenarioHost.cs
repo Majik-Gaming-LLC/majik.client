@@ -27,8 +27,9 @@ namespace Majik.Client.Game.Debug;
 /// <c>[scenario-host] port N</c>), takes one connection, and answers one JSON request per line.
 /// <para>Reads may use the view model; every action is a real input event (mouse or key) through
 /// <see cref="UiInput"/>. Nothing here calls <c>Intents</c> or the session to change the game.
-/// The only set-up requests are <c>start</c> (a seeded local game, like Deck select's Start) and
-/// <c>board</c> / <c>refuse-next</c> (a scripted gallery board and its scripted engine).</para>
+/// The only set-up requests are <c>start</c> (a seeded local game, like Deck select's Start),
+/// <c>decks</c> (a fresh deck select) and <c>board</c> / <c>refuse-next</c> (a scripted gallery
+/// board and its scripted engine).</para>
 /// </summary>
 public partial class ScenarioHost : Node
 {
@@ -202,6 +203,9 @@ public partial class ScenarioHost : Node
         "hello" => Ok(new JsonObject { ["screen"] = ScreenName() }),
         "start" => Start(op),
         "board" => Board(op),
+        "decks" => Decks(op),
+        "type" => Type(op),
+        "texts" => Ok(Texts()),
         "refuse-next" => RefuseNext(op),
         "search-again" => SearchAgain(),
         "fan" => Fan(),
@@ -220,6 +224,64 @@ public partial class ScenarioHost : Node
         "quit" => Quit(),
         _ => Fail($"unknown op '{op.Name}'"),
     };
+
+    /// <summary>A fresh deck select against the bot, as the main menu opens it: nothing imported,
+    /// Modern, the engine's own decks and checks.</summary>
+    private JsonObject? Decks(Op op)
+    {
+        if (op.Stage == 0)
+        {
+            var host = SessionHost.Instance;
+            host.ImportedDeck = null;
+            host.ImportedCommander = null;
+            host.UseImported = false;
+            host.ImportText = "";
+            host.Format = MatchFormat.Modern;
+            host.DeckMode = DeckSelectMode.Bot;
+            host.GoTo(Screens.DeckSelect);
+            Remember(_actions, "deck select");
+            op.Stage = 1;
+            op.Frames = 0;
+            return null;
+        }
+        if (Elapsed(op) > 60) return Fail("deck select did not come up within 60 s");
+        return op.Frames >= 3 && GetTree().CurrentScene is Scenes.DeckSelect { Settled: true } ? Ok() : null;
+    }
+
+    /// <summary>Key events into the focused text box, as a player types or pastes; <c>replace</c>
+    /// selects what is there first.</summary>
+    private JsonObject? Type(Op op)
+    {
+        var text = (string?)op.Req["text"] ?? throw new ArgumentException("text is required");
+        if (op.Stage == 0)
+        {
+            if (GetViewport().GuiGetFocusOwner() is not TextEdit box) return Fail("no text box has the focus");
+            if ((bool?)op.Req["replace"] ?? false) box.SelectAll();
+            foreach (var c in text)
+            {
+                if (c == '\n') { UiInput.Key(Key.Enter); continue; }
+                UiInput.Send(new InputEventKey { Pressed = true, Unicode = c });
+                UiInput.Send(new InputEventKey { Pressed = false, Unicode = c });
+            }
+            Remember(_actions, $"type {text.Length} characters");
+            op.Target = box;
+            op.Stage = 1;
+            op.Frames = 0;
+            return null;
+        }
+        if (op.Frames < 3) return null;
+        var typed = ((TextEdit)op.Target!).Text;
+        return typed == text ? Ok() : Fail($"the box holds \"{typed}\", not the typed text");
+    }
+
+    /// <summary>Every line of words on screen, in tree order.</summary>
+    private JsonObject Texts()
+    {
+        var texts = All(GetTree().Root)
+            .Select(n => n switch { Label l when l.IsVisibleInTree() => l.Text, RichTextLabel r when r.IsVisibleInTree() => r.Text, _ => "" })
+            .Where(t => t.Length > 0);
+        return new JsonObject { ["texts"] = new JsonArray(texts.Select(t => (JsonNode)t!).ToArray()) };
+    }
 
     private JsonObject Quit()
     {
@@ -299,6 +361,7 @@ public partial class ScenarioHost : Node
     /// <summary>True when a prompt for the viewer is up, nothing is being submitted and nothing moves.</summary>
     private bool Settled()
     {
+        if (GetTree().CurrentScene is Scenes.DeckSelect decks) return decks.Settled;
         var m = Match;
         var vm = SessionHost.Instance.ViewModel;
         if (m == null || vm == null || m.Vm != vm) return false;

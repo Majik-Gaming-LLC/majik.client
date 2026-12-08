@@ -8,10 +8,12 @@ using V = Majik.Client.Game.Theme.NightglassTheme.V;
 namespace Majik.Client.Game.Ui;
 
 /// <summary>
-/// Import a deck list (#185): paste it on the left, "Check list", and what was read and what keeps
-/// it from being played shows on the right. "Use this deck" is on only for a list nothing refuses,
-/// as it was checked: editing the text turns it off again. The check is
-/// <see cref="DeckImport"/> (off the main thread); the words are <see cref="ImportReport"/>.
+/// Import a deck list (#185): paste it on the left, and what was read and what keeps it from being
+/// played shows on the right. The list is checked on "Check list", again a moment after an edit,
+/// and, for a deck with a commander (#186), after each card marked as the commander. "Use this
+/// deck" is on only for the text as it was checked, when it can be held
+/// (<see cref="DeckImportResult.CanKeep"/>). The check is <see cref="DeckImport"/> (off the main
+/// thread); the words are <see cref="ImportReport"/>.
 /// </summary>
 public partial class ImportDeckModal : ModalShell
 {
@@ -20,11 +22,19 @@ public partial class ImportDeckModal : ModalShell
     public static Func<string, DeckImportResult>? ScriptedCheck { get; set; }
 
     private readonly VBoxContainer _report;
-    private readonly Action<PlayableDeck> _used;
+    private readonly Action<DeckImportResult> _used;
     private readonly MatchFormat _format;
     private Task<DeckImportResult>? _checking;
     private DeckImportResult? _result;
     private string _checkedText = "";
+    // The cards the player marked as the commander; null takes the list's own.
+    private IReadOnlyList<string>? _marks;
+    // The text they were marked on: a list that says something else of its commander drops them.
+    private string _marksOn;
+    private CommanderPicker? _picker;
+    private string _focus = "";
+    // Seconds since the last edit of a text not checked yet; null when there is none.
+    private double? _edited;
 
     /// <summary>The box the list is pasted into.</summary>
     public TextEdit TextBox { get; }
@@ -36,17 +46,24 @@ public partial class ImportDeckModal : ModalShell
     /// <summary>The text on screen has been checked and its report is shown.</summary>
     public bool Checked => _checking == null && _result != null && TextBox.Text == _checkedText;
 
+    /// <summary>Debug (scenarios): a check is running, or an edit is about to start one.</summary>
+    public bool Busy => _checking != null || _edited != null;
+
     /// <summary>The report of the last check, in words (autoplay says why a list was refused).</summary>
     public ImportReport? Report => _result == null ? null : ImportReport.From(_result);
 
     /// <param name="format">The format the list is checked in (#183).</param>
     /// <param name="text">The text left from the last visit.</param>
+    /// <param name="marks">The commander marked on that visit, or null.</param>
     /// <param name="typed">Told every change of the text, so it is kept.</param>
     /// <param name="used">The player takes the checked deck.</param>
-    public ImportDeckModal(Vector2 screen, MatchFormat format, string text, Action<string> typed, Action<PlayableDeck> used)
+    public ImportDeckModal(Vector2 screen, MatchFormat format, string text, IReadOnlyList<string>? marks,
+        Action<string> typed, Action<DeckImportResult> used)
     {
         _used = used;
         _format = format;
+        _marks = marks;
+        _marksOn = text;
         Set("Deck import", "Import a deck list", format == MatchFormat.Modern
             ? "Paste a list from MTGO, Moxfield or Archidekt, then check it."
             : $"Paste a list from MTGO, Moxfield or Archidekt, then check it for {format.Name}.");
@@ -69,11 +86,12 @@ public partial class ImportDeckModal : ModalShell
         TextBox.TextChanged += () =>
         {
             typed(TextBox.Text);
+            _edited = 0;
             Enable();
         };
 
         _report = VBox(10).Expand();
-        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }
             .MinSize(0, height).Expand(true, true);
         scroll.AddChild(Margin(_report, 4, 0, 12, 0).Expand());
         Body.AddChild(HBox(16, TextBox, scroll));
@@ -95,25 +113,53 @@ public partial class ImportDeckModal : ModalShell
     public void Check()
     {
         if (_checking != null || string.IsNullOrWhiteSpace(TextBox.Text)) return;
+        Say("Checking the list...");
+        Run();
+    }
+
+    private void Run()
+    {
+        _edited = null;
         var text = _checkedText = TextBox.Text;
         var scripted = ScriptedCheck;
         var format = _format;
+        if (_marks != null && !DeckImport.MarksStand(_marksOn, text)) _marks = null;
+        var marks = _marks;
         _result = null;
-        _checking = Task.Run(() => scripted?.Invoke(text) ?? DeckImport.Check(text, format));
-        Say("Checking the list...");
+        _checking = Task.Run(() => scripted?.Invoke(text) ?? DeckImport.Check(text, format, marks));
         Enable();
+    }
+
+    // The report stays up while a mark is checked, so the clicked card does not jump away.
+    private void Mark(IReadOnlyList<string> commanders, string clicked)
+    {
+        if (!Checked) return;
+        _marks = commanders;
+        _marksOn = _checkedText;
+        _focus = clicked;
+        _picker?.Busy();
+        Run();
     }
 
     private void Use()
     {
-        if (!Checked || _result!.Deck is not { } deck) return;
-        _used(deck);
+        if (!Checked || !_result!.CanKeep) return;
+        _used(_result);
         Close();
     }
 
     public override void _Process(double delta)
     {
         base._Process(delta);
+        if (_edited is { } quiet && _checking == null)
+        {
+            _edited = quiet + delta;
+            if (_edited >= Tokens.ImportRecheckSeconds)
+            {
+                _edited = null;
+                if (!string.IsNullOrWhiteSpace(TextBox.Text) && TextBox.Text != _checkedText) Check();
+            }
+        }
         if (_checking is not { IsCompleted: true } done) return;
         _checking = null;
         if (!done.IsCompletedSuccessfully)
@@ -124,7 +170,7 @@ public partial class ImportDeckModal : ModalShell
         else
         {
             _result = done.Result;
-            Show(ImportReport.From(_result));
+            Show(_result);
         }
         Enable();
     }
@@ -132,11 +178,12 @@ public partial class ImportDeckModal : ModalShell
     private void Enable()
     {
         CheckButton.Disabled = _checking != null || string.IsNullOrWhiteSpace(TextBox.Text);
-        UseButton.Disabled = !(Checked && _result!.Deck != null);
+        UseButton.Disabled = !(Checked && _result!.CanKeep);
     }
 
     private void Clear()
     {
+        _picker = null;
         foreach (var child in _report.GetChildren())
         {
             _report.RemoveChild(child);
@@ -150,12 +197,21 @@ public partial class ImportDeckModal : ModalShell
         _report.AddChild(Label(line, V.Sub, wrap: true));
     }
 
-    private void Show(ImportReport report)
+    private void Show(DeckImportResult result)
     {
+        var report = ImportReport.From(result);
         Clear();
-        var verdict = Label(report.Verdict, report.CanUse ? null : V.Warning, wrap: true);
+        var good = result.Deck != null;
+        var verdict = Label(report.Verdict, good ? null : V.Warning, wrap: true);
         verdict.SetMeta("import_verdict", report.CanUse);
         _report.AddChild(VBox(4, Label(report.Counts, V.Muted), verdict));
+        if (result.Format.HasCommander)
+        {
+            _picker = new CommanderPicker(result, Mark);
+            _report.AddChild(_picker);
+            _picker.FocusCard(_focus);
+            _focus = "";
+        }
         foreach (var section in report.Sections)
             _report.AddChild(VBox(2, Label(section.Heading, null, wrap: true), Label(section.Text, V.Sub, wrap: true)));
         foreach (var note in report.Notes) _report.AddChild(Label(note, V.Muted, wrap: true));
