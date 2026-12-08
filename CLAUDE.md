@@ -47,6 +47,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the engine's `BotSeat.FirstPlayerSlot`).
 - Online play is two seats of the same list: host 0, guest 1. `OnlineHost.Start` refuses a format
   outside `MatchFormat.Online` (Commander online is a later stage).
+- The engine cannot yet play on without a player (CR 800.4, engine #4778): when the only person at a
+  table of three or more concedes, the host reports their loss with no winner and stops the game.
 - The engine runs inside `Task.Run`; engine callbacks (prompts, events) only enqueue onto each
   seat session's `ConcurrentQueue<SessionMessage>`, which the UI thread drains with `TryDequeue`.
 - A refused answer comes back as `SubmitResult.Rejected(reason)` and the same prompt stays

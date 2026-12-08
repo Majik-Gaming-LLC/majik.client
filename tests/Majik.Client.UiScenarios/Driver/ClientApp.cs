@@ -631,7 +631,8 @@ public sealed class LayoutView(ClientApp app)
     /// <summary>The layout audit (layer 1) finds no hard problem on the current screen.</summary>
     public void ShouldBeClean()
     {
-        app.WaitUntilIdle();
+        // Deck select has no prompt to settle; the click that led here waited for its frames.
+        if (app.State.Screen != "DeckSelect") app.WaitUntilIdle();
         var findings = app.Call("audit", new JsonObject { ["name"] = app.TestName })["findings"]!.AsArray();
         var hard = findings.Where(f => (string?)f!["Severity"]?.ToString() is "0" or "Hard").ToList();
         if (hard.Count > 0)

@@ -82,6 +82,23 @@ public sealed class TableSeatTests(ITestOutputHelper output)
         checkedTurns.Should().NotBeEmpty();
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(4)]
+    public async Task Conceding_LosesTheGame_AtAnyTable(int seats)
+    {
+        await using var session = LocalGameSession.Start(Table(seats));
+        var probe = new SessionProbe(session);
+        probe.NextPrompt();
+
+        await session.ConcedeAsync();
+
+        var ended = probe.WaitFor<EndedMessage>();
+        ended.Outcome.Should().Be(GameOutcome.Lost, ended.FaultText); // CR 104.3a
+        if (seats > 2) ended.WinnerId.Should().BeNull("the others were still in");
+        else ended.WinnerId.Should().Be(session.Host.PlayerId(1));
+    }
+
     [Fact]
     public void WithNobodyChosen_TheSeedDraws_AsTheEngineDoesForTwo()
     {

@@ -253,10 +253,21 @@ public sealed class GameHost : IAsyncDisposable
 
     /// <summary>CR 104.3a — <paramref name="playerId"/> concedes through the engine: they lose,
     /// the last player left wins, a <c>PlayerLostEvent</c> is published and the engine runs to its end,
-    /// which every session then reports. Waits (bounded) for the engine to finish.</summary>
+    /// which every session then reports. Waits (bounded) for the engine to finish.
+    /// <para>When two or more others would play on and none of them is a person, only the conceder's
+    /// loss is reported and the game is stopped: the engine cannot yet continue without a player
+    /// (CR 800.4, engine #4778), and nobody is left to watch it.</para></summary>
     internal async Task ConcedeAsync(Guid playerId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        if (SessionOf(playerId) is { } conceder && _sessions.All(s => s == null || s == conceder)
+            && _facade.SeatsAsSetUp.Count(p => p.Id != playerId && !p.HasLost) > 1)
+        {
+            conceder.Leave();
+            RequestStop();
+            await Task.WhenAny(_engineTask, Task.Delay(EngineStopTimeout)).ConfigureAwait(false);
+            return;
+        }
         var concede = _facade.ConcedeAsync(playerId);
         if (await Task.WhenAny(concede, Task.Delay(EngineStopTimeout)).ConfigureAwait(false) != concede)
         {
