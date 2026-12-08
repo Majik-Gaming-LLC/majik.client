@@ -19,7 +19,7 @@ public partial class Loading : Control
         AddChild(new TableBackground().Full());
         var o = SessionHost.Instance.Options;
         _title = Label("Shuffling up", V.Title, HorizontalAlignment.Center);
-        _sub = Label(o == null ? "" : $"{o.PlayerDeck} against {o.OpponentDeck}. Loading the card pool and dealing opening hands.",
+        _sub = Label(o == null ? "" : $"{o.PlayerList?.Name ?? o.PlayerDeck} against {o.OpponentDeck}. Loading the card pool and dealing opening hands.",
             V.Sub, HorizontalAlignment.Center, wrap: true).MinSize(560, 0);
         _back = Button("Back to deck select", V.Secondary, Back, 52);
         _back.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
@@ -45,8 +45,8 @@ public partial class Loading : Control
             var (cached, total) = images.Cached(host.ImageNames);
             var o = host.Options;
             _sub.Text = cached >= total
-                ? $"{o?.PlayerDeck} against {o?.OpponentDeck}. Dealing opening hands."
-                : $"{o?.PlayerDeck} against {o?.OpponentDeck}. Fetching card images: {cached} of {total}"
+                ? $"{o?.PlayerList?.Name ?? o?.PlayerDeck} against {o?.OpponentDeck}. Dealing opening hands."
+                : $"{o?.PlayerList?.Name ?? o?.PlayerDeck} against {o?.OpponentDeck}. Fetching card images: {cached} of {total}"
                   + (host.WaitingForImages ? " (the game starts shortly either way)." : ".");
         }
     }

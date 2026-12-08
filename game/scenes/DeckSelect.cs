@@ -21,6 +21,8 @@ namespace Majik.Client.Game.Scenes;
 /// Counts, colours and curve come from the deck lists; archetype, description and key cards from
 /// <see cref="DeckProfiles"/>. A deck the engine marks not available (#205, engine #4886) is
 /// listed greyed with the reason and can't be chosen for either seat (<see cref="DeckOffer"/>).
+/// Against the bot a deck list can also be imported (#185, <see cref="ImportDeckModal"/>); the
+/// imported deck is the first tile.
 /// </summary>
 public partial class DeckSelect : Control
 {
@@ -45,6 +47,12 @@ public partial class DeckSelect : Control
     private Task<(Dictionary<string, DeckSummary> Summaries, Dictionary<string, DeckRefusals> Refusals)>? _loading;
     private IReadOnlyList<DeckAvailability> _decks = [];
     private Label _notice = null!;
+    private Button _import = null!;
+    private GridContainer _grid = null!;
+    private DeckSummary? _importedSummary;
+
+    /// <summary>Your choice is the imported deck (#185): against the bot only.</summary>
+    private static bool Imported => Host is { DeckMode: DeckSelectMode.Bot, UseImported: true, ImportedDeck: not null };
 
     /// <summary>Debug (gallery, scenarios): the availability the screen shows instead of the
     /// engine's, so a scripted screen does not change as cards are proved. Null = the engine's.</summary>
@@ -76,28 +84,32 @@ public partial class DeckSelect : Control
             filters.AddChild(b);
         }
 
-        var grid = new GridContainer { Columns = 2 }.Expand();
+        var grid = _grid = new GridContainer { Columns = 2 }.Expand();
         grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
         foreach (var deck in Listed())
         {
             var name = deck.Deck;
             var tile = new DeckTile(name, () => Choose(name), deck);
-            tile.ButtonPressed = name == Host.ChosenDeck;
+            tile.ButtonPressed = !Imported && name == Host.ChosenDeck;
             _tiles.Add(tile);
             grid.AddChild(tile);
         }
+        ShowImportedTile();
+        _import = Button("Import a deck list", null, () => OpenImport(), 44);
+        _import.SizeFlagsVertical = SizeFlags.ShrinkEnd;
+        _import.Visible = Host.DeckMode == DeckSelectMode.Bot;
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true }.Expand(true, true);
         // Room for the selected tile's glow, which the scroll container would otherwise clip.
         var pad = Margin(grid, 20, 16, 20, 16).Expand();
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
         var left = VBox(18,
-            VBox(6, Label(Host.DeckMode == DeckSelectMode.Online ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)),
+            HBox(12, VBox(6, Label(Host.DeckMode == DeckSelectMode.Online ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)).Expand(), _import),
             filters, scroll, _showing).Expand(true, true);
 
         // ── Right: your match ───────────────────────────────────────────
-        _yourDeck = Label("", V.ModalTitle);
+        _yourDeck = Label("", V.ModalTitle, wrap: true);
         _yourFacts = new DeckFacts();
         _yourCounts = Label("Reading the deck list...", V.Sub, wrap: true);
         _yourCurve = new CurveStrip(panel: true);
@@ -106,7 +118,7 @@ public partial class DeckSelect : Control
         _yourRefused = Label("", V.Warning);
         _yourRefused.Visible = false;
         _yourRefused.MouseFilter = MouseFilterEnum.Stop; // a label shows its tooltip only when it takes the pointer
-        _viewList = Button("View deck list", null, () => ShowDeckList(Host.ChosenDeck!), 44);
+        _viewList = Button("View deck list", null, () => { if (Imported) ShowImportedList(); else ShowDeckList(Host.ChosenDeck!); }, 44);
         _viewList.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
         _botDeck = Label("", V.ModalTitle);
         _botFacts = new DeckFacts();
@@ -232,7 +244,7 @@ public partial class DeckSelect : Control
     /// (as on the match screen, one explicit ring rather than tree order).</summary>
     private void LinkTabRing()
     {
-        var ring = new List<Control> { _search };
+        var ring = new List<Control> { _import, _search };
         ring.AddRange(_chips);
         ring.AddRange(_tiles.Where(t => t.Visible));
         ring.AddRange([_viewList, _change, _random]);
@@ -252,10 +264,71 @@ public partial class DeckSelect : Control
     {
         if (!DeckOffer.CanChoose(_decks, deck)) return false;
         Host.ChosenDeck = deck;
-        foreach (var tile in _tiles) tile.SetPressedNoSignal(tile.Deck == deck);
+        Host.UseImported = false;
+        Press(deck);
         Refresh();
         return true;
     }
+
+    private void Press(string deck)
+    {
+        foreach (var tile in _tiles) tile.SetPressedNoSignal(tile.Deck == deck);
+    }
+
+    private void ChooseImported()
+    {
+        Host.UseImported = true;
+        Press(LocalGameOptions.ImportedDeck);
+        Refresh();
+    }
+
+    // The imported deck's tile (#185), first in the grid; replaced when another list is imported.
+    private void ShowImportedTile()
+    {
+        foreach (var old in _tiles.Where(t => t.Deck == LocalGameOptions.ImportedDeck).ToList())
+        {
+            _tiles.Remove(old);
+            _grid.RemoveChild(old);
+            old.QueueFree();
+        }
+        _importedSummary = null;
+        if (Host.DeckMode != DeckSelectMode.Bot || Host.ImportedDeck is not { } deck) return;
+        _importedSummary = DeckSummary.From(deck.Name, deck.Main, CardInfoService.Shared);
+        var tile = DeckTile.ForImport(deck, _importedSummary, ChooseImported);
+        tile.ButtonPressed = Host.UseImported;
+        _tiles.Insert(0, tile);
+        _grid.AddChild(tile);
+        _grid.MoveChild(tile, 0);
+    }
+
+    /// <summary>Open the import box (#185).</summary>
+    public ImportDeckModal OpenImport()
+    {
+        var modal = new ImportDeckModal(GetViewportRect().Size, Host.ImportText, text => Host.ImportText = text, deck =>
+        {
+            Host.ImportedDeck = deck;
+            Host.UseImported = true;
+            ShowImportedTile();
+            _search.Text = "";
+            SetChip(null);
+            ChooseImported();
+            _start.CallDeferred(Control.MethodName.GrabFocus);
+        });
+        AddChild(modal);
+        return modal;
+    }
+
+    /// <summary>Debug (autoplay): the buttons a click-driven import presses.</summary>
+    public Button ImportButton => _import;
+
+    /// <summary>Debug (autoplay).</summary>
+    public Button StartButton => _start;
+
+    /// <summary>Debug (autoplay).</summary>
+    public LineEdit SeedBox => _seed;
+
+    /// <summary>Debug (autoplay): the open import box, or null.</summary>
+    public ImportDeckModal? ImportBox => GetChildren().OfType<ImportDeckModal>().LastOrDefault(m => !m.IsQueuedForDeletion());
 
     /// <summary>Choose the bot's deck. A deck that is not available is not chosen (false).</summary>
     public bool SetBotDeck(string deck)
@@ -289,7 +362,15 @@ public partial class DeckSelect : Control
     private void Refresh()
     {
         var any = DeckOffer.Available(_decks).Count > 0;
-        if (Host.ChosenDeck is { } you)
+        if (Imported)
+        {
+            _yourDeck.Text = Host.ImportedDeck!.Name;
+            _yourFacts.Set(_importedSummary?.Colours, null);
+            _yourCounts.Text = _importedSummary?.CountsLine ?? "";
+            _yourCurve.Set(_importedSummary?.Curve);
+            _yourRefused.Visible = false; // a list with a refused card is never imported
+        }
+        else if (Host.ChosenDeck is { } you)
         {
             _yourDeck.Text = BuiltInDecks.Label(you);
             var summary = _summaries.GetValueOrDefault(you);
@@ -330,7 +411,7 @@ public partial class DeckSelect : Control
         _notice.Text = plan.Blocked ?? (Host.DeckMode == DeckSelectMode.Bot ? plan.Notice : null) ?? "";
         _notice.Visible = _notice.Text.Length > 0;
         _start.Disabled = !plan.CanStart;
-        _viewList.Disabled = Host.ChosenDeck == null;
+        _viewList.Disabled = !Imported && Host.ChosenDeck == null;
         _change.Disabled = _random.Disabled = !any;
         if (IsInsideTree()) LinkTabRing();
     }
@@ -338,6 +419,7 @@ public partial class DeckSelect : Control
     /// <summary>What Start does with the choices as they stand.</summary>
     private DeckStart Plan(int seed) => Host.DeckMode == DeckSelectMode.Online
         ? DeckOffer.StartOnline(_decks, Host.ChosenDeck)
+        : Imported ? DeckOffer.StartImported(_decks, Host.ChosenBotDeck, Host.RandomBot, seed)
         : DeckOffer.Start(_decks, Host.ChosenDeck, Host.ChosenBotDeck, Host.RandomBot, seed, BuiltInDecks.Label);
 
     private void ChangeBotDeck()
@@ -366,6 +448,25 @@ public partial class DeckSelect : Control
         // Focus the current choice, so Enter keeps it and arrows move from it.
         var current = grid.GetChildren().OfType<DeckTile>().FirstOrDefault(t => t.ButtonPressed) ?? random;
         current.CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private void ShowImportedList()
+    {
+        var deck = Host.ImportedDeck!;
+        var modal = new ModalShell();
+        modal.PanelWidth = 560;
+        modal.Set("Deck list", deck.Name, _importedSummary?.CountsLine ?? "");
+        var lines = _importedSummary!.Entries.Select(e => $"{e.Count}  {e.Name}").ToList();
+        if (deck.Sideboard.Count > 0)
+            lines.AddRange(new[] { "", "Sideboard" }.Concat(deck.Sideboard.GroupBy(n => n).Select(g => $"{g.Count()}  {g.Key}")));
+        var text = new RichTextLabel { BbcodeEnabled = false, FitContent = true, SelectionEnabled = true, Text = string.Join("\n", lines) };
+        text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.MinSize(0, 460);
+        scroll.AddChild(Margin(text, 0, 0, 12, 0).Expand());
+        modal.Body.AddChild(scroll);
+        modal.AddButton("Close", V.Secondary, modal.Close);
+        AddChild(modal);
+        modal.FocusFirstButton();
     }
 
     private void ShowDeckList(string deck)
@@ -406,7 +507,10 @@ public partial class DeckSelect : Control
         var plan = Plan(seed);
         if (!plan.CanStart) return;
         if (Host.DeckMode == DeckSelectMode.Online) { Host.PrepareOnline(plan.PlayerDeck!); return; }
-        Host.StartLocalGame(new LocalGameOptions("You", plan.PlayerDeck!, plan.BotDeck!, seed, FirstSeat: Host.FirstSeat));
+        var options = Imported
+            ? LocalGameOptions.With(Host.ImportedDeck!, "You", plan.BotDeck!, seed)
+            : new LocalGameOptions("You", plan.PlayerDeck!, plan.BotDeck!, seed);
+        Host.StartLocalGame(options with { FirstSeat = Host.FirstSeat });
     }
 
     /// <summary>Debug/autoplay: start with an explicit seed.</summary>
@@ -502,12 +606,24 @@ public partial class DeckTile : Button
     /// <summary>The deck is listed but can't be chosen (the engine marks it not available).</summary>
     public bool Unavailable => Availability is { IsAvailable: false };
 
-    public DeckTile(string? deck, Action onPressed, DeckAvailability? availability = null)
+    /// <summary>The tile of an imported deck (#185): its name, three of its cards, its counts.</summary>
+    public static DeckTile ForImport(PlayableDeck deck, DeckSummary summary, Action onPressed)
+    {
+        var cards = summary.Entries.OrderBy(e => e.IsLand).ThenByDescending(e => e.Count).Take(3).Select(e => e.Name).ToList();
+        var tile = new DeckTile(LocalGameOptions.ImportedDeck, onPressed,
+            imported: (deck.Name, cards, "Your imported deck list."));
+        tile.SetSummary(summary);
+        return tile;
+    }
+
+    public DeckTile(string? deck, Action onPressed, DeckAvailability? availability = null,
+        (string Label, IReadOnlyList<string> Cards, string Description)? imported = null)
     {
         Availability = availability;
         Deck = deck ?? "";
-        Label = deck == null ? "Random opponent" : BuiltInDecks.Label(deck);
-        Profile = deck == null ? null : DeckProfiles.For(deck);
+        Label = imported?.Label ?? (deck == null ? "Random opponent" : BuiltInDecks.Label(deck));
+        Profile = deck == null || imported != null ? null : DeckProfiles.For(deck);
+        var keyCards = imported?.Cards ?? Profile?.KeyCards;
         ThemeTypeVariation = V.Tile;
         ToggleMode = true;
         FocusMode = FocusModeEnum.All;
@@ -521,17 +637,17 @@ public partial class DeckTile : Button
         if (Unavailable) FocusMode = FocusModeEnum.None;
 
         _fan.CustomMinimumSize = new Vector2(Tokens.DeckFanWidth, 0);
-        if (Profile != null)
+        if (keyCards != null)
         {
             // Added last to first, so the first (most characteristic) card is drawn on top.
-            for (var i = Profile.KeyCards.Count - 1; i >= 0; i--)
+            for (var i = keyCards.Count - 1; i >= 0; i--)
             {
                 var card = new CardNode { Zone = BoardZone.Modal, KeyboardFocusable = false };
                 card.MouseFilter = MouseFilterEnum.Ignore;
                 // No P/T or loyalty badge: at thumbnail size they only crowd the fan.
-                card.SetFace(CardFace.FromName(Profile.KeyCards[i], CardInfoService.Shared) with { PowerToughness = null, Loyalty = null });
+                card.SetFace(CardFace.FromName(keyCards[i], CardInfoService.Shared) with { PowerToughness = null, Loyalty = null });
                 if (Unavailable) card.SetLook(CardGlow.None, dim: true);
-                var mid = (Profile.KeyCards.Count - 1) / 2f;
+                var mid = (keyCards.Count - 1) / 2f;
                 var tilt = (i - mid) * Tokens.DeckThumbTilt;
                 card.MoveTo(new Placement(new Box(4 + i * Tokens.DeckThumbStep, 22 + Mathf.Abs(i - mid) * 5,
                     Tokens.DeckThumb.X, Tokens.DeckThumb.Y), tilt, 0), false);
@@ -560,7 +676,7 @@ public partial class DeckTile : Button
 
         var name = UiKit.Label(Label, V.DeckName);
         name.ClipText = true;
-        var description = UiKit.Label(Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
+        var description = UiKit.Label(imported?.Description ?? Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
         description.MaxLinesVisible = Tokens.DeckDescriptionLines;
         description.SizeFlagsVertical = SizeFlags.ExpandFill;
         _count = Unavailable ? UiKit.Label(DeckOffer.Reason(availability!), V.Sub) : UiKit.Label("", V.Muted);

@@ -533,6 +533,15 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (`DeckSelect.ScriptedAvailability`: 81-84 every deck, 87 one holding refused cards, 88-88e some, one and none; the refused cards of #52 are scripted with it), so its pictures
   do not change as cards are proved. The client never sets `GameOptions.UnprovedCardsArePlayable`
   (`DeckAvailabilityTests`).
+- Deck import (#185; `Session/Import`, `Ui.Decks.ImportReport`, `ui/ImportDeckModal`): `DeckListParser`
+  reads the text (MTGO, Moxfield, Archidekt, Arena layouts; a blank line is the sideboard only in an
+  unmarked list of two blocks), `CardNames` finds the pool's name (either face, `A/B`, accents), and
+  `DeckImport.Check` asks the engine: `DeckCheck.Problems` (Modern until #183) and
+  `DeckSupport.Unsupported` for the plain words. Only a list nothing refuses, sideboard included,
+  becomes a `PlayableDeck` (internal constructor): that type is the only way an imported list reaches
+  `GameHost`, because a refused card put onto the battlefield by an effect is not checked again. Never
+  add another way to build one, and judge no card in the client. Refused cards with the same reason are
+  one group with a count. Against the bot only; the deck is held in memory. Gallery 89-89c.
 - Game over (#20, `scenes/GameOver`): the result word (warm / cool blue / grey, a soft halo
   behind it), the final blow (the source card of the last damage event to the loser, ringed in the
   result's colour, "Monastery Swiftspear attacked for 4." / "Lightning Bolt dealt 3 damage."),

@@ -70,6 +70,15 @@ public partial class SessionHost : Node
     /// <summary>Your deck choice on the deck-select screen (kept between visits).</summary>
     public string? ChosenDeck { get; set; }
 
+    /// <summary>The deck list imported this run (#185); null until one is. Kept in memory only.</summary>
+    public PlayableDeck? ImportedDeck { get; set; }
+
+    /// <summary>Your deck choice is <see cref="ImportedDeck"/>, not <see cref="ChosenDeck"/>.</summary>
+    public bool UseImported { get; set; }
+
+    /// <summary>The text left in the import box.</summary>
+    public string ImportText { get; set; } = "";
+
     /// <summary>The bot's deck choice on the deck-select screen.</summary>
     public string? ChosenBotDeck { get; set; }
 
@@ -492,7 +501,7 @@ public partial class SessionHost : Node
     // Both decks, and the back face of every double-faced card in them (#176).
     private static IReadOnlyList<string> DeckImageNames(LocalGameOptions options) =>
         CardInfoService.Shared.WithBackFaces(
-            BuiltInDecks.GetCardNames(options.PlayerDeck).Concat(BuiltInDecks.GetCardNames(options.OpponentDeck)));
+            options.PlayerCardNames.Concat(BuiltInDecks.GetCardNames(options.OpponentDeck)));
 
     /// <summary>The card names of the match being started (for the loading screen's progress).</summary>
     public IReadOnlyList<string> ImageNames { get; private set; } = [];

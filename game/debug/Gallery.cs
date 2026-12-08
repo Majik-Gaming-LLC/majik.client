@@ -117,6 +117,10 @@ public partial class Gallery : Node
             case 5 when GetTree().CurrentScene is Scenes.DeckSelect { Loaded: false }:
                 _wait = 0;
                 break;
+            // The import box's check runs off the main thread too (#185).
+            case 5 when _thenDone && GetTree().CurrentScene is Scenes.DeckSelect { ImportBox: { Checked: false } }:
+                _wait = 0;
+                break;
             case 5 when !_thenDone && _wait > 0.3 && GetTree().CurrentScene != _sceneBefore && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
                 // A step on the screen once it is up (open a picker, press a filter chip).
                 _thenDone = true;
@@ -194,6 +198,10 @@ public partial class Gallery : Node
             host.ChosenDeck = "Prowess";
             host.ChosenBotDeck = "Burn";
             host.RandomBot = false;
+            host.ImportedDeck = null;
+            host.UseImported = false;
+            host.ImportText = "";
+            Majik.Client.Game.Ui.ImportDeckModal.ScriptedCheck = null;
             host.DeckMode = DeckSelectMode.Bot;
             host.GoTo(Screens.DeckSelect);
         }
@@ -239,8 +247,46 @@ public partial class Gallery : Node
         _ends.Add(("87-deck-list-refused-cards", Screens.DeckSelect,
             () => Decks((d, i) => d == "Prowess" ? Holding(d) : Whole(d, i)),
             n => GD.Print("[gallery] deck list with refused cards: " + ((Scenes.DeckSelect)n).OpenRefusedDeckList())));
+        // #185: importing a list. The refusals are scripted, so the picture does not change as cards
+        // are proved: most of the list waits on the same thing and is one group with a count.
+        _ends.Add(("89-deck-import-refused", Screens.DeckSelect, () =>
+        {
+            Decks(Whole);
+            host.ImportText = string.Join('\n',
+                "4 Ragavan, Nimble Pilferer (MH2) 138", "4 Dragon's Rage Channeler (MH2) 121", "4 Mishra's Bauble (2XM) 271",
+                "4 Lightning Bolt (2X2) 117", "4 Unholy Heat (MH2) 145", "2 Lightening Strike", "20 Mountain", "",
+                "Sideboard", "2 Blood Moon (2XM) 118");
+            Majik.Client.Game.Ui.ImportDeckModal.ScriptedCheck = _ => ScriptedImport();
+        }, n => ((Scenes.DeckSelect)n).OpenImport().Check()));
+        // A list nothing refuses (the engine's own check, on basic lands): "Use this deck" is on.
+        var mountains = string.Join('\n', "About", "Name Sixty Mountains", "", "Deck", "60 Mountain");
+        _ends.Add(("89b-deck-import-ready", Screens.DeckSelect, () => { Decks(Whole); host.ImportText = mountains; },
+            n => ((Scenes.DeckSelect)n).OpenImport().Check()));
+        // The imported deck, chosen: the first tile and the panel.
+        _ends.Add(("89c-deck-select-imported", Screens.DeckSelect, () =>
+        {
+            Decks(Whole);
+            host.ImportedDeck = DeckImport.Check(mountains).Deck;
+            host.UseImported = true;
+        }, null));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
+
+    private static DeckImportResult ScriptedImport() => new(
+        [new(40, "Mountain"), new(2, "Lightening Strike")], [new(2, "Blood Moon")],
+        Unreadable: [],
+        Unknown: [new(2, "Lightening Strike")],
+        Problems: ["main deck has 42 cards; minimum 60"],
+        Refused:
+        [
+            new("Dragon's Rage Channeler", 4, "Not yet proved in a game"),
+            new("Mishra's Bauble", 4, "Not yet proved in a game"),
+            new("Unholy Heat", 4, "Not yet proved in a game"),
+            new("Blood Moon", 2, "Not yet proved in a game"),
+            new("Ragavan, Nimble Pilferer", 4, "Dash is not supported yet."),
+        ],
+        Notes: ["Maybeboard: 3 cards left out, not part of the deck."],
+        Deck: null);
 
     // A game-over board: your life and the life of every other player at the table.
     private static MatchView Lives(MatchView v, int other, int you) =>

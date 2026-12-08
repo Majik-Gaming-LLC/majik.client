@@ -15,11 +15,14 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
 
 ## Playing
 
-- **Play against the bot**: pick one of the built-in decks, then the bot's deck. The bot uses the
-  heuristic policy. Every prompt the engine raises has a screen.
+- **Play against the bot**: pick one of the built-in decks, or import your own list, then the bot's
+  deck. The bot uses the heuristic policy. Every prompt the engine raises has a screen.
 - **Play online**: see below.
-- **Decks**: the built-in decks only (23 archetypes, for example Burn, Prowess, Yawgmoth, Boros
-  Energy, Affinity, Azorius Control). There is no deck builder yet.
+- **Decks**: the built-in decks (23 archetypes, for example Burn, Prowess, Yawgmoth, Boros
+  Energy, Affinity, Azorius Control), and **Import a deck list** on the deck screen: paste an MTGO,
+  Moxfield or Archidekt text export. A list plays only when the engine accepts every card of its
+  main deck and sideboard; the rest are listed with what they wait on. An imported deck plays against
+  the bot and is kept until you close the game. There is no deck builder yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
   kept as well. They live in `settings.cfg` in the Godot user folder.
@@ -126,6 +129,7 @@ Command-line switches (after `--`):
 | `--audit=dir [--audit-layer=name]` | Run the layout audit on every saved screenshot and record it in `dir/frames-<layer>.json`. With `--autoplay --audit-every [--turns=N]`: capture and audit the screen at every prompt. |
 | `--autoplay --via-ui[=mouse\|keyboard]` | Answer every prompt through the screen with real input events (visual check layer 2); exit 6 if an on-screen answer did not work. |
 | `--autoplay --clicks[=mouse\|keyboard] [--policy=thorough]` | Click-driven games (#94): as `--via-ui`, but strict: an answer no on-screen control performs, or a board candidate with no node, ends the run with exit 2 naming the prompt and choice (nothing is submitted behind the screen). `--policy=thorough` also uses each non-mana ability once per step. `tools/click-games.ps1 [-Decks Yawg,Burn] [-Seeds 5]` runs every seat pairing hidden and prints pass/fail per game. |
+| `--autoplay --import=path` | Your deck is the list in that file, imported on deck select by clicks and typed text; exit 8 if the engine refuses it. `tools/click-games.ps1 -Import tools/sample-decks/burn-moxfield.txt` plays it against the bot. |
 | `--gallery --golden` | Deterministic captures for the golden compare (refuses `--online`). |
 | `--scenario-host` | Debug builds: serve the UI scenario tests on 127.0.0.1 (random port, printed). |
 

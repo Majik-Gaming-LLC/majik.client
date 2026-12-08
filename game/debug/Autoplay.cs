@@ -15,6 +15,9 @@ namespace Majik.Client.Game.Debug;
 /// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
 /// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
 /// a prompt or choice no control does is exit 2, naming them.
+/// <c>--import=path</c> (#185): your deck is the list in that file, imported on the deck-select screen
+/// only by injected input (Import a deck list, the text typed as key events, Check list, Use this
+/// deck, Start game); a list the engine refuses is exit 8.
 /// <c>--live</c>: play the human seat (rendering, not headless) for N turns and save one
 /// screenshot, as it is (not staged), the first time each prompt kind comes up, into
 /// <c>docs/screenshots/live/</c> (or dir), named deck-vs-bot-seed-kind.
@@ -235,6 +238,7 @@ public partial class Autoplay : Node
                     // deck that is not available is an error, never a quiet swap (#205).
                     if (a.Get("deck") is { } asked && !deck.Choose(asked)) { Fail(8, $"--deck={asked}: {deck.WhyNot(asked)}"); return; }
                     if (a.Get("bot") is { } askedBot && !deck.SetBotDeck(askedBot)) { Fail(8, $"--bot={askedBot}: {deck.WhyNot(askedBot)}"); return; }
+                    if (a.Get("import") is { Length: > 0 } list) { DriveImport(host, deck, list); return; }
                     if (host.ChosenDeck == null) { Fail(8, DeckOffer.NoneAvailable); return; }
                     if (Shot("02-deck-select")) return;
                     Progress();
@@ -275,6 +279,68 @@ public partial class Autoplay : Node
     }
 
     private void Progress() => _sinceProgress = 0;
+
+    private bool _importTyped;
+    private bool _importPressed;
+
+    /// <summary>One step of importing the list at <paramref name="path"/> and starting with it,
+    /// each control pressed by an injected click (#185).</summary>
+    private void DriveImport(SessionHost host, DeckSelect deck, string path)
+    {
+        Progress();
+        if (deck.ImportBox is { } box)
+        {
+            if (!_importTyped)
+            {
+                _importTyped = true;
+                var text = System.IO.File.ReadAllText(path).ReplaceLineEndings("\n").TrimEnd();
+                TypeList(box.TextBox, text, () => Click(box.CheckButton, "Check list", () => { }));
+            }
+            else if (box.Checked && !_importPressed)
+            {
+                var report = box.Report!;
+                if (!report.CanUse)
+                {
+                    Fail(8, $"--import: {report.Verdict} {string.Join("; ", report.Sections.Select(s => $"{s.Heading} ({s.Text})"))}");
+                    return;
+                }
+                Log($"import: {report.Counts}. {report.Verdict}");
+                _importPressed = true;
+                Click(box.UseButton, "Use this deck", () => { });
+            }
+            return;
+        }
+        if (!_importPressed)
+        {
+            if (host.ImportedDeck == null) Click(deck.ImportButton, "Import a deck list", () => { });
+            else _importPressed = true; // the next game of a run: the deck is already imported
+            return;
+        }
+        if (!host.UseImported) return;
+        if (Shot("02-deck-select")) return;
+        deck.SeedBox.Text = host.Args.GetInt("seed", 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Click(deck.StartButton, "Start game", () => { });
+        _scene = null;
+    }
+
+    /// <summary>Clicks the text box, then types <paramref name="text"/> as key events, Enter between lines.</summary>
+    private void TypeList(TextEdit box, string text, Action then) => Click(box, "the deck list box", () =>
+    {
+        foreach (var c in text)
+        {
+            if (c == '\n') { UiInput.Key(Godot.Key.Enter); continue; }
+            UiInput.Send(new InputEventKey { Pressed = true, Unicode = c });
+            UiInput.Send(new InputEventKey { Pressed = false, Unicode = c });
+        }
+        _clicking = box;
+        _clickingWhat = "typed list";
+        _clickStage = 2;
+        _afterClick = () =>
+        {
+            if (box.Text != text) { Fail(2, $"typing the list gave {box.Text.Length} characters, not {text.Length}"); return; }
+            then();
+        };
+    });
 
     /// <summary>The Play online screen: the online control for the game asked for, by a click.</summary>
     private void DrivePlayOnline(SessionHost host, PlayOnline play)

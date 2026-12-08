@@ -488,6 +488,12 @@ public static class Tokens
     public const int DeckTileHeight = 168;
     public const int DeckGridGap = 16;
     public const int DeckPanelWidth = 344;     // "Your match" (mockup 360; 344 leaves the tiles room at 1280)
+
+    // ── Deck import (#185) ───────────────────────────────────────────────
+    public const int ImportWidth = 1040;
+    public const int ImportBoxWidth = 420;     // the paste box; the report takes the rest
+    public const int ImportHeight = 440;
+    public const int ImportChrome = 320;       // heading, buttons and margins around the two columns
     public const int DeckMarginX = 48, DeckMarginY = 36;
     public const int DeckColumnGap = 32;
     /// <summary>A deck tile's three key cards: their size, the step between them and their tilt.</summary>
