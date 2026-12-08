@@ -337,6 +337,10 @@ public class LocalGameSessionTests
                 if (Prop(envelope.Public.Payload, "ownerId")?.GetGuid() == opponentId
                     || Prop(envelope.Public.Payload, "playerId")?.GetGuid() == opponentId)
                 {
+                    // A surveil (CR 701.42a) lists the cards kept on top: the viewer gets the count only.
+                    Prop(mine.Payload, "toTop").Should().BeNull();
+                    // The events about one card mask it with a flag; others drop their card lists.
+                    if (Prop(envelope.Public.Payload, "cardName") == null && Prop(envelope.Public.Payload, "cardId") == null) continue;
                     Prop(mine.Payload, "cardName").Should().BeNull();
                     Prop(mine.Payload, "cardId").Should().BeNull();
                     Prop(mine.Payload, "hidden")!.Value.GetBoolean().Should().BeTrue();
