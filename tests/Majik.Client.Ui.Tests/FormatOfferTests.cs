@@ -56,7 +56,30 @@ public sealed class FormatOfferTests
         var plan = DeckOffer.Start(Decks, "Prowess", "Burn", randomBot: false, seed: 1, label: d => d);
         plan.CanStart.Should().BeFalse();
         plan.Blocked.Should().Be("Not legal in Legacy: Expressive Iteration: banned in Legacy · 1 more");
-        DeckOffer.StartOnline(Decks, "Prowess").Blocked.Should().Be(plan.Blocked);
+    }
+
+    // #219: online the format is only the one you would host; a joined game is in the host's.
+    [Fact]
+    public void Online_ADeckIllegalInTheHostingFormat_MayStillBeTakenToJoin()
+    {
+        var plan = DeckOffer.StartOnline(Decks, "Prowess");
+
+        plan.CanStart.Should().BeTrue();
+        plan.PlayerDeck.Should().Be("Prowess");
+        plan.Notice.Should().Be("Not legal in Legacy, so you can't host with this deck. You can still join a game whose format allows it.");
+        DeckOffer.StartOnline(Decks, "Burn").Notice.Should().BeNull();
+    }
+
+    [Fact]
+    public void Online_WithNoDeckLegalInTheHostingFormat_YouCanStillJoin()
+    {
+        var illegal = new IllegalInFormat("Standard", ["Mountain Goat: not legal in Standard"]);
+        IReadOnlyList<DeckAvailability> decks = [Burn with { Illegal = illegal }, DeckAvailability.Short("Yawg", 12)];
+
+        DeckOffer.StartOnline(decks, "Burn").CanStart.Should().BeTrue();
+        DeckOffer.CountOnline(decks).Should().Be("1 of 2 available", "the format decides nothing about which decks you may take online");
+        DeckOffer.CountOnline(Decks).Should().BeEmpty();
+        DeckOffer.Count(Decks).Should().Be("2 of 3 available");
     }
 
     [Fact]

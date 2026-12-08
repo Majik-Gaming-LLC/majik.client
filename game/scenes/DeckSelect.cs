@@ -9,6 +9,7 @@ using Majik.Client.Session;
 using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Decks;
 using Majik.Client.Ui.Layout;
+using Majik.Client.Ui.Online;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
@@ -23,7 +24,9 @@ namespace Majik.Client.Game.Scenes;
 /// listed greyed with the reason and can't be chosen for either seat (<see cref="DeckOffer"/>).
 /// Against the bot a deck list can also be imported (#185, <see cref="ImportDeckModal"/>); the
 /// imported deck is the first tile. The game's format (#183) is chosen from the button beside it;
-/// a deck illegal in it is marked with the engine's reason and starts no game.
+/// a deck illegal in it is marked with the engine's reason and starts no game. Online (#219) the
+/// player has not yet said whether they host or join, so the button is the hosting format, a line
+/// says a joined game uses the host's, and an illegal deck can still be taken to join with.
 /// </summary>
 public partial class DeckSelect : Control
 {
@@ -54,6 +57,10 @@ public partial class DeckSelect : Control
     private IllegalInFormat? _importedIllegal;
     private GridContainer _grid = null!;
     private DeckSummary? _importedSummary;
+
+    private static bool ForOnline => Host.DeckMode == DeckSelectMode.Online;
+
+    private static string FormatText => ForOnline ? $"Hosting format: {Host.Format.Name}" : $"Format: {Host.Format.Name}";
 
     /// <summary>Your choice is the imported deck (#185): against the bot only.</summary>
     private static bool Imported => Host is { DeckMode: DeckSelectMode.Bot, UseImported: true, ImportedDeck: not null };
@@ -88,7 +95,7 @@ public partial class DeckSelect : Control
         grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
         BuildTiles();
-        _format = Button($"Format: {Host.Format.Name}", null, () => OpenFormats(), 44);
+        _format = Button(FormatText, null, () => OpenFormats(), 44);
         _format.SizeFlagsVertical = SizeFlags.ShrinkEnd;
         _import = Button("Import a deck list", null, () => OpenImport(), 44);
         _import.SizeFlagsVertical = SizeFlags.ShrinkEnd;
@@ -98,8 +105,10 @@ public partial class DeckSelect : Control
         var pad = Margin(grid, 20, 16, 20, 16).Expand();
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
+        var heading = VBox(6, Label(ForOnline ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)).Expand();
+        if (ForOnline) heading.AddChild(Label(OnlineCopy.FormatWhenHosting, V.Sub));
         var left = VBox(18,
-            HBox(12, VBox(6, Label(Host.DeckMode == DeckSelectMode.Online ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)).Expand(), _format, _import),
+            HBox(12, heading, _format, _import),
             filters, scroll, _showing).Expand(true, true);
 
         // ── Right: your match ───────────────────────────────────────────
@@ -212,7 +221,7 @@ public partial class DeckSelect : Control
     public void SetFormat(MatchFormat format)
     {
         Host.Format = format;
-        _format.Text = $"Format: {format.Name}";
+        _format.Text = FormatText;
         ReadDecks();
         BuildTiles();
         Refresh();
@@ -222,7 +231,8 @@ public partial class DeckSelect : Control
     /// <summary>Open the list of formats; a click on one chooses it.</summary>
     public ModalShell OpenFormats()
     {
-        var modal = new ModalShell().Set("Format", "Choose a format", "Both decks must be legal in it. Cards banned or not legal there stop the game.");
+        var modal = new ModalShell().Set("Format", ForOnline ? "Choose a hosting format" : "Choose a format",
+            ForOnline ? OnlineCopy.FormatWhenHosting : "Both decks must be legal in it. Cards banned or not legal there stop the game.");
         modal.PanelWidth = 560;
         var rows = VBox(8).Expand();
         Button? current = null;
@@ -307,7 +317,8 @@ public partial class DeckSelect : Control
             if (tile.Visible) shown++;
         }
         _showing.Text = shown == _tiles.Count ? $"Showing all {shown} decks" : $"Showing {shown} of {_tiles.Count} decks";
-        if (DeckOffer.Count(_decks) is { Length: > 0 } available) _showing.Text += $" · {available}";
+        if ((ForOnline ? DeckOffer.CountOnline(_decks) : DeckOffer.Count(_decks)) is { Length: > 0 } available)
+            _showing.Text += $" · {available}";
         LinkTabRing();
     }
 
@@ -438,9 +449,10 @@ public partial class DeckSelect : Control
     {
         var any = DeckOffer.Available(_decks).Count > 0;
         // Start only deals decks the engine marks available and legal; with none there is no game, and
-        // the line above the button says why (or that one deck plays both seats).
+        // the line above the button says why (or that one deck plays both seats, or that online this
+        // one can be joined with but not hosted).
         var plan = Plan(0);
-        var notice = plan.Blocked ?? (Host.DeckMode == DeckSelectMode.Bot ? plan.Notice : null) ?? "";
+        var notice = plan.Blocked ?? plan.Notice ?? "";
         // That line must not push the buttons off a short window: the curve gives way to it.
         var tight = notice.Length > 0 && IsInsideTree() && GetViewportRect().Size.Y < Tokens.DeckPanelShort;
         if (Imported)

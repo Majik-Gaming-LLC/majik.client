@@ -69,6 +69,9 @@ public sealed class MatchViewModel
     /// attack becomes minor; chosen targets are appended to the cast line).</summary>
     public IReadOnlyList<LogEntry> Log => _log.Entries;
 
+    /// <summary>Adds a line of the client's own to the log (a joined game's format, #219).</summary>
+    public void Note(string text) => _log.AddNote(_lastSeq, text);
+
     /// <summary>What the engine was last seen doing, from the events (e.g. "Resolving Lightning
     /// Bolt"); null when the latest events say nothing useful. See <see cref="EngineActivity"/>.</summary>
     public string? Activity { get; private set; }

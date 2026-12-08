@@ -52,10 +52,12 @@ public partial class Loading : Control
         }
     }
 
-    // The two decks, and the format when it is not the usual one (#183; a joined game's is the host's).
+    // The two decks, and the format when it is not the usual one (#183). A joined game always names
+    // it, as the host's: the player did not choose it (#219).
     private static string Matchup(Majik.Client.Session.LocalGameOptions o) =>
         $"{o.PlayerList?.Name ?? o.PlayerDeck} against {o.OpponentDeck}"
-        + (o.Format == Majik.Client.Session.MatchFormat.Modern ? "" : $" in {o.Format.Name}");
+        + (SessionHost.Instance.IsJoinedGame ? $", {Majik.Client.Ui.Online.OnlineCopy.InHostsFormat(o.Format.Name)}"
+            : o.Format == Majik.Client.Session.MatchFormat.Modern ? "" : $" in {o.Format.Name}");
 
     private void Back()
     {

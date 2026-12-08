@@ -36,6 +36,16 @@ public class MatchViewModelTests
             LegalActions = new LegalActionsDto(lands, [], []),
         };
 
+    /// <summary>#219: a line of the client's own (a joined game's format) is one the reader sees.</summary>
+    [Fact]
+    public void ANote_IsALineOfTheLog()
+    {
+        _vm.Note("This game is in the host's format: Legacy.");
+
+        LogSections.Of(_vm.Log).SelectMany(s => s.Lines).Select(l => l.Text)
+            .Should().Equal("This game is in the host's format: Legacy.");
+    }
+
     /// <summary>#53: a choice asked of this seat during the opponent's turn, while the opponent
     /// holds priority (Sundering Eruption's search, Browbeat), is shown and answerable, named after
     /// its card.</summary>

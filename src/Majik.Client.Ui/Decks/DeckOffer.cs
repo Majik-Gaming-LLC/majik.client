@@ -9,6 +9,7 @@ namespace Majik.Client.Ui.Decks;
 /// engine's answer (<see cref="DeckAvailability.IsAvailable"/>); nothing here counts cards or
 /// names a deck. A deck illegal in the chosen format (#183, <see cref="DeckAvailability.Illegal"/>)
 /// is marked with the engine's reason: you can still choose it to read why, and no seat is dealt it.
+/// Online (#219) the chosen format is only the one you would host (<see cref="StartOnline"/>).
 /// </summary>
 public static class DeckOffer
 {
@@ -144,11 +145,18 @@ public static class DeckOffer
         return new DeckStart(LocalGameOptions.ImportedDeck, randomBot ? RandomBot(decks, seed) : BotChoice(decks, bot), null, null);
     }
 
-    /// <summary>What Continue does for an online game: only your own deck is chosen here.</summary>
+    /// <summary>What Continue does for an online game: only your own deck is chosen here, before you
+    /// host or join. The format is the one you would host (#219: a joined game is in the host's), so
+    /// it blocks nothing here; hosting checks your deck, and the host checks a joiner's.</summary>
     public static DeckStart StartOnline(IReadOnlyList<DeckAvailability> decks, string? player)
     {
         ArgumentNullException.ThrowIfNull(decks);
-        return Refused(decks, player) ?? new DeckStart(player, null, null, null);
+        if (!decks.Any(d => d.IsAvailable)) return Blocked(NoneAvailable);
+        if (decks.FirstOrDefault(d => d.IsAvailable && d.Deck == player) is not { } deck) return Blocked("Choose a deck that is available");
+        var notice = deck.Illegal is { } illegal
+            ? $"Not legal in {illegal.Format}, so you can't host with this deck. You can still join a game whose format allows it."
+            : null;
+        return new DeckStart(player, null, notice, null);
     }
 
     /// <summary>The line under the bot's deck while fewer than two decks are available; null
@@ -172,9 +180,18 @@ public static class DeckOffer
     public static string Count(IReadOnlyCollection<DeckAvailability> decks)
     {
         ArgumentNullException.ThrowIfNull(decks);
-        var available = decks.Count(Dealable);
-        return available == decks.Count ? "" : $"{available} of {decks.Count} available";
+        return Count(decks.Count(Dealable), decks.Count);
     }
+
+    /// <summary><see cref="Count(IReadOnlyCollection{DeckAvailability})"/> on the online deck select
+    /// (#219): the format is only the one you would host, so it takes no deck away.</summary>
+    public static string CountOnline(IReadOnlyCollection<DeckAvailability> decks)
+    {
+        ArgumentNullException.ThrowIfNull(decks);
+        return Count(decks.Count(d => d.IsAvailable), decks.Count);
+    }
+
+    private static string Count(int available, int listed) => available == listed ? "" : $"{available} of {listed} available";
 }
 
 /// <summary>What Start does: the two decks to deal, or why there is no game.</summary>
