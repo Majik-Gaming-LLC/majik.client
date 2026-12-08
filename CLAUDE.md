@@ -547,9 +547,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
   `DeckCheck`; `FormatTests` pins the two equal): `GameHost.Start` checks every seat's deck and
   sideboard and throws `IllegalDeckException` (all reasons) before `GameFacade.Create(format:)`; cards
-  the engine cannot play are not a matter of format and keep their own marks (#52). Some built-in lists
-  no game is offered yet break the copy limit with their sideboards: tests that deal them set
-  `SessionTestHooks.AnyDeck`. Online: the host's format goes to the guest in `Welcome` (protocol 2), the
+  the engine cannot play are not a matter of format and keep their own marks (#52). Every built-in list
+  is legal in Modern (`FormatTests`), and nothing skips the check: a test that needs an illegal deck
+  builds one. Online: the host's format goes to the guest in `Welcome` (protocol 2), the
   guest's deck is checked with its `Hello` (`RefusalReason.IllegalDeck`) and the host's before a lobby
   opens. Deck select: "Format: X" opens the list; an illegal deck is marked with the reason
   (`DeckAvailability.Illegal`, `DeckOffer`), can be chosen to read every reason in "View deck list",
