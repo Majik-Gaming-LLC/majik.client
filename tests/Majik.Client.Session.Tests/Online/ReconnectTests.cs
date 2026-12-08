@@ -108,20 +108,18 @@ public sealed class ReconnectTests
         await Eventually.True(() => rig.Forwarder.State == ConnectionState.Reconnecting && rig.Guest.State == ConnectionState.Reconnecting);
         rig.Forwarder.GraceEndsAt.Should().Be(time.GetUtcNow() + TimeSpan.FromSeconds(90));
 
-        for (var i = 0; i < 92; i++)
-        {
-            time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(5);
-        }
+        // Reading GraceEndsAt above took the forwarder's lock, so its grace timer is running.
+        time.Advance(TimeSpan.FromSeconds(92));
 
         (await HostForwarderTests.EndOf(host.SessionFor(Seat.Alice))).Outcome.Should().Be(GameOutcome.Won);
         rig.Forwarder.EndText.Should().Be("Bob did not come back in time.");
-        // The guest's retry wait may start after the last step above: keep its clock moving.
-        for (var i = 0; i < 50 && rig.Guest.State != ConnectionState.Ended; i++)
+        // The guest's retry wait may start at any point after that: keep its clock moving until it
+        // gives up, however many steps its thread needs.
+        await Eventually.True(() =>
         {
             time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(10);
-        }
+            return rig.Guest.State == ConnectionState.Ended;
+        }, "the guest gave up");
         (await HostForwarderTests.EndOf(rig.Guest)).FaultText.Should().Be("Could not reconnect to the host.");
     }
 

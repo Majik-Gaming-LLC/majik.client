@@ -1,25 +1,35 @@
 using System.Net;
 using System.Text;
 using Majik.Client.Presentation.Cards;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Majik.Client.Presentation.Tests;
 
-/// <summary>The image cache against a fake Scryfall: never touches the network.</summary>
+/// <summary>The image cache against a fake Scryfall and a fake clock: never touches the network,
+/// and no result depends on how fast the machine is (#119).</summary>
 public sealed class ScryfallImageCacheTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "majik-img-tests-" + Guid.NewGuid().ToString("N"));
     private readonly FakeScryfall _fake = new();
     private readonly List<TimeSpan> _waits = new();
+    private readonly FakeTimeProvider _time = new();
 
-    private ScryfallImageCache Cache(TimeSpan? batchWindow = null) =>
-        new(_dir, _fake, (t, _) => { lock (_waits) _waits.Add(t); return Task.CompletedTask; }) { BatchWindow = batchWindow ?? TimeSpan.Zero };
+    /// <summary>Records the wait and lets that much time pass on the fake clock.</summary>
+    private Task Wait(TimeSpan wait, CancellationToken ct)
+    {
+        lock (_waits) _waits.Add(wait);
+        _time.Advance(wait);
+        return Task.CompletedTask;
+    }
+
+    private ScryfallImageCache Cache() => new(_dir, _fake, Wait, time: _time) { BatchWindow = TimeSpan.Zero };
 
     /// <summary>A cache whose first lookup waits until <paramref name="names"/> names are queued,
     /// so batching is tested without depending on how fast the machine queues them.</summary>
     private ScryfallImageCache GatedCache(int names)
     {
         ScryfallImageCache cache = null!;
-        cache = new(_dir, _fake, (t, _) => { lock (_waits) _waits.Add(t); return Task.CompletedTask; })
+        cache = new(_dir, _fake, Wait, time: _time)
         {
             BatchGate = async () => { while (cache.QueuedCount < names) await Task.Delay(1); },
         };
@@ -93,8 +103,23 @@ public sealed class ScryfallImageCacheTests : IDisposable
         foreach (var n in new[] { "A", "B", "C" }) await cache.GetAsync(n);
 
         _fake.Requests.Should().HaveCount(6);
-        _waits.Should().HaveCount(2, "every lookup after the first waits for the gap; the image host has no rate limit");
-        _waits.Should().OnlyContain(w => w > TimeSpan.Zero && w <= TimeSpan.FromMilliseconds(100));
+        _waits.Should().Equal([TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100)],
+            "every lookup after the first waits for the gap; the image host has no rate limit");
+    }
+
+    [Theory]
+    [InlineData(30, 70)]
+    [InlineData(100, 0)]
+    [InlineData(150, 0)]
+    public async Task TimeSpentSinceTheLastLookup_CountsTowardTheGap(int imageMs, int waitMs)
+    {
+        foreach (var n in new[] { "A", "B" }) _fake.Card(n);
+        _fake.OnImage = () => _time.Advance(TimeSpan.FromMilliseconds(imageMs));
+        using var cache = Cache();
+
+        foreach (var n in new[] { "A", "B" }) await cache.GetAsync(n);
+
+        _waits.Should().Equal(waitMs == 0 ? [] : [TimeSpan.FromMilliseconds(waitMs)]);
     }
 
     [Fact]
@@ -155,10 +180,36 @@ public sealed class ScryfallImageCacheTests : IDisposable
 
         (await cache.GetAsync("Lightning Bolt")).Should().BeNull();
         var count = _fake.Requests.Count;
+        _time.Advance(cache.NetworkCoolDown - TimeSpan.FromTicks(1));
         (await cache.GetAsync("Lightning Bolt")).Should().BeNull();
 
         Directory.GetFiles(_dir).Should().BeEmpty();
         _fake.Requests.Should().HaveCount(count, "after a network failure the cache stops asking for a while");
+
+        _fake.FailImages = false;
+        _time.Advance(TimeSpan.FromTicks(1));
+        (await cache.GetAsync("Lightning Bolt")).Should().NotBeNull("the cool-down is over");
+    }
+
+    [Fact]
+    public async Task AFinishedDownload_IsNotHandedToTheNextCaller()
+    {
+        _fake.Card("Lightning Bolt");
+        _fake.FailImages = true;
+        using var attached = new ManualResetEventSlim();
+        _fake.OnImage = attached.Wait;
+        using var cache = Cache();
+
+        // Asks again the moment the failed download completes, before anything else queued then.
+        var next = cache.GetAsync("Lightning Bolt").ContinueWith(_ =>
+        {
+            _fake.FailImages = false;
+            _time.Advance(cache.NetworkCoolDown);
+            return cache.GetAsync("Lightning Bolt");
+        }, TaskContinuationOptions.ExecuteSynchronously);
+        attached.Set();
+
+        (await await next).Should().NotBeNull("a download that has ended is not in flight any more");
     }
 
     [Fact]
@@ -317,6 +368,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
         public HttpStatusCode ImageStatus { get; set; } = HttpStatusCode.OK;
         public bool FailImages { get; set; }
         public int TooManyFirst { get; set; }
+        public Action? OnImage { get; set; }
 
         public void Card(string name) =>
             _cards[name] = $"{{\"name\":\"{name}\",\"image_uris\":{{\"normal\":\"https://cards.scryfall.io/normal/{Uri.EscapeDataString(name)}.jpg\"}}}}";
@@ -350,6 +402,7 @@ public sealed class ScryfallImageCacheTests : IDisposable
                 var json = $"{{\"object\":\"list\",\"not_found\":[{string.Join(",", missing)}],\"data\":[{string.Join(",", data)}]}}";
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
             }
+            OnImage?.Invoke();
             if (FailImages) throw new HttpRequestException("connection reset");
             return ImageStatus == HttpStatusCode.OK
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg) }

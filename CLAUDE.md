@@ -834,6 +834,10 @@ test that calls `TcpHostTransport.Listen` or binds `IPAddress.Any` itself, and f
 `ScenarioHost` is exempt). Denying a Windows Firewall prompt for `testhost`,
 `dotnet` or `Majik` during tests is safe: nothing needs a non-loopback connection.
 
+No result may depend on how much real time passes (#119, `RealClockGuardTests`): production code reads the
+clock through an injected `TimeProvider`, and waits through it wherever a test checks the timing; a test uses `FakeTimeProvider` and, where real threads must
+catch up, waits for a condition (`Eventually.True`), never for a few milliseconds between clock steps.
+
 xUnit + FluentAssertions. Session tests start real engine games, so they share the
 `EngineSession` xUnit collection (no intra-collection parallelism). `FullGameTests` plays the
 scripted human (`SimplePromptAnswerer`) against the bot under both `AnswerPolicy.Active`

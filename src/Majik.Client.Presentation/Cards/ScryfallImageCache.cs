@@ -50,6 +50,7 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     private readonly string _dir;
     private readonly HttpClient _http;
     private readonly Func<TimeSpan, CancellationToken, Task> _delay;
+    private readonly TimeProvider _time;
     private readonly ICardInfoService _cards;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Dictionary<string, string> _urls = new(StringComparer.OrdinalIgnoreCase);
@@ -63,8 +64,11 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     /// <param name="handler">HTTP handler (tests pass a fake; the default is a real one).</param>
     /// <param name="delay">How to wait (tests pass a recorder).</param>
     /// <param name="cards">Which card a face name belongs to; the default is the engine's pool.</param>
+    /// <param name="time">The clock for request spacing, the batch window and the cool-down
+    /// (tests pass a fake one, so nothing depends on how fast the machine is).</param>
     public ScryfallImageCache(string cacheDirectory, HttpMessageHandler? handler = null,
-        Func<TimeSpan, CancellationToken, Task>? delay = null, ICardInfoService? cards = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null, ICardInfoService? cards = null,
+        TimeProvider? time = null)
     {
         _cards = cards ?? CardInfoService.Shared;
         _dir = cacheDirectory ?? throw new ArgumentNullException(nameof(cacheDirectory));
@@ -73,7 +77,8 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(UserAgent);
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*", 0.9));
-        _delay = delay ?? Task.Delay;
+        _time = time ?? TimeProvider.System;
+        _delay = delay ?? ((wait, ct) => Task.Delay(wait, _time, ct));
     }
 
     /// <summary>Least time between two requests (Scryfall asks for 50-100 ms).</summary>
@@ -121,7 +126,7 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
     {
         await Task.Yield();
         if (BatchGate != null) await BatchGate().ConfigureAwait(false);
-        else if (BatchWindow > TimeSpan.Zero) await Task.Delay(BatchWindow).ConfigureAwait(false);
+        else if (BatchWindow > TimeSpan.Zero) await Task.Delay(BatchWindow, _time).ConfigureAwait(false);
         while (true)
         {
             List<string> batch;
@@ -180,7 +185,6 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
             if (_inFlight.TryGetValue(cardName, out var running)) return running;
             var task = DownloadAsync(cardName, ct);
             _inFlight[cardName] = task;
-            _ = task.ContinueWith(_ => { lock (_lock) _inFlight.Remove(cardName); }, TaskScheduler.Default);
             return task;
         }
     }
@@ -205,7 +209,9 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
             await ResolveAsync(names.Skip(i).Take(BatchSize).ToList(), ct).ConfigureAwait(false);
     }
 
-    private bool CanUseNetwork => !Offline && DateTime.UtcNow >= _downUntil;
+    private DateTime UtcNow => _time.GetUtcNow().UtcDateTime;
+
+    private bool CanUseNetwork => !Offline && UtcNow >= _downUntil;
 
     private bool IsKnown(string name)
     {
@@ -214,9 +220,11 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
 
     private async Task<string?> DownloadAsync(string cardName, CancellationToken ct)
     {
+        // The caller holds _lock until this task is in _inFlight, so it is there before the
+        // finally below can run.
+        await Task.Yield();
         try
         {
-            await Task.Yield();
             string? url;
             lock (_lock) _urls.TryGetValue(cardName, out url);
             if (url == null)
@@ -251,8 +259,13 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         }
         catch (Exception e) when (e is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            _downUntil = DateTime.UtcNow + NetworkCoolDown;
+            _downUntil = UtcNow + NetworkCoolDown;
             return null;
+        }
+        finally
+        {
+            // Before the task completes: whoever sees the result can ask again at once.
+            lock (_lock) _inFlight.Remove(cardName);
         }
     }
 
@@ -313,7 +326,7 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
         {
-            _downUntil = DateTime.UtcNow + NetworkCoolDown;
+            _downUntil = UtcNow + NetworkCoolDown;
         }
     }
 
@@ -343,14 +356,14 @@ public sealed class ScryfallImageCache : ICardImageCache, IDisposable
             {
                 if (api)
                 {
-                    var since = DateTime.UtcNow - _lastRequest;
+                    var since = UtcNow - _lastRequest;
                     if (since < MinInterval) await _delay(MinInterval - since, ct).ConfigureAwait(false);
-                    _lastRequest = DateTime.UtcNow;
+                    _lastRequest = UtcNow;
                 }
                 using var request = make();
                 Interlocked.Increment(ref _requests);
                 response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-                if (api) _lastRequest = DateTime.UtcNow;
+                if (api) _lastRequest = UtcNow;
             }
             finally
             {

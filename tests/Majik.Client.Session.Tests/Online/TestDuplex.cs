@@ -33,6 +33,8 @@ internal sealed class TestDuplex
 
     public void Freeze() => _frozen = true;
 
+    public bool Frozen => _frozen;
+
     public void Thaw() => _frozen = false;
 
     /// <summary>The next frame written by either end arrives with its JSON garbled.</summary>
@@ -74,7 +76,10 @@ internal sealed class TestDuplex
         {
             if (disposing)
             {
-                try { writer.Dispose(); } catch { }
+                // A frozen link carries nothing to the other end, not even the close: the
+                // peer's own silence timer is what ends it.
+                if (!link._frozen)
+                    try { writer.Dispose(); } catch { }
                 try { reader.Dispose(); } catch { }
             }
             base.Dispose(disposing);
