@@ -174,12 +174,13 @@ public static class PickHomes
         return names.Count == 1 ? names[0] + " pile" : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1] + " piles";
     }
 
-    /// <summary>A card of the board: any player's battlefield, your hand, a revealed card in another
+    /// <summary>A card of the board: any player's battlefield or command zone, your hand, a revealed card in another
     /// player's hand (drawn face up), a stack object or a player.</summary>
     private static bool OnBoard(Guid id, MatchView view) =>
         view.Player(id) != null
         || view.Stack.Any(s => s.Id == id)
         || view.Players.Any(p => p.Battlefield.Any(c => c.InstanceId == id))
+        || view.Players.Any(p => p.Command.Any(c => c.InstanceId == id))
         || view.Players.Any(p => p.Hand.Any(c => c.InstanceId == id && (p.Id == view.ViewerId || !c.IsHidden)));
 
     // The pile a candidate's snapshot says it is in (engine #4398: Zone and OwnerId).

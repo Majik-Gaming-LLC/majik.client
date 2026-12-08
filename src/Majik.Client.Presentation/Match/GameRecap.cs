@@ -19,6 +19,8 @@ public enum EndingKind
     Poison,
     /// <summary>Drew from an empty library (CR 704.5b).</summary>
     Decked,
+    /// <summary>21 or more combat damage from one commander (CR 903.10a, 704.6c).</summary>
+    CommanderDamage,
     /// <summary>The viewer conceded (CR 104.3a).</summary>
     Conceded,
     /// <summary>A player lost and nothing above explains it (an effect such as "you lose the game").</summary>
@@ -143,6 +145,15 @@ internal sealed class GameRecorder(Guid viewerId)
         // By name, whoever sits there: the bot ("Bot") or a person ("Sam").
         var who = youLost ? "You" : loser.ShortName;
         var whose = youLost ? "your" : "their";
+        // Before life: the player loses to commander damage whatever their life total (CR 704.6c).
+        if (CommanderLoss.Of(final, loser.Id) is { } by)
+        {
+            // The final blow is the commander itself; its last hit when the events saw it.
+            var last = _lastHit.GetValueOrDefault(loser.Id);
+            var blow = last?.SourceName == by.CommanderName ? last : new Hit(by.CommanderName, by.Damage, true, loser.Id);
+            return Make(EndingKind.CommanderDamage,
+                $"{who} took {by.Damage} commander damage from {by.CommanderName}: {final.LethalCommanderDamage} loses the game.", blow);
+        }
         if (loser.Life <= 0)
         {
             if (_lastHit.TryGetValue(loser.Id, out var hit) && _lastLifeChangeWasDamage.GetValueOrDefault(loser.Id, true))

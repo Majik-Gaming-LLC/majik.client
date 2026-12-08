@@ -68,8 +68,8 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     public override void CardClicked(CardNode node)
     {
         if (node.Card is not { } card) return;
-        // A card in your hand: everything the prompt lists for it (play, cast, an ability).
-        if (node.Zone == BoardZone.Hand || prompt.PlayableLandIds.Contains(card.InstanceId) || prompt.CastableCardIds.Contains(card.InstanceId))
+        // A card in your hand or command zone: everything the prompt lists for it (play, cast, an ability).
+        if (node.Zone is BoardZone.Hand or BoardZone.Command || prompt.PlayableLandIds.Contains(card.InstanceId) || prompt.CastableCardIds.Contains(card.InstanceId))
         {
             Act(card.InstanceId);
             return;
@@ -109,7 +109,8 @@ public sealed class PriorityController(MatchScreen screen, PriorityPrompt prompt
     private void Act(Guid cardInstanceId)
     {
         if (View.FindCard(cardInstanceId) is not { } card) return;
-        var zone = View.You.Graveyard.Contains(card) ? "Graveyard" : View.You.Exile.Contains(card) ? "Exile" : "Hand";
+        var zone = View.You.Graveyard.Contains(card) ? "Graveyard" : View.You.Exile.Contains(card) ? "Exile"
+            : View.You.Command.Contains(card) ? CommanderReadout.Zone : "Hand";
         var rows = CardActions.For(prompt, card, Vm.Cards.Printed(card.Name)?.OracleText, zone);
         if (rows.Count == 1) Submit(rows[0].Command);
         else if (rows.Count > 1) AskHow(card.Name, rows);

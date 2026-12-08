@@ -435,6 +435,15 @@ public static class Tokens
     // A graveyard / exile pile on the plate (#153): its height, the fanned top cards and the caption.
     public const float PileHeight = 82, PileStep = 8, PileTilt = 6, PileCardTop = 7, PileCaption = 21;
     public static readonly Vector2 PileCard = new(33, 46);
+
+    // The command zone (#187): one text line each under the card for the tax and the cost; the
+    // commander mark's disc.
+    public const float CommandLine = 17, CommandPip = 13, CommandCostWidth = 56;
+    public const int CommandRadius = 10, CommanderMarkSize = 22, CommandPlateGap = 4;
+    public const float CommandStretch = 1.2f;
+    public const int LeftGap = 14, LeftGapCrowded = 6, LeftFoot = 18; // between the left column's blocks
+    public static readonly Color CommandFill = new(0.05f, 0.07f, 0.11f, 0.55f);
+    public static readonly Color CommandEdge = new(1f, 0.82f, 0.48f, 0.35f);
     /// <summary>A permanent's ability menu (#114): wide enough for a whole ability's text.</summary>
     public const int AbilityMenuWidth = 420;
     /// <summary>The ability menu's cost column (mana, {T}, a loyalty badge, short cost words).</summary>

@@ -15,7 +15,7 @@ public sealed record ScreenNode(int Handle, ScreenNodeKind Kind, string Name)
     /// <summary>Instance id (cards; stack id on the stack).</summary>
     public Guid? Id { get; init; }
 
-    /// <summary>"hand", "battlefield", "stack", "modal" or "fan" (cards).</summary>
+    /// <summary>"hand", "battlefield", "stack", "modal", "command" or "fan" (cards).</summary>
     public string? Zone { get; init; }
 
     /// <summary>"you" or "opponent" (cards on the battlefield, plates).</summary>
@@ -80,7 +80,7 @@ public sealed record Selector
 /// <summary>Finds the one node a <see cref="Selector"/> means.</summary>
 public static class SelectorResolver
 {
-    private static readonly string[] ZoneOrder = ["hand", "battlefield", "stack", "modal"];
+    private static readonly string[] ZoneOrder = ["hand", "battlefield", "stack", "modal", "command"];
 
     public static ScreenNode Resolve(Selector selector, IReadOnlyList<ScreenNode> nodes)
     {

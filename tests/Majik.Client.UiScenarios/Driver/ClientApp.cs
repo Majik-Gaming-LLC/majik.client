@@ -48,6 +48,8 @@ public static class Boards
     public const string ChooseTwoFromGraveyard = "42q-choose-two-from-graveyard";
     public const string TargetBoardOrGraveyard = "42r-target-board-or-graveyard";
     public const string CastFromExile = "42s-cast-from-exile-pile";
+    public const string CommanderCast = "100-commander-cast";
+    public const string CommanderReturnFromGraveyard = "103-commander-return-graveyard";
     public const string TargetLandOrGraveyard = "42u-target-land-or-graveyard";
 }
 
@@ -59,6 +61,9 @@ public sealed record ScenarioOptions
     public string OpponentDeck { get; init; } = "Burn";
     public int Seed { get; init; } = 1;
     public string? Board { get; init; }
+
+    /// <summary>A real game from a set starting position instead of two decks ("commander", #187).</summary>
+    public string? Position { get; init; }
 
     /// <summary>Launch on deck select instead of a game.</summary>
     public bool DeckSelect { get; init; }
@@ -110,7 +115,8 @@ public sealed class ClientApp : IDisposable
             app.Call("board", new JsonObject { ["name"] = options.Board }, TimeSpan.FromSeconds(20));
         else
         {
-            app.Call("start", new JsonObject { ["deck"] = options.Deck, ["bot"] = options.OpponentDeck, ["seed"] = options.Seed, ["deterministic"] = true });
+            app.Call("start", new JsonObject { ["deck"] = options.Deck, ["bot"] = options.OpponentDeck, ["seed"] = options.Seed, ["deterministic"] = true,
+                ["position"] = options.Position }, TimeSpan.FromSeconds(90));
             app.WaitFor("screen:Match", 60);
         }
         app.WaitFor("idle", 60);
@@ -213,6 +219,9 @@ public sealed class ClientApp : IDisposable
 
     // ── Things on screen ──────────────────────────────────────────────────
     public CardArea Hand => new(this, "hand", null);
+
+    /// <summary>The commanders in the command zones on the plates (#187).</summary>
+    public CardArea CommandZone => new(this, "command", null);
 
     /// <summary>Your permanents.</summary>
     public CardArea Board => new(this, "battlefield", "you");
@@ -366,6 +375,9 @@ public sealed class PlayerState(JsonObject o)
     public int Life => (int?)o["life"] ?? 0;
     public int HandCount => (int?)o["handCount"] ?? 0;
     public IReadOnlyList<CardState> Hand => Cards(o["hand"]);
+    public IReadOnlyList<CardState> Command => Cards(o["command"]);
+    public IReadOnlyList<string> CommanderTax => (o["commanderTax"]?.AsArray() ?? []).Select(n => (string)n!).ToList();
+    public IReadOnlyList<int> CommanderDamage => (o["commanderDamage"]?.AsArray() ?? []).Select(n => (int)n!).ToList();
     public IReadOnlyList<CardState> Battlefield => Cards(o["battlefield"]);
     public IReadOnlyList<string> Graveyard => GameState.Strings(o["graveyard"]);
     public IReadOnlyList<string> Exile => GameState.Strings(o["exile"]);

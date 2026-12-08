@@ -18,7 +18,7 @@ public sealed record ZoneFanCard(Guid Key, CardView? View, CardSnapshotDto? Snap
 {
     public CardFace Face(ICardInfoService info) => View != null
         ? CardFace.From(View, info)
-        : CardFace.FromName(Snapshot!.Name, info, Snapshot.Power, Snapshot.Toughness);
+        : CardFace.FromName(Snapshot!.Name, info, Snapshot.Power, Snapshot.Toughness) with { IsCommander = Snapshot.IsCommander };
 }
 
 /// <summary>A pile's cards in zone order (the newest last, so it is on the right).</summary>

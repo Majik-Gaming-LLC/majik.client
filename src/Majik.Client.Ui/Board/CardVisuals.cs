@@ -12,7 +12,9 @@ public enum CardGlow { None, Playable, Selectable, Chosen, Attacking, Blocking }
 /// <summary>Where a card node is. <see cref="ShownHand"/>: a card in the shown player's hand revealed to
 /// the viewer (CR 701.20), face up in the hidden-hand row. <see cref="Fan"/>: a card of a zone fan
 /// (#166): name and art, no badges (the large preview shows the rest).</summary>
-public enum BoardZone { Hand, Battlefield, Stack, Modal, ShownHand, Fan }
+/// <summary><see cref="BoardZone.Command"/>: a commander in a player's command zone, on their plate
+/// (#187): clicked like a hand card, no plaque.</summary>
+public enum BoardZone { Hand, Battlefield, Stack, Modal, ShownHand, Fan, Command }
 
 /// <summary>How a card looks by default, from the view's highlight alone.</summary>
 /// <param name="Slight">The dim is only because the permanent is tapped: a light dim, so a

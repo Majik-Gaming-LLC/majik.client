@@ -11,11 +11,14 @@ namespace Majik.Client.Session;
 /// <param name="ConfigureFacade">Runs after the facade is built and subscribed, before the engine starts.</param>
 /// <param name="OnEngineCallback">Runs at the top of every engine callback (prompt or event).</param>
 /// <param name="DeckCards">By seat index: replaces that seat's built-in deck with this card list (no
-/// sideboard, no commanders); a bot seat keeps its deck name for its strategy.</param>
+/// sideboard); a bot seat keeps its deck name for its strategy.</param>
+/// <param name="DeckCommanders">By seat index: the commander of a <paramref name="DeckCards"/> list,
+/// one of its cards (a Commander game needs one, CR 903.3).</param>
 internal sealed record SessionTestHooks(
     Action<GameFacade>? ConfigureFacade = null,
     Action? OnEngineCallback = null,
-    IReadOnlyDictionary<int, IReadOnlyList<string>>? DeckCards = null);
+    IReadOnlyDictionary<int, IReadOnlyList<string>>? DeckCards = null,
+    IReadOnlyDictionary<int, string>? DeckCommanders = null);
 
 /// <summary>
 /// Owns one engine game: the <see cref="GameFacade"/>, the background task running it, fault
@@ -121,9 +124,16 @@ public sealed class GameHost : IAsyncDisposable
     // The engine's setup of one seat: the shells in list order, the commanders among them (the
     // same objects, CR 903.6).
     private static SeatSetup SetupFor(Majik.Core.CardData.ICardRepository repo, SeatOptions seat,
-        IReadOnlyList<string>? custom)
+        IReadOnlyList<string>? custom, string? customCommander)
     {
-        if (custom != null) return new SeatSetup(seat.Name, BuiltInDecks.BuildCards(repo, "(custom)", custom));
+        if (custom != null)
+        {
+            var dealt = BuiltInDecks.BuildCards(repo, "(custom)", custom);
+            return new SeatSetup(seat.Name, dealt)
+            {
+                Commanders = customCommander == null ? [] : [(Majik.Core.Cards.ICard)dealt[IndexOf(custom, customCommander)]],
+            };
+        }
         var deck = DeckFor(seat);
         var cards = BuiltInDecks.BuildCards(repo, deck.List, deck.Main);
         return new SeatSetup(seat.Name, cards)
@@ -175,7 +185,7 @@ public sealed class GameHost : IAsyncDisposable
             if (Custom(i) == null) IllegalDeckException.ThrowIfIllegal(o.Seats[i], o.Format);
 
         var repo = CardPool.Value;
-        var setups = o.Seats.Select((seat, i) => SetupFor(repo, seat, Custom(i))).ToList();
+        var setups = o.Seats.Select((seat, i) => SetupFor(repo, seat, Custom(i), hooks.DeckCommanders?.GetValueOrDefault(i))).ToList();
         var facade = GameFacade.Create(new GameSetup(setups, repo, new GameOptions { Format = o.Format.Engine }));
 
         var host = new GameHost(facade, o, hooks);

@@ -74,6 +74,13 @@ public partial class BoardView : Control
     public HiddenHandRow? ShownHand { get; init; }
     public required Control StackColumn { get; init; }
 
+    /// <summary>Where a player's commander is drawn while it is in the command zone (#187): the room
+    /// on their plate, or null while their plate shows none (a short plate).</summary>
+    public Func<Guid, Control?>? CommandRegion { get; init; }
+
+    /// <summary>A region outside the board moved (a plate's command zone): place its cards again.</summary>
+    public void Relayout() => Request(Pass.Glide);
+
     /// <summary>Where a card that left the board went (a plate's grave / exile button), or null.</summary>
     public Func<Guid, MatchView, Vector2?> Destination { get; set; } = (_, _) => null;
 
@@ -423,6 +430,27 @@ public partial class BoardView : Control
         if (YourOthers != null) Row(view.You.Others, YourOthers, Tokens.CardCompact, 12, RowAlign.Centre, 3500);
         Row(view.You.Lands, YourLands, Tokens.CardBattlefield, 18, RowAlign.Centre, 4000);
 
+        // #187: each player's commander, face up in the command zone on their plate (CR 903.6).
+        var commandZ = 4500;
+        foreach (var player in view.Players)
+        {
+            if (CommandRegion?.Invoke(player.Id) is not { } region) continue;
+            var cards = player.Command.Where(c => !c.IsHidden).ToList();
+            var box = BoxOf(region);
+            if (cards.Count == 0 || box.Width <= 0) continue;
+            // A partner pair (CR 702.124) shares the room, side by side.
+            // No taller than the room, or the card covers the tax line under it.
+            var w = Math.Min(Math.Min(Tokens.PileCard.X, box.Width / cards.Count), (box.Height - 1) * Tokens.PileCard.X / Tokens.PileCard.Y);
+            var h = w * Tokens.PileCard.Y / Tokens.PileCard.X;
+            var x = box.X + (box.Width - w * cards.Count) / 2;
+            for (var i = 0; i < cards.Count; i++)
+            {
+                _regionOf[cards[i].InstanceId] = box;
+                wants.Add(new Want(cards[i].InstanceId, cards[i], null, BoardZone.Command,
+                    new Placement(new Box(x + i * w, box.Y + 1, w, h), 0, 0), commandZ++, true, 0));
+            }
+        }
+
         // Hand: playable cards sit higher; the hovered one rises fully into view.
         var hand = view.You.Hand.Where(c => !c.IsHidden).ToList();
         var lifted = hand.Select(c => c.Highlight is CardHighlight.Playable or CardHighlight.Selectable).ToList();
@@ -570,14 +598,15 @@ public partial class BoardView : Control
     {
         var wanted = wants.Select(w => w.Key).ToHashSet();
         var orphans = _nodes.Where(kv => !wanted.Contains(kv.Key) && !kv.Value.Leaving
-                && kv.Value.Zone is BoardZone.Hand or BoardZone.Stack)
-            .Select(kv => new CastContinuity.Orphan(kv.Key, kv.Value.Zone == BoardZone.Hand, kv.Value.WasBeingCast, kv.Value.SourceCardId))
+                && kv.Value.Zone is BoardZone.Hand or BoardZone.Command or BoardZone.Stack)
+            .Select(kv => new CastContinuity.Orphan(kv.Key, kv.Value.Zone is BoardZone.Hand or BoardZone.Command, kv.Value.WasBeingCast, kv.Value.SourceCardId))
             .ToList();
         if (orphans.Count == 0) return;
         bool New(Guid key) => !_nodes.TryGetValue(key, out var n) || n.Leaving;
         var pairs = CastContinuity.Pair(orphans,
             wants.Where(w => w.Item != null && New(w.Key)).Select(w => w.Item!),
-            wants.Where(w => w.Zone == BoardZone.Hand && w.Card != null && New(w.Key)).Select(w => w.Key),
+            // A commander's cast starts from, and a taken-back one returns to, its command zone.
+            wants.Where(w => w.Zone is BoardZone.Hand or BoardZone.Command && w.Card != null && New(w.Key)).Select(w => w.Key),
             _view!.ViewerId);
         foreach (var (to, fromKey) in pairs)
         {
@@ -596,7 +625,7 @@ public partial class BoardView : Control
     {
         if (Debug.MotionTrace.Sink == null) return;
         var name = w.Card?.Name ?? w.Item?.Description ?? "";
-        if (node.Zone == BoardZone.Hand && w.Zone == BoardZone.Stack) Debug.MotionTrace.Mark("cast", node, name);
+        if (node.Zone is BoardZone.Hand or BoardZone.Command && w.Zone == BoardZone.Stack) Debug.MotionTrace.Mark("cast", node, name);
         else if (node.Zone == BoardZone.Stack && w.Zone == BoardZone.Battlefield) Debug.MotionTrace.Mark("resolve", node, name);
         if (node.Card is { Tapped: false } && w.Card is { Tapped: true }) Debug.MotionTrace.Mark("tap", node, name);
         if (w.Card != null && w.Zone == BoardZone.Battlefield)
@@ -632,6 +661,8 @@ public partial class BoardView : Control
         var face = CardFace.From(card, Cards);
         // A permanent is not a card to cast or play: the engine's refusal (#52) says nothing about it.
         if (w.Zone == BoardZone.Battlefield) face = face with { NotPlayable = null };
+        if (w.Zone == BoardZone.Command && _view?.HolderOf(card.InstanceId) is { } holder)
+            face = face with { Counters = null, CommandNote = CommanderReadout.Note(holder, card.InstanceId, CommanderReadout.OfferedCost(holder, _prompt, card.InstanceId)) };
         // In hand a card has no counters; a planeswalker's printed loyalty is on the card itself.
         node.SetFace(w.Zone is BoardZone.Hand or BoardZone.ShownHand ? face with { Counters = null } : face);
         var l = _overlay.Look(card, w.Zone, CardVisuals.Default(card, w.Zone, _prompt));

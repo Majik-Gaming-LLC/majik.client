@@ -33,6 +33,30 @@ public class GameLogTests
 
     private string Line(string type, object payload) => Visible((type, payload)).Single();
 
+    // CR 704.6c (#187): the engine publishes the snapshot with the last hit after the loss event,
+    // so the reason is added when that snapshot arrives.
+    [Theory]
+    [InlineData("Lost", "Bot loses the game: 21 commander damage from Akroma")]
+    [InlineData("Conceded", "Bot loses the game")]
+    public void ALossToCommanderDamage_IsExplained_AlsoWhenTheSnapshotComesLater(string reason, string expected)
+    {
+        var akroma = Guid.NewGuid();
+        var before = _session.State! with { LethalCommanderDamage = 21 };
+        Majik.Core.Api.Dtos.GameStateDto With(int damage) => before with
+        {
+            Players = before.Players.Select(p => p.Id == Me
+                ? p with { Commanders = [new Majik.Core.Api.Dtos.CommanderDto(akroma, "Akroma", [], 1, "{2}")] }
+                : p with { CommanderDamage = [new Majik.Core.Api.Dtos.CommanderDamageDto(akroma, damage)] }).ToList(),
+        };
+        _session.State = With(18);
+        Line("PlayerLostEvent", new { playerId = Bot, reason, turn = 9 }).Should().Be("Bot loses the game");
+
+        _session.State = With(21);
+        _session.Event("TurnStartedEvent", new { playerId = Me, turn = 10 });
+        _vm.Pump();
+        _vm.Log.Should().ContainSingle(l => l.EventType == "PlayerLostEvent").Which.Text.Should().Be(expected);
+    }
+
     [Fact]
     public void ManaAbility_FoldsTheTapBeforeIt_IntoOneLine()
     {
