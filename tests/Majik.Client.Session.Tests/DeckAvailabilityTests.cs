@@ -13,7 +13,16 @@ public class DeckAvailabilityTests
     [Fact]
     public void EveryBuiltInDeckIsListed_AvailableOrNot()
     {
-        Decks.Select(d => d.Deck).Should().Equal(BuiltInDecks.Names, "no deck is hidden: one that is not available is listed as such");
+        Decks.Select(d => d.Deck).Should().Equal(BuiltInDecks.AllNames, "no deck is hidden: one that is not available is listed as such");
+        BuiltInDecks.AllNames.Should().Contain(BuiltInDecks.Names);
+    }
+
+    /// <summary>The decks a game is dealt (<see cref="BuiltInDecks.Names"/>, the engine's
+    /// <c>Archetypes</c>) are exactly the ones the pickers offer.</summary>
+    [Fact]
+    public void TheDecksAGameIsDealt_AreExactlyTheOnesOffered()
+    {
+        DeckOffer.Available(Decks).Should().Equal(BuiltInDecks.Names);
     }
 
     [Fact]
@@ -55,7 +64,7 @@ public class DeckAvailabilityTests
     public void Start_WithTheEnginesList_OnlyEverDealsAvailableDecks()
     {
         var available = DeckOffer.Available(Decks);
-        foreach (var remembered in BuiltInDecks.Names)
+        foreach (var remembered in BuiltInDecks.AllNames)
         {
             // The screen's own steps: a remembered choice falls back, then Start plans the game.
             var player = DeckOffer.Choice(Decks, remembered, "Prowess");
@@ -72,8 +81,8 @@ public class DeckAvailabilityTests
                         continue;
                     }
                     plan.CanStart.Should().BeTrue($"{remembered} seed {seed}");
-                    available.Should().Contain(plan.PlayerDeck);
-                    available.Should().Contain(plan.BotDeck);
+                    BuiltInDecks.Names.Should().Contain(plan.PlayerDeck);
+                    BuiltInDecks.Names.Should().Contain(plan.BotDeck);
                     (plan.Notice != null).Should().Be(available.Count == 1);
                 }
             }

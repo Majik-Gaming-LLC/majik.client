@@ -185,7 +185,7 @@ public partial class Gallery : Node
         // scene, so the pictures do not change as the engine proves cards (#205). 81-84: every deck.
         void Decks(Func<string, int, DeckAvailability> of)
         {
-            Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.Names.Select(of).ToList();
+            Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.AllNames.Select(of).ToList();
             host.ChosenDeck = "Prowess";
             host.ChosenBotDeck = "Burn";
             host.RandomBot = false;

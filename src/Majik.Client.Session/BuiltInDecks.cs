@@ -11,8 +11,15 @@ namespace Majik.Client.Session;
 /// </summary>
 public static class BuiltInDecks
 {
-    /// <summary>Deck names, in catalog order.</summary>
+    /// <summary>The decks a game is dealt, in catalog order: the engine's
+    /// <see cref="BotDeckCatalog.Archetypes"/>, only the decks a game plays in full (engine #4886).
+    /// Everything that starts a game takes its deck from here.</summary>
     public static IReadOnlyList<string> Names { get; } = BotDeckCatalog.Archetypes.ToList();
+
+    /// <summary>Every built-in deck list, in catalog order, the ones a game does not play yet
+    /// included (<see cref="BotDeckCatalog.AllArchetypes"/>). For listing only (deck select shows
+    /// the others greyed with the reason, #205): never deal a deck that is not in <see cref="Names"/>.</summary>
+    public static IReadOnlyList<string> AllNames { get; } = BotDeckCatalog.AllArchetypes.ToList();
 
     /// <summary>The deck's name for people ("Boros Energy" for <c>BorosEnergy</c>).</summary>
     public static string Label(string deckName) => BotDeckCatalog.Label(deckName);
@@ -34,9 +41,9 @@ public static class BuiltInDecks
             a.Refused.Select(r => new RefusedDeckCard(r.Name, r.Copies, r.Reason, r.NotProved)).ToList());
     }
 
-    /// <summary>Every built-in deck's <see cref="Availability"/>, in catalog order. No deck is
-    /// left out: one the engine marks not available is listed as such.</summary>
-    public static IReadOnlyList<DeckAvailability> Availabilities() => Names.Select(Availability).ToList();
+    /// <summary>Every built-in deck's <see cref="Availability"/> (<see cref="AllNames"/>), in
+    /// catalog order. No deck is left out: one the engine marks not available is listed as such.</summary>
+    public static IReadOnlyList<DeckAvailability> Availabilities() => AllNames.Select(Availability).ToList();
 
     /// <summary>
     /// Build the main deck's card shells (name → <see cref="ICardRepository.GetByName"/> →

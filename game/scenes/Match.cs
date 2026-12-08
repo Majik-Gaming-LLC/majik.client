@@ -886,7 +886,7 @@ public partial class Match : Control
     {
         var cut = plate.IndexOf(" — ", StringComparison.Ordinal);
         var deck = cut < 0 ? null : plate[(cut + 3)..];
-        return deck != null && Majik.Client.Session.BuiltInDecks.Names.Contains(deck) ? deck : null;
+        return deck != null && Majik.Client.Session.BuiltInDecks.AllNames.Contains(deck) ? deck : null;
     }
 
     // A deck's colours from its list (a real game), else null (a scripted board: its visible cards).

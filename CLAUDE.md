@@ -502,7 +502,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
   Decks that are not available (#205, engine #4886: a card is refused until every printed line is
   proved in a real game): the screen lists every built-in deck with what the engine says is left of
-  it (`BuiltInDecks.Availabilities`, the engine's `BotDeckAvailability`; the client counts nothing
+  it (`BuiltInDecks.Availabilities` over `AllNames`, the engine's `AllArchetypes` and `BotDeckAvailability`;
+  `BuiltInDecks.Names`, the engine's `Archetypes`, is only the decks a game is dealt, and the online host
+  refuses any other; the client counts nothing
   and hides no deck by name). `Ui.Decks.DeckOffer` is the one place that says what is offered: a deck
   the engine marks not available is a disabled tile after the available ones (key cards dimmed, "Not
   available yet: 25 of 60 cards are proved", the cards it waits on in the tooltip, no Tab stop) in

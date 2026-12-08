@@ -61,7 +61,7 @@ public sealed class ReconnectTests
 
     private static async Task<SeatLog> LocalBob(int seed)
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", seed);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", seed);
         var a = TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Alice), new SimplePromptAnswerer(AnswerPolicy.Active));
         var bob = await TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Bob), new SimplePromptAnswerer(AnswerPolicy.Active));
         await a;
@@ -73,7 +73,7 @@ public sealed class ReconnectTests
     {
         var local = await LocalBob(1);
 
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 1);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 1);
         await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
         var applied = 0;
         rig.Forwarder.AfterApply = () =>
@@ -100,7 +100,7 @@ public sealed class ReconnectTests
     public async Task GuestGoneLongerThanGrace_GuestSeatLoses()
     {
         var time = new FakeTimeProvider();
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 2);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 2);
         await using var rig = new Rig(host, time, TimeSpan.FromSeconds(90));
         await Eventually.True(() => rig.Guest.GetState() != null);
         rig.Reachable = false;
@@ -128,7 +128,7 @@ public sealed class ReconnectTests
     [Fact]
     public async Task GameEndsWhileGuestIsAway_ResumeDeliversTheResult()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 4);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 4);
         await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
         await Eventually.True(() => rig.Guest.GetState() != null);
         rig.Reachable = false;
@@ -144,7 +144,7 @@ public sealed class ReconnectTests
     [Fact]
     public async Task Outbox_KeepsNoStates_ButAResumeGetsTheCurrentOne()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 5);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 5);
         await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
         await Eventually.True(() => rig.Guest.GetState() != null);
         rig.Forwarder.OutboxStatesForTest().Should().Be(0);
@@ -153,7 +153,7 @@ public sealed class ReconnectTests
     [Fact]
     public async Task GuestConcedesWhileReconnecting_IsSentOnResume()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 3);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 3);
         await using var rig = new Rig(host, TimeProvider.System, TimeSpan.FromSeconds(90));
         await Eventually.True(() => rig.Guest.GetState() != null);
         rig.Reachable = false;
@@ -167,7 +167,7 @@ public sealed class ReconnectTests
     [Fact]
     public async Task Flood_ConcedesAtOnce_NoGrace()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 4);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 4);
         var link = TestDuplex.Create();
         var hostEnd = new Connection(link.A, TimeProvider.System, guardFloods: true);
         await using var forwarder = new HostForwarder(host, Seat.Bob, "Bob", "token", TimeProvider.System, TimeSpan.FromSeconds(90));
@@ -184,7 +184,7 @@ public sealed class ReconnectTests
     public async Task BadToken_IsRefused()
     {
         await using var host = TestHost.Listen(new HostSettings("Brett", "Burn"));
-        var guest = await TestHost.Join(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Prowess");
+        var guest = await TestHost.Join(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Yawg");
         var socket = new System.Net.Sockets.TcpClient(host.TcpAddress().AddressFamily);
         await socket.ConnectAsync(host.TcpAddress(), host.TcpPort());
         var c = new Connection(socket.GetStream(), TimeProvider.System, guardFloods: false);
@@ -197,7 +197,7 @@ public sealed class ReconnectTests
     public async Task Resume_OverRealLoopbackTcp_GameCompletes()
     {
         await using var host = TestHost.Listen(new HostSettings("Brett", "Burn", Seed: 5));
-        var guest = await TestHost.Join(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Prowess");
+        var guest = await TestHost.Join(new Invite(host.TcpAddress().ToString(), host.TcpPort(), host.Code), "Sam", "Yawg");
         var game = await host.GameStarted.WaitAsync(TimeSpan.FromSeconds(10));
         var a = TwoSeatGame.PlaySeatAsync(game.HostSession, new SimplePromptAnswerer(AnswerPolicy.Active));
         var b = await TwoSeatGame.PlaySeatAsync(guest, new SimplePromptAnswerer(AnswerPolicy.Active), afterAnswer: async n =>

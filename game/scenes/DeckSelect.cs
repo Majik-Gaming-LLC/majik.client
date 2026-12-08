@@ -501,13 +501,11 @@ public partial class DeckTile : Button
         var name = UiKit.Label(Label, V.DeckName);
         name.ClipText = true;
         var description = UiKit.Label(Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
-        // The reason takes up to two lines of the tile, so the description gives one up.
-        description.MaxLinesVisible = Tokens.DeckDescriptionLines - (Unavailable ? 1 : 0);
+        description.MaxLinesVisible = Tokens.DeckDescriptionLines;
         description.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _count = Unavailable ? UiKit.Label(DeckOffer.Reason(availability!), V.Sub, wrap: true) : UiKit.Label("", V.Muted);
+        _count = Unavailable ? UiKit.Label(DeckOffer.Reason(availability!), V.Sub) : UiKit.Label("", V.Muted);
         if (Unavailable)
         {
-            _count.SizeFlagsHorizontal = SizeFlags.ExpandFill;
             _count.SetMeta("deck-unavailable", Deck);
             _curve.Set(null);
             TooltipText = $"{Label}: {DeckOffer.Detail(availability!)}";

@@ -12,7 +12,7 @@ public sealed class HostForwarderTests
     [Fact]
     public async Task Guest_NeverDequeuesAPromptWhoseStateHasNotArrived_AndPlaysAWholeGame()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 1);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 1);
         var (forwarder, guest, _) = TwoSeatGame.Remote(host, TimeProvider.System);
         var problems = new List<string>();
         var aliceTask = TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Alice), new SimplePromptAnswerer(AnswerPolicy.Active));
@@ -38,7 +38,7 @@ public sealed class HostForwarderTests
     [Fact]
     public async Task GuestCommandForAlice_IsRejected_AndNothingChanges()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 2);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 2);
         var (forwarder, guest, _) = TwoSeatGame.Remote(host, TimeProvider.System);
         await Eventually.True(() => guest.GetState() != null);
         var result = await guest.SubmitAsync(new PassPriorityCommand { PlayerId = host.PlayerId(Seat.Alice) });
@@ -73,7 +73,7 @@ public sealed class HostForwarderTests
     [Fact]
     public async Task GuestConcede_EndsGame_GuestLost_HostWon()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 4);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 4);
         var (forwarder, guest, _) = TwoSeatGame.Remote(host, TimeProvider.System);
         await Eventually.True(() => guest.GetState() != null);
         await guest.ConcedeAsync();
@@ -89,7 +89,7 @@ public sealed class HostForwarderTests
     [Fact]
     public async Task ConnectionCut_WithNoGrace_EndsBothSides_NoHang()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 5);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 5);
         var (forwarder, guest, link) = TwoSeatGame.Remote(host, TimeProvider.System);
         await Eventually.True(() => guest.GetState() != null);
         link.CutNow();
@@ -102,7 +102,7 @@ public sealed class HostForwarderTests
     [Fact]
     public async Task HostQuits_GuestEndsAtOnce()
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Prowess", 6);
+        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 6);
         var (forwarder, guest, _) = TwoSeatGame.Remote(host, new FakeTimeProvider(), grace: TimeSpan.FromSeconds(90));
         await Eventually.True(() => guest.GetState() != null);
         await forwarder.DisposeAsync();
