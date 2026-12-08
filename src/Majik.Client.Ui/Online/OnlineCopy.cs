@@ -25,6 +25,13 @@ public static class OnlineCopy
     public const string OnlineIdCacheLeft = "Your online id was forgotten, but its cache folder could not be deleted. Close Majik and delete the eos folder in Majik's user data folder.";
     public const string LobbyInviteNeedsLobbies = "This invite needs the online service, which this version cannot reach.";
     public const string InvitePlaceholder = "Paste an invite: majik://eos/...#K7FQ2M";
+    public const string FormatWhenHosting = "Format applies when you host; a joined game uses the host's format.";
+
+    /// <summary>A joined game's format on the loading screen, after the two decks (#219).</summary>
+    public static string InHostsFormat(string format) => $"in the host's format, {format}";
+
+    /// <summary>The first line of a joined game's log (#219).</summary>
+    public static string HostsFormatLine(string format) => $"This game is in the host's format: {format}.";
 
     /// <summary>How long a public game's host has been waiting: "waiting 2 min".</summary>
     public static string WaitingFor(TimeSpan waited)

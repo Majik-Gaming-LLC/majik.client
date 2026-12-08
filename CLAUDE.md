@@ -557,6 +557,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   way to the line above Start; set it once per refresh (hiding it again after leaves the column stale). Where a card's text shows, the preview note adds "Banned
   / Restricted / Not legal in X" (`Ui.Board.PreviewNote`). Gallery 61f, 89d-89g. `--autoplay
   --format=<id>` chooses the format by clicks.
+  Online (#219) deck select comes before host or join, so its choice is only the hosting format
+  ("Hosting format: X", `OnlineCopy.FormatWhenHosting`) and blocks nothing there
+  (`DeckOffer.StartOnline`, `CountOnline`): hosting checks your deck, the host checks a joiner's. A
+  joined game names the host's format on the loading screen and as the log's first line
+  (`SessionHost.IsJoinedGame`, `MatchViewModel.Note`). Gallery 89h-89j. The lobby does not carry the
+  format (#217; `release/PRIVACY.txt` lists what a lobby holds).
 - Game over (#20, `scenes/GameOver`): the result word (warm / cool blue / grey, a soft halo
   behind it), the final blow (the source card of the last damage event to the loser, ringed in the
   result's colour, "Monastery Swiftspear attacked for 4." / "Lightning Bolt dealt 3 damage."),

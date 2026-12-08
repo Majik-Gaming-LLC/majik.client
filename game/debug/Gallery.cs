@@ -293,6 +293,12 @@ public partial class Gallery : Node
         _ends.Add(("89e-deck-select-illegal", Screens.DeckSelect, Legacy, null));
         _ends.Add(("89f-deck-list-illegal", Screens.DeckSelect, Legacy, n => ((Scenes.DeckSelect)n).OpenChosenDeckList()));
         _ends.Add(("89g-deck-select-illegal-bot", Screens.DeckSelect, Legacy, n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
+        // #219: online the format is only the one you would host. The screen says so; a deck illegal
+        // in it is marked, and Continue stays on for joining with it.
+        _ends.Add(("89h-deck-select-online", Screens.DeckSelect, () => { Decks(Whole); host.DeckMode = DeckSelectMode.Online; }, null));
+        _ends.Add(("89i-deck-select-online-illegal", Screens.DeckSelect, () => { Legacy(); host.DeckMode = DeckSelectMode.Online; }, null));
+        _ends.Add(("89j-format-picker-online", Screens.DeckSelect, () => { Decks(Whole); host.DeckMode = DeckSelectMode.Online; },
+            n => ((Scenes.DeckSelect)n).OpenFormats()));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 

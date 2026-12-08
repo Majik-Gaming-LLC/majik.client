@@ -32,6 +32,9 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     /// <summary><see cref="LogEntry.EventType"/> of a line reporting an unknown or empty-required prompt.</summary>
     public const string PromptDefect = "PromptDefect";
 
+    /// <summary><see cref="LogEntry.EventType"/> of a line the client adds about the game (no engine event).</summary>
+    public const string ClientNote = "ClientNote";
+
     private static readonly HashSet<string> Minor = new(StringComparer.Ordinal)
     {
         "StepStartedEvent", "PhaseStateChangedEvent", "GameStateChangedEvent", "TurnEndedEvent",
@@ -62,6 +65,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf)
     }
 
     public void AddDefect(long seq, string text) => Push(new LogEntry(seq, PromptDefect, text, IsMinor: false), default);
+
+    public void AddNote(long seq, string text) => Push(new LogEntry(seq, ClientNote, text, IsMinor: false), default);
 
     public void Add(EventDto e)
     {

@@ -25,7 +25,8 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
   the bot and is kept until you close the game. There is no deck builder yet.
 - **Format**: Modern unless you change it with **Format** on the deck screen (Standard, Pioneer,
   Legacy, Vintage, Pauper). A deck the format does not allow is marked with the reason and starts no
-  game. Online, the host's format counts. Commander is not offered yet.
+  game. Online, the choice applies to a game you host; a joined game uses the host's format.
+  Commander is not offered yet.
 - **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
   kept as well. They live in `settings.cfg` in the Godot user folder.

@@ -286,6 +286,9 @@ public partial class SessionHost : Node
     /// <summary>True when this computer hosts the online game.</summary>
     public bool IsOnlineHost { get; private set; }
 
+    /// <summary>The live online game is someone else's: its format is theirs, not <see cref="Format"/>.</summary>
+    public bool IsJoinedGame => Online != null && !IsOnlineHost;
+
     /// <summary>Waiting for a friend (the lobby shows its invite).</summary>
     public OnlineHost? Hosting { get; private set; }
 
@@ -557,6 +560,7 @@ public partial class SessionHost : Node
             if (_abandonStart)
             {
                 Track(ready.DisposeAsync().AsTask());
+                Online = null; // an abandoned online game leaves nothing for the next one
                 if (_gameLink is { } link) { _gameLink = null; Track(link.DisposeAsync().AsTask()); }
             }
             else
@@ -565,6 +569,7 @@ public partial class SessionHost : Node
                 Session = ready;
                 // Constructed here, on the main thread, which from now on owns it.
                 ViewModel = new MatchViewModel(Session, CardInfoService.Shared);
+                if (IsJoinedGame) ViewModel.Note(OnlineCopy.HostsFormatLine(Options!.Format.Name));
                 GoTo(Screens.Match);
             }
         }

@@ -22,6 +22,15 @@ public sealed class OnlineCopyTests
         OnlineCopy.Banner(ConnectionState.Ended, isHost: false, "Sam", TimeSpan.Zero).Should().BeNull();
     }
 
+    // #219: a joiner's own format choice never applies; the screens name the host's.
+    [Fact]
+    public void AJoinersFormat_IsTheHosts()
+    {
+        OnlineCopy.FormatWhenHosting.Should().Be("Format applies when you host; a joined game uses the host's format.");
+        OnlineCopy.InHostsFormat("Legacy").Should().Be("in the host's format, Legacy");
+        OnlineCopy.HostsFormatLine("Legacy").Should().Be("This game is in the host's format: Legacy.");
+    }
+
     [Fact]
     public void NoLineOffersPlayByAddress()
     {

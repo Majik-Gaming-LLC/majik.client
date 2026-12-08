@@ -31,8 +31,8 @@ namespace Majik.Client.Game.Debug;
 /// 8 an asked-for deck is not available (#205; with no <c>--deck</c> / <c>--bot</c> the deck-select
 /// screen's own choice of available decks plays).
 /// Online (<c>--online=public|private</c> with <c>--host</c> or <c>--join[=invite]</c>): deck select goes to the Play online
-/// screen, and every online control (Host a public game, Host a private game, a listed game's
-/// Join, Copy invite, Join with an invite)
+/// screen, and every online control (the hosting format, Continue with this deck, Host a public
+/// game, Host a private game, a listed game's Join, Copy invite, Join with an invite)
 /// is pressed only by an injected click (<see cref="UiInput"/>), the invite typed in as key
 /// events. A public guest joins the oldest listed game; a private host writes its copied invite to
 /// <c>--invite-file=path</c>, which a private guest reads (the invite names a lobby id, so it is
@@ -221,12 +221,14 @@ public partial class Autoplay : Node
                     _scene = null;
                     break;
                 case DeckSelect online when _sceneTime > 0.8 && host.DeckMode == DeckSelectMode.Online:
+                    // #219: the hosting format, by clicks; it never applies to a game that is joined.
+                    if (host.Args.Get("format") is { Length: > 0 } hosting && host.Format.Id != hosting) { DriveFormat(online, hosting); return; }
                     // An asked-for deck that is not available is an error, never a quiet swap (#205).
                     if (host.Args.Get("deck") is { } mine && !online.Choose(mine)) { Fail(8, $"--deck={mine}: {online.WhyNot(mine)}"); return; }
                     if (host.ChosenDeck == null) { Fail(8, DeckOffer.NoneAvailable); return; }
+                    if (Shot("02-deck-select-online")) return;
                     Progress();
-                    host.PrepareOnline(host.ChosenDeck);
-                    _scene = null;
+                    Click(online.StartButton, "Continue with this deck", () => _sceneTime = 0);
                     break;
                 case PlayOnline play when _sceneTime > 0.8:
                     DrivePlayOnline(host, play);
