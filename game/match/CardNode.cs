@@ -867,12 +867,7 @@ public partial class CardNode : Control
 
     public override void _Notification(int what)
     {
-        if (what == NotificationPredelete && _baked != null)
-        {
-            BakedAlive--;
-            BakedBytes -= TextureBytes(_baked);
-            _baked = null;
-        }
+        if (what == NotificationPredelete) DropBaked();
     }
 
     public override void _ExitTree()
@@ -981,11 +976,20 @@ public partial class CardNode : Control
         vp.QueueFree();
         _bakeVp = null;
         _quad.Visible = false;
-        if (_baked != null) { BakedAlive--; BakedBytes -= TextureBytes(_baked); }
-        _baked = null;
         _quad.Texture = null;
+        DropBaked();
         ApplyDim();
         ApplyCasting();
+    }
+
+    // The face's texture is this card's alone: released with the card, never left to a finalizer (#200).
+    private void DropBaked()
+    {
+        if (_baked == null) return;
+        BakedAlive--;
+        BakedBytes -= TextureBytes(_baked);
+        _baked.Dispose();
+        _baked = null;
     }
 
     private void RequestRebake() => MarkFaceDirty();
@@ -1023,13 +1027,14 @@ public partial class CardNode : Control
         var start = Time.GetTicksUsec();
         // Disposed at once: an undisposed Image keeps its pixels until the GC runs, which a small
         // managed heap rarely does; at bake 3-4 (#39) that ran a gallery out of memory.
-        using var image = vp.GetTexture().GetImage();
+        using var rendered = vp.GetTexture();
+        using var image = rendered.GetImage();
         if (image == null || image.IsEmpty()) { MarkFaceDirty(); return; }
         image.GenerateMipmaps();
         if (_baked != null && _baked.GetSize() == (Vector2)image.GetSize()) _baked.Update(image);
         else
         {
-            if (_baked != null) { BakedAlive--; BakedBytes -= TextureBytes(_baked); }
+            DropBaked();
             _baked = ImageTexture.CreateFromImage(image);
             BakedAlive++;
             BakedBytes += TextureBytes(_baked);

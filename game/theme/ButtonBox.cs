@@ -60,7 +60,8 @@ public partial class ButtonBox : StyleBox
                 ? [ButtonSkin.FocusLayer(Look, w, h, k, pad, ToRgba(Tokens.Focus))]
                 : ButtonSkin.Layers(Look, State, w, h, k, pad);
             var img = Painter.Render(tw, th, layers);
-            tex = ImageTexture.CreateFromImage(Image.CreateFromData(img.Width, img.Height, false, Image.Format.Rgba8, img.Pixels));
+            using var image = Image.CreateFromData(img.Width, img.Height, false, Image.Format.Rgba8, img.Pixels);
+            tex = ImageTexture.CreateFromImage(image);
             if (Cache.Count > 600) Cache.Clear();
             Cache[key] = tex;
         }

@@ -660,6 +660,12 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `--await-images` makes the loading screen wait for every image (design review). `--autoplay --live --turns=N` renders a scripted game and saves the
   first screen of each prompt kind into `docs/screenshots/live/`; `--freeze-cues` holds every
   event cue at its peak for screenshots. See README for switches.
+- Quit is `SessionHost.Quit` only (#200): it frees every node and runs every pending finalizer
+  while the engine is up (`autoload/EngineShutdown`), because a Godot resource wrapper that is
+  garbage at engine shutdown crashes in its finalizer. A node disposes the resources it alone owns
+  (`CardNode.DropBaked`); static caches need nothing (Godot disposes what is still reachable).
+  Scripted runs hold the finalizer thread at quit so a leftover is always reported as
+  `Leaked unsafe reference`; `tools/visual-check.ps1` (exit 97) and `ShutdownScenarios` fail on it.
 - Never open the editor GUI. An export runs Godot in editor mode, which writes `*.cs.uid`
   (ignored) and would upgrade the csproj if it lacked an explicit `TargetFramework`.
 
