@@ -36,6 +36,10 @@ public partial class CardTile : Control
             Shell()?.ShowPreview(inside ? face : null, _card, Key());
         };
         _face = face;
+        // A card the engine refuses (#52): grey and tagged, here as in the hand.
+        _refusedTag = RefusedCard.ModalTag(face);
+        _card.SetRefused(_refusedTag != null);
+        if (_refusedTag != null) _card.SetBadges(_refusedTag, CardGlow.None, 0);
         Ready += () => GetTree().ProcessFrame += RestorePreview;
         if (onClick == null) _card.MouseDefaultCursorShape = CursorShape.Arrow;
     }
@@ -43,6 +47,7 @@ public partial class CardTile : Control
     public void FocusCard() => _card.CallDeferred(Control.MethodName.GrabFocus);
 
     private readonly CardFace _face;
+    private readonly string? _refusedTag;
 
     // What a rebuild of the modal's body keeps: this tile's answer tag, else its card's name.
     private string Key() => HasMeta(ModalController.AnswerMeta) ? GetMeta(ModalController.AnswerMeta).AsString() : _face.Name;
@@ -69,7 +74,9 @@ public partial class CardTile : Control
     public void SetLook(CardGlow glow, bool dim, string? tag = null)
     {
         _card.SetLook(glow, dim);
-        _card.SetBadges(tag, glow, 0);
+        // The prompt's own tag ("Bottom") wins; a refused card keeps its tag otherwise.
+        if (tag != null) _card.SetBadges(tag, glow, 0);
+        else _card.SetBadges(_refusedTag, CardGlow.None, 0);
     }
 }
 

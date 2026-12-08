@@ -500,4 +500,51 @@ public class MatchViewBuilderTests
         view.Opponent.Battlefield.Should().OnlyContain(c => c.Highlight == CardHighlight.None);
         MatchViewBuilder.Build(state, Me, null).You.Battlefield.Should().OnlyContain(c => c.Highlight == CardHighlight.None);
     }
+
+    /// <summary>#52: the engine's verdict and its plain words reach the view; the client adds none.</summary>
+    [Fact]
+    public void ACardTheEngineRefuses_IsRefusedInTheView_WithTheEnginesSummary()
+    {
+        var ragavan = Creature("Ragavan, Nimble Pilferer", 2, 1) with
+        {
+            IsPlayable = false,
+            NotPlayableReason = "Ragavan, Nimble Pilferer is not implemented in full: a way to cast it is never offered (Dash, #4163).",
+            NotPlayableSummary = "Dash is not supported yet.",
+        };
+        var noSummary = Card("Old Card") with { IsPlayable = false, NotPlayableReason = "Old Card is not implemented." };
+        var noReason = Card("Odd Card") with { IsPlayable = false };
+        var bolt = Card("Lightning Bolt");
+        var state = State(Me, Player(Me, "Me", hand: Zone(ragavan, noSummary, noReason, bolt), graveyard: Zone(ragavan with { InstanceId = Guid.NewGuid() })),
+            Player(Bot, "Bot"));
+
+        var view = MatchViewBuilder.Build(state, Me, prompt: null);
+
+        var hand = view.You.Hand;
+        hand[0].IsRefused.Should().BeTrue();
+        hand[0].NotPlayable.Should().Be("Dash is not supported yet.", "the summary is for a player; the full reason names items");
+        hand[1].NotPlayable.Should().Be("Old Card is not implemented.", "the reason stands in when there is no summary");
+        hand[2].NotPlayable.Should().Be(CardView.RefusedWithoutReason);
+        hand[3].IsRefused.Should().BeFalse();
+        hand[3].NotPlayable.Should().BeNull();
+        view.You.Graveyard.Single().NotPlayable.Should().Be("Dash is not supported yet.", "a card castable from a pile says why it is not");
+    }
+
+    [Fact]
+    public void ARefusedCard_IsNeverLitPlayable_UnlessThePromptListsIt()
+    {
+        var refused = Card("Glasswing Grace // Age-Graced Chapel", "Enchantment") with
+        {
+            IsPlayable = false, NotPlayableSummary = "This Aura is not supported yet.",
+        };
+        var other = Card("Utopia Sprawl", "Enchantment") with { IsPlayable = false, NotPlayableSummary = "This Aura is not supported yet." };
+        var state = State(Me, Player(Me, "Me", hand: Zone(refused, other)), Player(Bot, "Bot"));
+        // CR 712.3: the back face (a land) of a card whose front is refused may still be offered.
+        var prompt = Classify(Prompt(nameof(PassPriorityCommand)) with { LegalActions = new LegalActionsDto([refused.InstanceId], [], []) });
+
+        var hand = MatchViewBuilder.Build(state, Me, prompt).You.Hand;
+
+        hand[0].Highlight.Should().Be(CardHighlight.Playable, "the highlight is the prompt's, not the verdict's");
+        hand[0].IsRefused.Should().BeTrue();
+        hand[1].Highlight.Should().Be(CardHighlight.None);
+    }
 }

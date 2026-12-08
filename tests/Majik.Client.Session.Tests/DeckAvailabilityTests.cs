@@ -45,7 +45,7 @@ public class DeckAvailabilityTests
         foreach (var deck in Decks.Where(d => !d.IsAvailable))
         {
             DeckOffer.Reason(deck).Should().Be(
-                $"Not available yet: {deck.PlayableCards} of {deck.MainDeckCards} cards are proved", deck.Deck);
+                $"Not available yet: {deck.PlayableCards} of {deck.MainDeckCards} cards are playable", deck.Deck);
             deck.Refused.Should().NotBeEmpty(deck.Deck);
             deck.Refused.Sum(r => r.Copies).Should().Be(deck.MainDeckCards - deck.PlayableCards, deck.Deck);
             deck.Refused.Should().OnlyContain(r => r.Reason.Length > 0, deck.Deck);

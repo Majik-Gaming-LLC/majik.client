@@ -112,6 +112,11 @@ public partial class Gallery : Node
                 GD.Print($"[frame-time] {_scenes[_index].Name}: {elapsed * 1000 / _timing.Frames:0.00} ms/frame over {_timing.Frames} frames (msaa_2d={GetViewport().Msaa2D}, {DisplayServer.WindowGetSize()}); faces: {Table.CardNode.Bakes} bakes, {Table.CardNode.BakeMs / Math.Max(1, Table.CardNode.Bakes):0.00} ms each, {Table.CardNode.BakedAlive} alive, {Table.CardNode.BakedBytes / 1048576.0:0.0} MB");
                 Next();
                 break;
+            // Deck select reads its deck lists and the engine's deck check off the main thread (#52):
+            // the step and the shot wait for them, so a tile never shows half its facts.
+            case 5 when GetTree().CurrentScene is Scenes.DeckSelect { Loaded: false }:
+                _wait = 0;
+                break;
             case 5 when !_thenDone && _wait > 0.3 && GetTree().CurrentScene != _sceneBefore && GetTree().CurrentScene?.SceneFilePath == _ends[_end].Scene:
                 // A step on the screen once it is up (open a picker, press a filter chip).
                 _thenDone = true;
@@ -197,6 +202,13 @@ public partial class Gallery : Node
         static DeckAvailability Short(string deck, int i) => DeckAvailability.Short(deck, i * 7 % 49, 60,
             new RefusedDeckCard("Lightning Bolt", 4, "Lightning Bolt is not proved in a game yet: line 1 not proved.", true),
             new RefusedDeckCard("Mountain", 2, "Mountain is not proved in a game yet: line 0 not proved.", true));
+        // Available, and holding cards a game refuses (#52): more than a Constructed deck needs, so
+        // what is left still plays (CR 100.2a).
+        static DeckAvailability Holding(string deck) => new(deck, 64, 60, true,
+        [
+            new RefusedDeckCard("Ragavan, Nimble Pilferer", 3, "Dash is not supported yet.", false),
+            new RefusedDeckCard("Faithless Looting", 1, "Part of its text is not supported yet: \"then discard two cards.\"", false),
+        ]);
         _ends.Add(("81-deck-select", Screens.DeckSelect, () => Decks(Whole), null));
         _ends.Add(("82-deck-select-combo-filter", Screens.DeckSelect, () => Decks(Whole),
             n => ((Scenes.DeckSelect)n).FilterBy(Majik.Client.Presentation.Decks.DeckArchetype.Combo)));
@@ -207,21 +219,26 @@ public partial class Gallery : Node
             n => GD.Print("[gallery] deck-select tab ring: " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
         // #205: decks the engine marks not available are greyed with the reason and the count, after
         // the available ones. The remembered choice (Prowess) is not available: the screen falls back.
-        _ends.Add(("87-deck-select-unavailable", Screens.DeckSelect,
+        _ends.Add(("88-deck-select-unavailable", Screens.DeckSelect,
             () => Decks((d, i) => d is "Burn" or "Yawg" ? Whole(d, i) : Short(d, i)), null));
         // The bot's picker: the same greyed tiles; the Random tile stays (it picks an available deck).
-        _ends.Add(("87b-deck-select-unavailable-bot", Screens.DeckSelect,
+        _ends.Add(("88b-deck-select-unavailable-bot", Screens.DeckSelect,
             () => Decks((d, i) => d is "Burn" or "Yawg" ? Whole(d, i) : Short(d, i)),
             n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
         // One deck available: both seats play it, and the line above Start says so.
-        _ends.Add(("87c-deck-select-one-deck", Screens.DeckSelect,
+        _ends.Add(("88c-deck-select-one-deck", Screens.DeckSelect,
             () => Decks((d, i) => d == "Burn" ? Whole(d, i) : Short(d, i)), null));
         // No deck available: no game, Start is off and the line says why.
-        _ends.Add(("87d-deck-select-no-deck", Screens.DeckSelect, () => Decks(Short), null));
+        _ends.Add(("88d-deck-select-no-deck", Screens.DeckSelect, () => Decks(Short), null));
         // Keyboard: Tab skips the greyed tiles (search, five chips, the two available tiles, the panel).
-        _ends.Add(("87e-deck-select-unavailable-keyboard", Screens.DeckSelect,
+        _ends.Add(("88e-deck-select-unavailable-keyboard", Screens.DeckSelect,
             () => Decks((d, i) => d is "Burn" or "Yawg" ? Whole(d, i) : Short(d, i)),
             n => GD.Print("[gallery] deck-select tab ring (unavailable decks): " + string.Join(" > ", ((Scenes.DeckSelect)n).WalkTabRing(8)))));
+        // #52: a deck that can be chosen and holds cards the engine refuses: its tile and the panel
+        // show the count, and its list opens with them and their reasons.
+        _ends.Add(("87-deck-list-refused-cards", Screens.DeckSelect,
+            () => Decks((d, i) => d == "Prowess" ? Holding(d) : Whole(d, i)),
+            n => GD.Print("[gallery] deck list with refused cards: " + ((Scenes.DeckSelect)n).OpenRefusedDeckList())));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 
@@ -1326,6 +1343,45 @@ public static class DemoBoards
 
         // Unanswerable: a prompt kind this client does not know.
         yield return ("60-unknown-prompt", board, P(me, "ChooseSomethingNewCommand") with { Label = "A future engine prompt" });
+
+        // #52: cards the engine refuses (the snapshot's IsPlayable / NotPlayableSummary). In hand a
+        // refused card is grey and tagged whatever the prompt; a card that only can't be cast now
+        // (Boros Charm with no white mana) is dimmed with its colour and no tag; what the prompt
+        // offers is gold. Painted frames only.
+        static CardSnapshotDto Refused(CardSnapshotDto card, string summary) => card with
+        {
+            IsPlayable = false, NotPlayableSummary = summary, NotPlayableReason = card.Name + " is not implemented in full.",
+        };
+        var ragavan = Refused(C("Ragavan, Nimble Pilferer", "{R}", ["Creature"], 2, 1), "Dash is not supported yet.");
+        var looting = Refused(C("Faithless Looting", "{R}", ["Sorcery"]), "Part of its text is not supported yet: \"then discard two cards.\"");
+        // CR 712.3: an Aura front (refused) with a land back, which the engine still offers as a land play.
+        var chapel = Refused(C("Glasswing Grace // Age-Graced Chapel", "{W}", ["Enchantment"]), "Auras are not supported yet.");
+        var refusedBolt = C("Lightning Bolt", "{R}", ["Instant"]);
+        var refusedMountain = Land("Mountain", "R");
+        var refusedHand = new[] { refusedBolt, C("Boros Charm", "{R}{W}", ["Instant"]), ragavan, looting, chapel, refusedMountain };
+        var refusedPriority = P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([refusedMountain.InstanceId, chapel.InstanceId], [refusedBolt.InstanceId], []),
+        };
+        yield return ("61-refused-in-hand", State(myHand: refusedHand), refusedPriority);
+        // Hover: the preview's note says why, in the engine's plain words.
+        Hovers["61b-refused-in-hand-reason"] = ragavan.InstanceId;
+        yield return ("61b-refused-in-hand-reason", State(myHand: refusedHand), refusedPriority);
+        Hovers["61c-refused-in-hand-long-reason"] = looting.InstanceId;
+        yield return ("61c-refused-in-hand-long-reason", State(myHand: refusedHand), refusedPriority);
+        // The land for the turn is played: the two-faced card's back face is no longer offered, so
+        // it is grey too, tagged for its front face. Bot's turn, no prompt for the hand: refused
+        // cards stay grey while the rest of the hand is plain.
+        Hovers["61d-refused-front-face"] = chapel.InstanceId;
+        yield return ("61d-refused-front-face", State(myHand: refusedHand), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [refusedBolt.InstanceId], []),
+        });
+        // The opening hand marks them too: a hand is kept or not with them in mind.
+        yield return ("61e-refused-opening-hand", State(myHand: [Land("Mountain", "R"), Land("Sacred Foundry", "RW"), ragavan,
+                ragavan with { InstanceId = Guid.NewGuid() }, C("Lightning Bolt", "{R}", ["Instant"]), looting, chapel],
+            myField: [], shownField: [], myGrave: [], shownGrave: []) with { TurnNumber = 1, Phase = "Untap", PriorityPlayerId = null },
+            P(me, "MulliganCommand"));
 
         foreach (var scene in MockupScenes(me, bot)) yield return scene;
     }

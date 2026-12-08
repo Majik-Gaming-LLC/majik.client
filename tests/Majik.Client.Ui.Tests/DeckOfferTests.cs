@@ -23,8 +23,8 @@ public class DeckOfferTests
     [Fact]
     public void AnUnavailableDeck_SaysWhy_WithTheEnginesCount()
     {
-        DeckOffer.Reason(Prowess).Should().Be("Not available yet: 25 of 60 cards are proved");
-        DeckOffer.Reason(Tron).Should().Be("Not available yet: 48 of 60 cards are proved");
+        DeckOffer.Reason(Prowess).Should().Be("Not available yet: 25 of 60 cards are playable");
+        DeckOffer.Reason(Tron).Should().Be("Not available yet: 48 of 60 cards are playable");
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public class DeckOfferTests
     public void TheDetail_NamesTheCardsTheDeckWaitsOn_MostCopiesFirst()
     {
         DeckOffer.Detail(Prowess).Should().Be(
-            "Not available yet: 25 of 60 cards are proved\nWaiting on:\n4  Slickshot Show-Off\n3  Lava Dart");
+            "Not available yet: 25 of 60 cards are playable\nWaiting on:\n4  Slickshot Show-Off\n3  Lava Dart");
         // With nothing listed it is the reason alone.
         DeckOffer.Detail(Tron).Should().Be(DeckOffer.Reason(Tron));
     }

@@ -4,7 +4,7 @@ namespace Majik.Client.Ui.Decks;
 
 /// <summary>
 /// Which built-in decks the deck pickers offer (#205). A deck the engine marks not available
-/// (engine #4886: too few of its cards are proved in a real game) is listed, greyed, with the
+/// (engine #4886: a game refuses too many of its cards, most because a printed line is not proved in a real game yet) is listed, greyed, with the
 /// reason and the count, and can't be chosen for either seat. Availability is only ever the
 /// engine's answer (<see cref="DeckAvailability.IsAvailable"/>); nothing here counts cards or
 /// names a deck.
@@ -20,11 +20,11 @@ public static class DeckOffer
         deck != null && decks.Any(d => d.IsAvailable && d.Deck == deck);
 
     /// <summary>The line on a deck that can't be chosen: "Not available yet: 25 of 60 cards are
-    /// proved". Empty for an available deck.</summary>
+    /// playable" (the engine's count of the copies a game does not refuse). Empty for an available deck.</summary>
     public static string Reason(DeckAvailability deck)
     {
         ArgumentNullException.ThrowIfNull(deck);
-        return deck.IsAvailable ? "" : $"Not available yet: {deck.PlayableCards} of {deck.MainDeckCards} cards are proved";
+        return deck.IsAvailable ? "" : $"Not available yet: {deck.PlayableCards} of {deck.MainDeckCards} cards are playable";
     }
 
     /// <summary>The reason with the cards the deck waits on, most copies first, for a tooltip:
@@ -104,7 +104,7 @@ public static class DeckOffer
     }
 
     /// <summary>Shown instead of a game when the engine marks every deck not available.</summary>
-    public const string NoneAvailable = "No deck is available yet: every deck is waiting for cards to be proved";
+    public const string NoneAvailable = "No deck is available yet: every deck has cards that are not playable yet";
 
     /// <summary>"2 of 21 decks available" under the tiles; empty when every deck is.</summary>
     public static string Count(IReadOnlyCollection<DeckAvailability> decks)

@@ -80,7 +80,10 @@ public static class MatchViewBuilder
             c.IsFaceDown,
             c.FaceDownCard is { } real ? Card(real, Marks.None) : null,
             Keywords: c.Keywords,
-            Colors: c.Colors);
+            Colors: c.Colors,
+            // #52 — the engine's verdict and words only; the client judges no card.
+            NotPlayable: c.IsPlayable ? null
+                : c.NotPlayableSummary ?? c.NotPlayableReason ?? CardView.RefusedWithoutReason);
     }
 
     /// <summary>The id sets a prompt highlights.</summary>

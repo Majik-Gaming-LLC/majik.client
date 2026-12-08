@@ -236,6 +236,14 @@ public static class Tokens
 
     /// <summary>Saturation of a card that is not actionable right now.</summary>
     public const float DimSaturation = 0.5f;
+    // A card the engine refuses (#52): grey and darker than a dimmed card, which keeps half its colour.
+    public const float RefusedBrightness = 0.5f;
+    public const float RefusedSaturation = 0f;
+    // Its mark in the hand: a disc with a slash over the card's top-left corner.
+    public const int RefusedMarkSize = 26;
+    public const float RefusedMarkStroke = 2.5f;
+    public const float RefusedMarkInset = 22, RefusedMarkDrop = 10;
+    public static readonly Color RefusedMarkInk = new(0.97f, 0.95f, 0.9f);
 
     // ── Mana pips (W U B R G C) ──────────────────────────────────────────
     public static Color Pip(char colour) => char.ToUpperInvariant(colour) switch
