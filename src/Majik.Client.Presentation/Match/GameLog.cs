@@ -65,11 +65,24 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf, Func<Gu
     }
 
     // CR 704.6c: a loss to commander damage says so (the event gives no reason; the snapshot's
-    // totals do). Never for a concession.
-    private string LossReason(JsonElement p) =>
-        Str(p, "reason") != "Conceded" && Id(p, "playerId") is Guid lost && commanderLoss?.Invoke(lost) is { } by
-            ? $": {by.Damage} commander damage from {by.CommanderName}"
-            : "";
+    // totals do). Never for a concession. The snapshot with the last hit can arrive after the
+    // event (it is published as the game ends), so a loss with no reason yet is asked about again.
+    private readonly List<(int Index, Guid Player)> _lossesToExplain = new();
+
+    /// <summary>Give a loss line its reason once the view shows it. True when a line changed.</summary>
+    public bool ExplainLosses()
+    {
+        var changed = false;
+        for (var i = _lossesToExplain.Count - 1; i >= 0; i--)
+        {
+            var (index, player) = _lossesToExplain[i];
+            if (commanderLoss?.Invoke(player) is not { } by) continue;
+            _entries[index] = _entries[index] with { Text = $"{_entries[index].Text}: {by.Damage} commander damage from {by.CommanderName}" };
+            _lossesToExplain.RemoveAt(i);
+            changed = true;
+        }
+        return changed;
+    }
 
     public void AddDefect(long seq, string text) => Push(new LogEntry(seq, PromptDefect, text, IsMinor: false), default);
 
@@ -97,7 +110,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf, Func<Gu
             "CardRevealedEvent" when Bool(p, "hidden") || Id(p, "cardId") is null => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} a card",
             "CardRevealedEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "reveal")} {Card(p, "cardId", "cardName")}",
             "LifeChangedEvent" => $"{Possessive(Id(p, "playerId"))} life: {Int(p, "previous")} → {Int(p, "current")}",
-            "PlayerLostEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "lose")} the game{LossReason(p)}",
+            "PlayerLostEvent" => $"{Subject(p, "playerId")} {Verb(p, "playerId", "lose")} the game",
             "SpellCastEvent" => $"{Subject(p, "controllerId")} {Verb(p, "controllerId", "cast")} {Str(p, "cardName") ?? Str(p, "description") ?? "a spell"}",
             "StackObjectAddedEvent" => $"{Str(p, "description") ?? "An ability"} goes on the stack",
             "StackObjectResolvedEvent" => Resolved(p),
@@ -259,6 +272,8 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf, Func<Gu
     private void Push(LogEntry entry, JsonElement payload)
     {
         _entries.Add(entry);
+        if (entry.EventType == "PlayerLostEvent" && Str(payload, "reason") != "Conceded" && Id(payload, "playerId") is Guid lost)
+            _lossesToExplain.Add((_entries.Count - 1, lost));
         _payloads.Add(payload);
     }
 

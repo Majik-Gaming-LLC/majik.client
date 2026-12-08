@@ -163,6 +163,7 @@ public sealed class MatchViewModel
             }
             LastEvents = events;
         }
+        changed |= _log.ExplainLosses();
         // The snapshot is exact at a prompt (and may lag the events between prompts).
         if (prompted) _resolution.Sync(View.Stack);
         // A change with no events (a prompt alone) must not leave the last batch to be cued again.
