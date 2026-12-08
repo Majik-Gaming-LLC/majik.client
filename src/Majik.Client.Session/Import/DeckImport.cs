@@ -98,7 +98,7 @@ public static class DeckImport
             ? given[..Math.Min(given.Length, MaxNameLength)].Trim()
             : DefaultName;
         return new DeckImportResult(main, side, parsed.Unreadable, unknown, problems, refused, parsed.Notes,
-            playable ? new PlayableDeck(name, Copies(main), Copies(side)) : null);
+            playable ? new PlayableDeck(name, Copies(main).AsReadOnly(), Copies(side).AsReadOnly()) : null);
     }
 
     private static List<DeckListLine> Resolve(IEnumerable<DeckListLine> lines, List<DeckListLine> unknown) =>

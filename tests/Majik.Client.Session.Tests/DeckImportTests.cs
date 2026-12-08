@@ -113,6 +113,16 @@ public class DeckImportTests
     }
 
     [Fact]
+    public void ACheckedDeck_CannotBeChangedAfterwards()
+    {
+        var deck = DeckImport.Check(PlayableText()).Deck!;
+
+        var add = () => ((IList<string>)deck.Main).Add("Mountain");
+
+        add.Should().Throw<NotSupportedException>("a card nothing checked must not get into the deck");
+    }
+
+    [Fact]
     public void TheDeckTakesTheListsName()
     {
         DeckImport.Check($"About\nName My Burn\n\nDeck\n{PlayableText()}").Deck!.Name.Should().Be("My Burn");
