@@ -21,7 +21,7 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
         refused.Should().Equal(
             new UnsupportedCard("No Such Card", "This card is not in the card data."),
             new UnsupportedCard("Ragavan, Nimble Pilferer", "Dash is not supported yet."),
-            new UnsupportedCard("Utopia Sprawl", "Auras are not supported yet."));
+            new UnsupportedCard("Utopia Sprawl", "This Aura is not supported yet."));
         DeckSupport.Unsupported(["Lightning Bolt", "Mountain"]).Should().BeEmpty();
         DeckSupport.Unsupported(["Mountain", "Ragavan, Nimble Pilferer"]).Should().ContainSingle("a second ask gives the same verdict")
             .Which.Why.Should().Be("Dash is not supported yet.");
@@ -42,8 +42,8 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
 
         why.Should().Equal(new Dictionary<string, string>
         {
-            [front] = "Auras are not supported yet.",
-            [both] = "Auras are not supported yet.",
+            [front] = "This Aura is not supported yet.",
+            [both] = "This Aura is not supported yet.",
         });
         DeckRefusals.From(main, [], why).Copies.Should().Be(3, "no refused line of the list is missed");
     }
@@ -138,10 +138,10 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
                 var prompt = PromptClassifier.Classify(dto);
                 foreach (var card in MatchViewBuilder.Build(state, dto.PlayerId, prompt).You.Hand.Where(c => c.Name.StartsWith("Glasswing Grace", StringComparison.Ordinal)))
                 {
-                    card.NotPlayable.Should().Be("Auras are not supported yet.");
+                    card.NotPlayable.Should().Be("This Aura is not supported yet.");
                     var face = CardFace.From(card, CardInfoService.Shared);
                     face.IsDoubleFaced.Should().BeTrue();
-                    face.StateNote.Should().StartWith("Front face not playable: Auras are not supported yet");
+                    face.StateNote.Should().StartWith("Front face not playable: This Aura is not supported yet");
                     var look = CardVisuals.Default(card, BoardZone.Hand, prompt);
                     if (card.Highlight == CardHighlight.Playable)
                     {

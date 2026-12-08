@@ -534,9 +534,9 @@ public class MatchViewBuilderTests
     {
         var refused = Card("Glasswing Grace // Age-Graced Chapel", "Enchantment") with
         {
-            IsPlayable = false, NotPlayableSummary = "Auras are not supported yet.",
+            IsPlayable = false, NotPlayableSummary = "This Aura is not supported yet.",
         };
-        var other = Card("Utopia Sprawl", "Enchantment") with { IsPlayable = false, NotPlayableSummary = "Auras are not supported yet." };
+        var other = Card("Utopia Sprawl", "Enchantment") with { IsPlayable = false, NotPlayableSummary = "This Aura is not supported yet." };
         var state = State(Me, Player(Me, "Me", hand: Zone(refused, other)), Player(Bot, "Bot"));
         // CR 712.3: the back face (a land) of a card whose front is refused may still be offered.
         var prompt = Classify(Prompt(nameof(PassPriorityCommand)) with { LegalActions = new LegalActionsDto([refused.InstanceId], [], []) });
