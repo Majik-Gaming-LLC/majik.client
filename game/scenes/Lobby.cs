@@ -74,7 +74,7 @@ public partial class Lobby : Control
     private void Failed(string title)
     {
         _column.AddChild(Label(title, V.Title));
-        _column.AddChild(Label(Host.OnlineError ?? "Could not start hosting.", V.Sub, wrap: true).MinSize(560, 0));
+        _column.AddChild(Scrolling(Label(Host.OnlineError ?? "Could not start hosting.", V.Sub, wrap: true), 560, 320));
         _back.Text = "Back";
         _column.AddChild(_back);
         _back.CallDeferred(Control.MethodName.GrabFocus);
@@ -121,7 +121,7 @@ public partial class Lobby : Control
         _column.AddChild(Label("Join a game", V.Eyebrow));
         _column.AddChild(Label(Host.JoiningHostName is { } name ? $"Joining {name}'s game" : "Joining the game", V.Title));
         _status.Text = Host.OnlineError ?? OnlineCopy.Connecting;
-        _column.AddChild(_status);
+        _column.AddChild(Scrolling(_status, 560, 320)); // a refused deck lists its reasons
         _column.AddChild(_back);
         _back.CallDeferred(Control.MethodName.GrabFocus);
     }

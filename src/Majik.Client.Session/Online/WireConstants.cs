@@ -7,7 +7,7 @@ namespace Majik.Client.Session.Online;
 public static class WireConstants
 {
     /// <summary>Bumped on any change to the wire; a different version is refused at the handshake.</summary>
-    public const int ProtocolVersion = 1;
+    public const int ProtocolVersion = 2;
 
     /// <summary>The largest frame either side accepts. At least four times the largest batch
     /// measured in real games (WireFidelityTests prints it).</summary>

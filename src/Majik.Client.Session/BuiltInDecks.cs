@@ -42,8 +42,16 @@ public static class BuiltInDecks
     }
 
     /// <summary>Every built-in deck's <see cref="Availability"/> (<see cref="AllNames"/>), in
-    /// catalog order. No deck is left out: one the engine marks not available is listed as such.</summary>
-    public static IReadOnlyList<DeckAvailability> Availabilities() => AllNames.Select(Availability).ToList();
+    /// catalog order. No deck is left out: one the engine marks not available is listed as such, and
+    /// so is one that is illegal in <paramref name="format"/> (Modern when null).</summary>
+    public static IReadOnlyList<DeckAvailability> Availabilities(MatchFormat? format = null)
+    {
+        var chosen = format ?? MatchFormat.Modern;
+        return AllNames.Select(name => Availability(name) with
+        {
+            Illegal = IllegalInFormat.Of(chosen, DeckLegality.OfBuiltIn(name, chosen)),
+        }).ToList();
+    }
 
     /// <summary>
     /// Build the main deck's card shells (name → <see cref="ICardRepository.GetByName"/> →

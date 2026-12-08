@@ -221,8 +221,10 @@ public partial class PreviewPanel : Control
             Clear();
             return;
         }
-        // What differs from the printed card: the current P/T, keywords gained (#3785).
-        note ??= face.StateNote;
+        // What differs from the printed card: the current P/T, keywords gained (#3785); then what
+        // the game's format says of the card (#183: restricted, banned, not legal).
+        note = Majik.Client.Ui.Board.PreviewNote.For(face, note ?? face.StateNote,
+            Autoload.SessionHost.Instance.Options?.Format ?? Majik.Client.Session.MatchFormat.Modern);
         _note.Text = note ?? "";
         _notePanel.Visible = note != null;
         // The frame grows downward to show the whole rules text: as tall as the window holds at

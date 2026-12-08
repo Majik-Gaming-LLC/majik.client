@@ -15,6 +15,8 @@ namespace Majik.Client.Game.Debug;
 /// <c>--policy=thorough</c> also uses each non-mana ability once per step. <c>--clicks[=mouse|keyboard]</c>
 /// (#94): every answer is performed only by pressing its on-screen control (<see cref="UiDriver.Strict"/>);
 /// a prompt or choice no control does is exit 2, naming them.
+/// <c>--format=id</c> (#183): the game's format, chosen on deck select by clicking the format
+/// button and its row; exit 8 when the decks are refused in it.
 /// <c>--import=path</c> (#185): your deck is the list in that file, imported on the deck-select screen
 /// only by injected input (Import a deck list, the text typed as key events, Check list, Use this
 /// deck, Start game); a list the engine refuses is exit 8.
@@ -234,6 +236,8 @@ public partial class Autoplay : Node
                     break;
                 case DeckSelect deck when _sceneTime > 0.8:
                     var a = host.Args;
+                    // #183: the format is chosen first, by clicks, since it decides which decks play.
+                    if (a.Get("format") is { Length: > 0 } wanted && host.Format.Id != wanted) { DriveFormat(deck, wanted); return; }
                     // No --deck / --bot: the screen's own choice (an available deck). An asked-for
                     // deck that is not available is an error, never a quiet swap (#205).
                     if (a.Get("deck") is { } asked && !deck.Choose(asked)) { Fail(8, $"--deck={asked}: {deck.WhyNot(asked)}"); return; }
@@ -241,6 +245,8 @@ public partial class Autoplay : Node
                     if (a.Get("import") is { Length: > 0 } list) { DriveImport(host, deck, list); return; }
                     if (host.ChosenDeck == null) { Fail(8, DeckOffer.NoneAvailable); return; }
                     if (Shot("02-deck-select")) return;
+                    // A deck the format refuses starts no game: say why instead of waiting.
+                    if (deck.Blocked is { } blocked) { Fail(8, blocked); return; }
                     Progress();
                     deck.StartGame(a.GetInt("seed", 1));
                     _scene = null;
@@ -279,6 +285,24 @@ public partial class Autoplay : Node
     }
 
     private void Progress() => _sinceProgress = 0;
+
+    private bool _formatOpened;
+
+    /// <summary>One step of choosing the format <paramref name="id"/>: the format button, then its
+    /// row, each pressed by an injected click (#183).</summary>
+    private void DriveFormat(DeckSelect deck, string id)
+    {
+        Progress();
+        if (Majik.Client.Session.MatchFormat.Find(id) == null) { Fail(8, $"--format={id}: no such format"); return; }
+        if (deck.FormatRow(id) is { } row)
+        {
+            Click(row, $"the {id} format", () => { Log($"format: {SessionHost.Instance.Format.Name}"); _sceneTime = 0; });
+            return;
+        }
+        if (_formatOpened) return; // the list is on its way up
+        _formatOpened = true;
+        Click(deck.FormatButton, "the format button", () => _sceneTime = 0); // let the list settle
+    }
 
     private bool _importTyped;
     private bool _importPressed;

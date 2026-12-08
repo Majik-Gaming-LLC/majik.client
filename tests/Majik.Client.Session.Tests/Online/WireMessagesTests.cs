@@ -17,7 +17,7 @@ public sealed class WireMessagesTests
         return new TheoryData<string, WireMessage>
         {
             { "hello", new Hello(1, "0.1.0+abc", "0123456789abcdef", "K7FQ2M", "Sam", "Burn") },
-            { "welcome", new Welcome(Alice, "Brett", "Yawgmoth", "token") },
+            { "welcome", new Welcome(Alice, "Brett", "Yawgmoth", "token", "legacy") },
             { "refused", new Refused(RefusalReason.WrongCode, "That invite code is not right.") },
             { "batch", new Batch(7, [new WireEvent(evt), new WireEnded(GameOutcome.Won, Alice, null)], null) },
             { "submit", new Submit(Guid.NewGuid(), new PassPriorityCommand { PlayerId = Alice }) },

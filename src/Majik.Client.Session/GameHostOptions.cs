@@ -52,6 +52,9 @@ public sealed record GameHostOptions(SeatOptions Alice, SeatOptions Bob, int See
                                      BotPolicy BotPolicy = BotPolicy.Heuristic,
                                      Seat? FirstSeat = null)
 {
+    /// <summary>The game's format (#183): each seat's deck is checked against it.</summary>
+    public MatchFormat Format { get; init; } = MatchFormat.Modern;
+
     /// <summary>The options of <paramref name="seat"/>.</summary>
     public SeatOptions For(Seat seat) => seat == Seat.Alice ? Alice : Bob;
 }

@@ -26,13 +26,14 @@ public abstract record WireMessage;
 /// <summary>The guest's first frame.</summary>
 public sealed record Hello(int Protocol, string BuildId, string CardPool, string JoinCode, string Name, string Deck) : WireMessage;
 
-/// <summary>The host admits the guest: the guest plays <paramref name="GuestPlayerId"/>.</summary>
-public sealed record Welcome(Guid GuestPlayerId, string HostName, string HostDeck, string ResumeToken) : WireMessage;
+/// <summary>The host admits the guest: the guest plays <paramref name="GuestPlayerId"/>, in the
+/// host's <paramref name="Format"/> (<see cref="MatchFormat.Id"/>, #183).</summary>
+public sealed record Welcome(Guid GuestPlayerId, string HostName, string HostDeck, string ResumeToken, string Format) : WireMessage;
 
 /// <summary>The host turns a hello or resume away; <paramref name="Text"/> is shown to the guest.</summary>
 public sealed record Refused(RefusalReason Reason, string Text) : WireMessage;
 
-public enum RefusalReason { WrongCode, VersionMismatch, UnknownDeck, GameFull, BadName, ProtocolError, BadToken, GameOver }
+public enum RefusalReason { WrongCode, VersionMismatch, UnknownDeck, GameFull, BadName, ProtocolError, BadToken, GameOver, IllegalDeck }
 
 /// <summary>Host to guest: the guest seat's messages since the last batch and the state after
 /// them. The guest applies the state first, so it never shows a prompt before its state.</summary>

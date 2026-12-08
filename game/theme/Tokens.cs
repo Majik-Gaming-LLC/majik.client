@@ -488,6 +488,11 @@ public static class Tokens
     public const int DeckTileHeight = 168;
     public const int DeckGridGap = 16;
     public const int DeckPanelWidth = 344;     // "Your match" (mockup 360; 344 leaves the tiles room at 1280)
+    public const int DeckPanelGap = 14;        // between the panel's blocks
+    // Under this canvas height (1280x720 is 800) the panel has no room for a line above Start as well
+    // as the curve: the curve gives way and the blocks close up (#183).
+    public const int DeckPanelShort = 880;
+    public const int DeckPanelGapShort = 8;
 
     // ── Deck import (#185) ───────────────────────────────────────────────
     public const int ImportWidth = 1040;

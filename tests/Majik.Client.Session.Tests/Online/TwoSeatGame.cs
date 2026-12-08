@@ -22,8 +22,11 @@ internal static class TwoSeatGame
 {
     public static readonly TimeSpan Silence = TimeSpan.FromSeconds(60);
 
+    // The built-in lists as they are: some of these pairs are lists no game is offered yet, and
+    // some of those break the Modern copy limit (#183), which is not what these games are about.
     public static GameHost StartHost(string aliceDeck, string bobDeck, int seed, int maxTurns = 30) =>
-        GameHost.Start(new GameHostOptions(new SeatOptions("Alice", aliceDeck), new SeatOptions("Bob", bobDeck), seed, MaxTurns: maxTurns));
+        GameHost.Start(new GameHostOptions(new SeatOptions("Alice", aliceDeck), new SeatOptions("Bob", bobDeck), seed, MaxTurns: maxTurns),
+            new SessionTestHooks(AnyDeck: true));
 
     /// <summary>Plays one seat to the end. <paramref name="onPrompt"/> sees each prompt with the
     /// state at that moment, before it is answered.</summary>
@@ -110,7 +113,7 @@ internal static class TwoSeatGame
         forwarder.Attach(hostEnd, hostEnd.StartInbox());
         var guestEnd = new Connection(link.B, time, guardFloods: false);
         var guest = new RemoteGameSession(guestEnd, guestEnd.StartInbox(),
-            new Welcome(host.PlayerId(Seat.Bob), "Alice", "Burn", "token"), time, reconnect, grace);
+            new Welcome(host.PlayerId(Seat.Bob), "Alice", "Burn", "token", "modern"), time, reconnect, grace);
         return (forwarder, guest, link);
     }
 }

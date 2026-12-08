@@ -12,11 +12,14 @@ namespace Majik.Client.Session;
 /// <param name="AliceDeckCards">Replaces the Alice seat's built-in deck with this card list (no sideboard).</param>
 /// <param name="BobDeckCards">Replaces the Bob seat's built-in deck with this card list (no sideboard);
 /// a bot seat keeps its deck name for its strategy.</param>
+/// <param name="AnyDeck">Deals the built-in lists as they are, without the format's deck check: some
+/// lists that no game is offered yet break it (more than four copies with the sideboard).</param>
 internal sealed record SessionTestHooks(
     Action<GameFacade>? ConfigureFacade = null,
     Action? OnEngineCallback = null,
     IReadOnlyList<string>? AliceDeckCards = null,
-    IReadOnlyList<string>? BobDeckCards = null);
+    IReadOnlyList<string>? BobDeckCards = null,
+    bool AnyDeck = false);
 
 /// <summary>
 /// Owns one engine game: the <see cref="GameFacade"/>, the background task running it, fault
@@ -113,6 +116,7 @@ public sealed class GameHost : IAsyncDisposable
     /// Returns once the engine task is scheduled; each human seat's first message is its
     /// mulligan prompt (possibly preceded by events).</summary>
     /// <exception cref="ArgumentException">Unknown deck name.</exception>
+    /// <exception cref="IllegalDeckException">A seat's deck or sideboard is illegal in the format.</exception>
     /// <exception cref="InvalidOperationException">A deck card is missing from the pool or the deck is too small.</exception>
     public static GameHost Start(GameHostOptions options) => Start(options, new SessionTestHooks());
 
@@ -129,6 +133,14 @@ public sealed class GameHost : IAsyncDisposable
         if (new[] { o.Alice, o.Bob }.Any(s => s is { Controller: SeatController.Bot, List: not null }))
             throw new ArgumentException("A bot plays a built-in deck: its deck name is its archetype.", nameof(o));
 
+        // CR 100.2 — the engine's deck check, before any game is built (the facade checks no deck).
+        // A card the engine cannot play yet is not a matter of format and does not stop a game here.
+        if (!hooks.AnyDeck)
+        {
+            if (hooks.AliceDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Alice, o.Format);
+            if (hooks.BobDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Bob, o.Format);
+        }
+
         var repo = CardPool.Value;
         var facade = GameFacade.Create(
             aliceName: o.Alice.Name,
@@ -139,7 +151,8 @@ public sealed class GameHost : IAsyncDisposable
             bobDeck: hooks.BobDeckCards is { } customBob
                 ? BuiltInDecks.BuildCards(repo, "(custom)", customBob)
                 : MainDeckFor(repo, o.Bob),
-            cardRepo: repo);
+            cardRepo: repo,
+            format: o.Format.Engine);
         if (hooks.AliceDeckCards == null)
             facade.PopulateSideboard(facade.Alice, SideboardFor(repo, o.Alice));
         if (hooks.BobDeckCards == null)

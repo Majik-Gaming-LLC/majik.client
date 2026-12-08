@@ -22,7 +22,7 @@ public sealed class ReconnectTests
             Forwarder = new HostForwarder(host, Seat.Bob, "Bob", "token", time, grace);
             var (hostEnd, hostInbox, guestEnd, guestInbox) = Link(time);
             Forwarder.Attach(hostEnd, hostInbox);
-            Guest = new RemoteGameSession(guestEnd, guestInbox, new Welcome(host.PlayerId(Seat.Bob), "Alice", "Burn", "token"), time,
+            Guest = new RemoteGameSession(guestEnd, guestInbox, new Welcome(host.PlayerId(Seat.Bob), "Alice", "Burn", "token", "modern"), time,
                 async (lastSeq, ct) =>
                 {
                     if (!Reachable) throw new IOException("unreachable");

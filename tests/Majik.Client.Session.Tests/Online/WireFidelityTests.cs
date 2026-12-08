@@ -71,7 +71,8 @@ public sealed class WireFidelityTests(ITestOutputHelper output)
                 Check("GameStateDto", state);
                 Frame(prompt, state);
             },
-            onEvent: e => Check($"EventDto {e.Type}", e));
+            onEvent: e => Check($"EventDto {e.Type}", e),
+            hooks: new SessionTestHooks(AnyDeck: true));
 
         output.WriteLine($"{deck} vs {otherDeck} seed {seed}: {checkedCount} DTOs checked; MAX FRAME {largest} bytes");
         largest.Should().BeLessThan(WireConstants.MaxFrameBytes / 4, "the frame cap must be at least four times the largest real frame");

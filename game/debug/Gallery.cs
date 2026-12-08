@@ -201,6 +201,7 @@ public partial class Gallery : Node
             host.ImportedDeck = null;
             host.UseImported = false;
             host.ImportText = "";
+            host.Format = MatchFormat.Modern;
             Majik.Client.Game.Ui.ImportDeckModal.ScriptedCheck = null;
             host.DeckMode = DeckSelectMode.Bot;
             host.GoTo(Screens.DeckSelect);
@@ -269,6 +270,29 @@ public partial class Gallery : Node
             host.ImportedDeck = DeckImport.Check(mountains).Deck;
             host.UseImported = true;
         }, null));
+        // #183: choosing a format, and decks the format refuses (scripted verdicts in the engine's
+        // words): marked on their tiles, the chosen one starts no game, its list gives every reason,
+        // and the bot's picker does not offer them.
+        static DeckAvailability InLegacy(string deck, int i) => deck switch
+        {
+            "Prowess" => Whole(deck, i) with { Illegal = new IllegalInFormat("Legacy", ["Expressive Iteration: banned in Legacy"]) },
+            "BorosEnergy" => Whole(deck, i) with
+            {
+                Illegal = new IllegalInFormat("Legacy", ["Ragavan, Nimble Pilferer: banned in Legacy", "main deck has 59 cards; minimum 60"]),
+            },
+            _ => Whole(deck, i),
+        };
+        void Legacy()
+        {
+            Decks(InLegacy);
+            // Four decks only: the refused ones sort last and must be on screen.
+            Scenes.DeckSelect.ScriptedAvailability = () => new[] { "Burn", "Prowess", "Yawg", "BorosEnergy" }.Select(InLegacy).ToList();
+            host.Format = MatchFormat.Find("legacy")!;
+        }
+        _ends.Add(("89d-format-picker", Screens.DeckSelect, () => Decks(Whole), n => ((Scenes.DeckSelect)n).OpenFormats()));
+        _ends.Add(("89e-deck-select-illegal", Screens.DeckSelect, Legacy, null));
+        _ends.Add(("89f-deck-list-illegal", Screens.DeckSelect, Legacy, n => ((Scenes.DeckSelect)n).OpenChosenDeckList()));
+        _ends.Add(("89g-deck-select-illegal-bot", Screens.DeckSelect, Legacy, n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 
@@ -335,7 +359,10 @@ public partial class Gallery : Node
         GD.Print($"[gallery] {name}");
         // A fresh match per scene: no log line, cue, hover, focus or preview carries over from
         // the scene before (each scene's log is only its own DemoBoards.Logs lines).
-        SessionHost.Instance.Attach(_session, new LocalGameOptions("You", "Prowess", "Burn", 0));
+        SessionHost.Instance.Attach(_session, new LocalGameOptions("You", "Prowess", "Burn", 0)
+        {
+            Format = DemoBoards.Formats.TryGetValue(name, out var format) ? MatchFormat.Find(format)! : MatchFormat.Modern,
+        });
         if (DemoBoards.Logs.TryGetValue(name, out var log)) _session.Seed(log);
         _session.Show(state, prompt);
         _phase = 1;
@@ -514,6 +541,9 @@ public static class DemoBoards
 
     /// <summary>Scenes that hover the nth card of the open modal (#149): its large preview shows beside it.</summary>
     public static Dictionary<string, int> ModalHovers { get; } = new();
+
+    /// <summary>Scenes played in a format other than Modern (#183), by its id.</summary>
+    public static Dictionary<string, string> Formats { get; } = new();
 
     /// <summary>Events seeded before a scene's prompt (the log the mockup shows at that moment).</summary>
     public static Dictionary<string, IReadOnlyList<EventDto>> Logs { get; } = new();
@@ -1428,6 +1458,15 @@ public static class DemoBoards
                 ragavan with { InstanceId = Guid.NewGuid() }, C("Lightning Bolt", "{R}", ["Instant"]), looting, chapel],
             myField: [], shownField: [], myGrave: [], shownGrave: []) with { TurnNumber = 1, Phase = "Untap", PriorityPlayerId = null },
             P(me, "MulliganCommand"));
+
+        // #183: a card the game's format restricts says so under its preview.
+        var recall = C("Ancestral Recall", "{U}", ["Instant"]);
+        Hovers["61f-restricted-in-vintage"] = recall.InstanceId;
+        Formats["61f-restricted-in-vintage"] = "vintage";
+        yield return ("61f-restricted-in-vintage", State(myHand: [recall, Land("Island", "U")]), P(me, "PassPriorityCommand") with
+        {
+            LegalActions = new LegalActionsDto([], [recall.InstanceId], []),
+        });
 
         foreach (var scene in MockupScenes(me, bot)) yield return scene;
     }

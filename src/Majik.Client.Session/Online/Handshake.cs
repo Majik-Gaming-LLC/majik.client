@@ -36,7 +36,8 @@ public static class Handshake
     }
 
     /// <summary>The host's checks of a hello, in order; null when it may join.</summary>
-    public static Refused? Check(Hello hello, string code, bool full, string buildId, string cardPool, IEnumerable<string> decks)
+    public static Refused? Check(Hello hello, string code, bool full, string buildId, string cardPool, IEnumerable<string> decks,
+        MatchFormat format)
     {
         Refused R(RefusalReason r) => new(r, RefusalText(r, buildId));
         // The code first: a peer without it learns nothing, not even the host's version.
@@ -45,6 +46,10 @@ public static class Handshake
         if (full) return R(RefusalReason.GameFull);
         if (CleanName(hello.Name) == null) return R(RefusalReason.BadName);
         if (!decks.Contains(hello.Deck, StringComparer.Ordinal)) return R(RefusalReason.UnknownDeck);
+        // #183: the guest's deck in the host's format, the engine's reasons with it.
+        if (DeckLegality.OfBuiltIn(hello.Deck, format) is { Count: > 0 } problems)
+            return new Refused(RefusalReason.IllegalDeck,
+                $"The host's game is {format.Name}, and your {BuiltInDecks.Label(hello.Deck)} deck can't be played in it:\n{string.Join('\n', problems)}");
         return null;
     }
 

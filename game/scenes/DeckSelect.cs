@@ -22,7 +22,8 @@ namespace Majik.Client.Game.Scenes;
 /// <see cref="DeckProfiles"/>. A deck the engine marks not available (#205, engine #4886) is
 /// listed greyed with the reason and can't be chosen for either seat (<see cref="DeckOffer"/>).
 /// Against the bot a deck list can also be imported (#185, <see cref="ImportDeckModal"/>); the
-/// imported deck is the first tile.
+/// imported deck is the first tile. The game's format (#183) is chosen from the button beside it;
+/// a deck illegal in it is marked with the engine's reason and starts no game.
 /// </summary>
 public partial class DeckSelect : Control
 {
@@ -47,7 +48,10 @@ public partial class DeckSelect : Control
     private Task<(Dictionary<string, DeckSummary> Summaries, Dictionary<string, DeckRefusals> Refusals)>? _loading;
     private IReadOnlyList<DeckAvailability> _decks = [];
     private Label _notice = null!;
+    private VBoxContainer _panelRows = null!;
     private Button _import = null!;
+    private Button _format = null!;
+    private IllegalInFormat? _importedIllegal;
     private GridContainer _grid = null!;
     private DeckSummary? _importedSummary;
 
@@ -62,11 +66,7 @@ public partial class DeckSelect : Control
 
     public override void _Ready()
     {
-        // Every deck the engine lists, with what it says is left of each. A remembered choice
-        // that is not available any more falls back to one that is (null when none is).
-        _decks = ScriptedAvailability?.Invoke() ?? BuiltInDecks.Availabilities();
-        Host.ChosenDeck = DeckOffer.Choice(_decks, Host.ChosenDeck, "Prowess");
-        Host.ChosenBotDeck = DeckOffer.Choice(_decks, Host.ChosenBotDeck, "Burn");
+        ReadDecks();
 
         AddChild(new TableBackground(Tokens.TableCentre, 0.5f, 0.4f).Full());
 
@@ -87,15 +87,9 @@ public partial class DeckSelect : Control
         var grid = _grid = new GridContainer { Columns = 2 }.Expand();
         grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
-        foreach (var deck in Listed())
-        {
-            var name = deck.Deck;
-            var tile = new DeckTile(name, () => Choose(name), deck);
-            tile.ButtonPressed = !Imported && name == Host.ChosenDeck;
-            _tiles.Add(tile);
-            grid.AddChild(tile);
-        }
-        ShowImportedTile();
+        BuildTiles();
+        _format = Button($"Format: {Host.Format.Name}", null, () => OpenFormats(), 44);
+        _format.SizeFlagsVertical = SizeFlags.ShrinkEnd;
         _import = Button("Import a deck list", null, () => OpenImport(), 44);
         _import.SizeFlagsVertical = SizeFlags.ShrinkEnd;
         _import.Visible = Host.DeckMode == DeckSelectMode.Bot;
@@ -105,7 +99,7 @@ public partial class DeckSelect : Control
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
         var left = VBox(18,
-            HBox(12, VBox(6, Label(Host.DeckMode == DeckSelectMode.Online ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)).Expand(), _import),
+            HBox(12, VBox(6, Label(Host.DeckMode == DeckSelectMode.Online ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)).Expand(), _format, _import),
             filters, scroll, _showing).Expand(true, true);
 
         // ── Right: your match ───────────────────────────────────────────
@@ -145,7 +139,7 @@ public partial class DeckSelect : Control
         var botDivider = Divider();
         var firstBox = VBox(8, Label("Who goes first", V.Muted), first);
         var seedBox = HBox(10, Label("Seed", V.Muted), _seed);
-        var right = VBox(14,
+        _panelRows = VBox(Tokens.DeckPanelGap,
             Label("Your match", V.Eyebrow),
             VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(HBox(12, _viewList, _yourRefused), 0, 4, 0, 0)),
             Divider(),
@@ -155,7 +149,7 @@ public partial class DeckSelect : Control
             seedBox,
             Spacer(),
             VBox(10, _notice, _start, _back));
-        var panel = Panel(V.Log, Margin(right, 12, 12, 12, 12)).MinSize(Tokens.DeckPanelWidth, 0);
+        var panel = Panel(V.Log, Margin(_panelRows, 12, 12, 12, 12)).MinSize(Tokens.DeckPanelWidth, 0);
 
         var columns = HBox(Tokens.DeckColumnGap, left, panel);
         AddChild(Margin(columns, Tokens.DeckMarginX, Tokens.DeckMarginY, Tokens.DeckMarginX, Tokens.DeckMarginY).Full());
@@ -168,19 +162,96 @@ public partial class DeckSelect : Control
         }
         SetFirst(Host.FirstSeat);
         Refresh();
+        Resized += Refresh; // the panel closes up or opens with the window's height
         Filter();
         var names = _decks.Select(d => d.Deck).ToList();
         var decks = _decks;
         var scripted = ScriptedAvailability != null;
         _loading = Task.Run(() => (
             names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)),
-            scripted ? ScriptedRefusals(decks) : ReadRefusals(DeckOffer.Available(decks))));
+            // Whatever the format: a deck's unsupported cards do not change with it.
+            scripted ? ScriptedRefusals(decks) : ReadRefusals(decks.Where(d => d.IsAvailable).Select(d => d.Deck).ToList())));
         (_start.Disabled ? (Control)_search : _start).CallDeferred(Control.MethodName.GrabFocus);
     }
 
-    /// <summary>The decks in the order the tiles show them: the engine's order, the available
-    /// ones first. None is left out.</summary>
-    private IEnumerable<DeckAvailability> Listed() => _decks.OrderBy(d => d.IsAvailable ? 0 : 1);
+    // Every deck the engine lists, with what it says is left of each and whether it is legal in the
+    // format. A remembered choice that is not available any more falls back to one that is.
+    private void ReadDecks()
+    {
+        _decks = ScriptedAvailability?.Invoke() ?? BuiltInDecks.Availabilities(Host.Format);
+        Host.ChosenDeck = DeckOffer.Choice(_decks, Host.ChosenDeck, "Prowess");
+        Host.ChosenBotDeck = DeckOffer.BotChoice(_decks, Host.ChosenBotDeck, "Burn") ?? Host.ChosenBotDeck;
+    }
+
+    // The tiles of the decks as read, the imported deck first.
+    private void BuildTiles()
+    {
+        foreach (var old in _tiles)
+        {
+            _grid.RemoveChild(old);
+            old.QueueFree();
+        }
+        _tiles.Clear();
+        foreach (var deck in Listed())
+        {
+            var name = deck.Deck;
+            var tile = new DeckTile(name, () => Choose(name), deck);
+            tile.ButtonPressed = !Imported && name == Host.ChosenDeck;
+            _tiles.Add(tile);
+            _grid.AddChild(tile);
+            if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s, _refusals.GetValueOrDefault(name));
+        }
+        ShowImportedTile();
+    }
+
+    /// <summary>The decks in the order the tiles show them: the engine's order, the ones a game can
+    /// start with first, then those illegal in the format, then those not available. None is left out.</summary>
+    private IEnumerable<DeckAvailability> Listed() => _decks.OrderBy(d => !d.IsAvailable ? 2 : d.Illegal != null ? 1 : 0);
+
+    /// <summary>The game's format (#183): the decks are checked again in it.</summary>
+    public void SetFormat(MatchFormat format)
+    {
+        Host.Format = format;
+        _format.Text = $"Format: {format.Name}";
+        ReadDecks();
+        BuildTiles();
+        Refresh();
+        Filter();
+    }
+
+    /// <summary>Open the list of formats; a click on one chooses it.</summary>
+    public ModalShell OpenFormats()
+    {
+        var modal = new ModalShell().Set("Format", "Choose a format", "Both decks must be legal in it. Cards banned or not legal there stop the game.");
+        modal.PanelWidth = 560;
+        var rows = VBox(8).Expand();
+        Button? current = null;
+        foreach (var format in MatchFormat.All)
+        {
+            var row = Button(format.Name, V.Chip, () => { SetFormat(format); modal.Close(); _format.CallDeferred(Control.MethodName.GrabFocus); }, 44);
+            row.ToggleMode = true;
+            row.ButtonPressed = format == Host.Format;
+            row.SetMeta("format", format.Id);
+            if (format == Host.Format) current = row;
+            rows.AddChild(row);
+        }
+        modal.Body.AddChild(rows);
+        modal.AddButton("Cancel", V.Secondary, modal.Close);
+        AddChild(modal);
+        current?.CallDeferred(Control.MethodName.GrabFocus);
+        return modal;
+    }
+
+    /// <summary>Debug (autoplay): the format button.</summary>
+    public Button FormatButton => _format;
+
+    /// <summary>Debug (autoplay): the row of <paramref name="format"/> in the open format list, or null.</summary>
+    public Button? FormatRow(string format) => GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion())
+        ?.FindChildren("*", "Button", true, false).OfType<Button>()
+        .FirstOrDefault(b => b.HasMeta("format") && (string)b.GetMeta("format") == format);
+
+    /// <summary>Debug (autoplay): why Start is refused with the choices as they stand, or null.</summary>
+    public string? Blocked => Plan(0).Blocked;
 
     public override void _Process(double delta)
     {
@@ -244,7 +315,7 @@ public partial class DeckSelect : Control
     /// (as on the match screen, one explicit ring rather than tree order).</summary>
     private void LinkTabRing()
     {
-        var ring = new List<Control> { _import, _search };
+        var ring = new List<Control> { _format, _import, _search };
         ring.AddRange(_chips);
         ring.AddRange(_tiles.Where(t => t.Visible));
         ring.AddRange([_viewList, _change, _random]);
@@ -259,7 +330,8 @@ public partial class DeckSelect : Control
         }
     }
 
-    /// <summary>Choose your deck. A deck that is not available is not chosen (false).</summary>
+    /// <summary>Choose your deck. A deck that is not available is not chosen (false); one illegal
+    /// in the format is, and Start says why it can't play.</summary>
     public bool Choose(string deck)
     {
         if (!DeckOffer.CanChoose(_decks, deck)) return false;
@@ -292,9 +364,12 @@ public partial class DeckSelect : Control
             old.QueueFree();
         }
         _importedSummary = null;
+        _importedIllegal = null;
         if (Host.DeckMode != DeckSelectMode.Bot || Host.ImportedDeck is not { } deck) return;
         _importedSummary = DeckSummary.From(deck.Name, deck.Main, CardInfoService.Shared);
-        var tile = DeckTile.ForImport(deck, _importedSummary, ChooseImported);
+        // The list was checked in the format of the day it was imported; the format may have changed.
+        _importedIllegal = IllegalInFormat.Of(Host.Format, DeckLegality.Problems(deck.Main, deck.Sideboard, Host.Format));
+        var tile = DeckTile.ForImport(deck, _importedSummary, ChooseImported, _importedIllegal);
         tile.ButtonPressed = Host.UseImported;
         _tiles.Insert(0, tile);
         _grid.AddChild(tile);
@@ -304,7 +379,7 @@ public partial class DeckSelect : Control
     /// <summary>Open the import box (#185).</summary>
     public ImportDeckModal OpenImport()
     {
-        var modal = new ImportDeckModal(GetViewportRect().Size, Host.ImportText, text => Host.ImportText = text, deck =>
+        var modal = new ImportDeckModal(GetViewportRect().Size, Host.Format, Host.ImportText, text => Host.ImportText = text, deck =>
         {
             Host.ImportedDeck = deck;
             Host.UseImported = true;
@@ -333,7 +408,7 @@ public partial class DeckSelect : Control
     /// <summary>Choose the bot's deck. A deck that is not available is not chosen (false).</summary>
     public bool SetBotDeck(string deck)
     {
-        if (!DeckOffer.CanChoose(_decks, deck)) return false;
+        if (!DeckOffer.CanDeal(_decks, deck)) return false;
         Host.ChosenBotDeck = deck;
         Host.RandomBot = false;
         Refresh();
@@ -342,7 +417,7 @@ public partial class DeckSelect : Control
 
     /// <summary>Debug (autoplay): why <paramref name="deck"/> can't be chosen.</summary>
     public string WhyNot(string deck) =>
-        _decks.FirstOrDefault(d => d.Deck == deck) is { } d ? DeckOffer.Reason(d) : "no such deck";
+        _decks.FirstOrDefault(d => d.Deck == deck) is { } d ? DeckOffer.Detail(d) : "no such deck";
 
     /// <summary>A random opponent: the deck is picked when the game starts.</summary>
     public void SetRandomBot()
@@ -362,13 +437,20 @@ public partial class DeckSelect : Control
     private void Refresh()
     {
         var any = DeckOffer.Available(_decks).Count > 0;
+        // Start only deals decks the engine marks available and legal; with none there is no game, and
+        // the line above the button says why (or that one deck plays both seats).
+        var plan = Plan(0);
+        var notice = plan.Blocked ?? (Host.DeckMode == DeckSelectMode.Bot ? plan.Notice : null) ?? "";
+        // That line must not push the buttons off a short window: the curve gives way to it.
+        var tight = notice.Length > 0 && IsInsideTree() && GetViewportRect().Size.Y < Tokens.DeckPanelShort;
         if (Imported)
         {
             _yourDeck.Text = Host.ImportedDeck!.Name;
             _yourFacts.Set(_importedSummary?.Colours, null);
             _yourCounts.Text = _importedSummary?.CountsLine ?? "";
-            _yourCurve.Set(_importedSummary?.Curve);
-            _yourRefused.Visible = false; // a list with a refused card is never imported
+            _yourCurve.Set(tight ? null : _importedSummary?.Curve);
+            // A list with a refused card is never imported; the format can still be changed after.
+            ShowMark(_importedIllegal, null);
         }
         else if (Host.ChosenDeck is { } you)
         {
@@ -376,11 +458,8 @@ public partial class DeckSelect : Control
             var summary = _summaries.GetValueOrDefault(you);
             _yourFacts.Set(summary?.Colours, DeckProfiles.For(you));
             _yourCounts.Text = summary?.CountsLine ?? "Reading the deck list...";
-            _yourCurve.Set(summary?.Curve);
-            var refused = _refusals.GetValueOrDefault(you);
-            _yourRefused.Text = refused?.Badge ?? "";
-            _yourRefused.TooltipText = refused?.Line ?? "";
-            _yourRefused.Visible = refused is { Any: true };
+            _yourCurve.Set(tight ? null : summary?.Curve);
+            ShowMark(_decks.FirstOrDefault(d => d.Deck == you)?.Illegal, _refusals.GetValueOrDefault(you));
         }
         else
         {
@@ -388,14 +467,14 @@ public partial class DeckSelect : Control
             _yourFacts.SetText("");
             _yourCounts.Text = "";
             _yourCurve.Set(null);
-            _yourRefused.Visible = false;
+            ShowMark(null, null);
         }
         if (Host.RandomBot && any)
         {
             _botDeck.Text = "Random opponent";
             _botFacts.SetText("Picked when the game starts");
         }
-        else if (Host.ChosenBotDeck is { } bot)
+        else if (Host.ChosenBotDeck is { } bot && (Host.DeckMode != DeckSelectMode.Bot || DeckOffer.CanDeal(_decks, bot)))
         {
             _botDeck.Text = BuiltInDecks.Label(bot);
             _botFacts.Set(_summaries.GetValueOrDefault(bot)?.Colours, DeckProfiles.For(bot));
@@ -405,21 +484,27 @@ public partial class DeckSelect : Control
             _botDeck.Text = "No deck";
             _botFacts.SetText("");
         }
-        // Start only deals decks the engine marks available; with none there is no game, and the
-        // line above the button says why (or that one deck plays both seats).
-        var plan = Plan(0);
-        _notice.Text = plan.Blocked ?? (Host.DeckMode == DeckSelectMode.Bot ? plan.Notice : null) ?? "";
-        _notice.Visible = _notice.Text.Length > 0;
+        _notice.Text = notice;
+        _notice.Visible = notice.Length > 0;
+        _panelRows.AddThemeConstantOverride("separation", tight ? Tokens.DeckPanelGapShort : Tokens.DeckPanelGap);
         _start.Disabled = !plan.CanStart;
         _viewList.Disabled = !Imported && Host.ChosenDeck == null;
         _change.Disabled = _random.Disabled = !any;
         if (IsInsideTree()) LinkTabRing();
     }
 
+    // The mark beside "View deck list": the format's refusal first, else the unsupported cards (#52).
+    private void ShowMark(IllegalInFormat? illegal, DeckRefusals? refused)
+    {
+        _yourRefused.Text = illegal != null ? $"Not legal in {illegal.Format}" : refused?.Badge ?? "";
+        _yourRefused.TooltipText = illegal != null ? string.Join('\n', illegal.Problems) : refused?.Line ?? "";
+        _yourRefused.Visible = illegal != null || refused is { Any: true };
+    }
+
     /// <summary>What Start does with the choices as they stand.</summary>
     private DeckStart Plan(int seed) => Host.DeckMode == DeckSelectMode.Online
         ? DeckOffer.StartOnline(_decks, Host.ChosenDeck)
-        : Imported ? DeckOffer.StartImported(_decks, Host.ChosenBotDeck, Host.RandomBot, seed)
+        : Imported ? DeckOffer.StartImported(_decks, Host.ChosenBotDeck, Host.RandomBot, seed, _importedIllegal)
         : DeckOffer.Start(_decks, Host.ChosenDeck, Host.ChosenBotDeck, Host.RandomBot, seed, BuiltInDecks.Label);
 
     private void ChangeBotDeck()
@@ -434,7 +519,7 @@ public partial class DeckSelect : Control
         foreach (var deck in Listed())
         {
             var name = deck.Deck;
-            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.Close(); }, deck);
+            var tile = new DeckTile(name, () => { SetBotDeck(name); modal.Close(); }, deck, bot: true);
             tile.ButtonPressed = !Host.RandomBot && name == Host.ChosenBotDeck;
             if (_summaries.TryGetValue(name, out var s)) tile.SetSummary(s, _refusals.GetValueOrDefault(name));
             grid.AddChild(tile);
@@ -456,13 +541,16 @@ public partial class DeckSelect : Control
         var modal = new ModalShell();
         modal.PanelWidth = 560;
         modal.Set("Deck list", deck.Name, _importedSummary?.CountsLine ?? "");
-        var lines = _importedSummary!.Entries.Select(e => $"{e.Count}  {e.Name}").ToList();
+        var lines = _importedSummary!.Entries.Select(e => Line(e.Count, e.Name)).ToList();
         if (deck.Sideboard.Count > 0)
-            lines.AddRange(new[] { "", "Sideboard" }.Concat(deck.Sideboard.GroupBy(n => n).Select(g => $"{g.Count()}  {g.Key}")));
+            lines.AddRange(new[] { "", "Sideboard" }.Concat(deck.Sideboard.GroupBy(n => n).Select(g => Line(g.Count(), g.Key))));
         var text = new RichTextLabel { BbcodeEnabled = false, FitContent = true, SelectionEnabled = true, Text = string.Join("\n", lines) };
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.MinSize(0, 460);
-        scroll.AddChild(Margin(text, 0, 0, 12, 0).Expand());
+        var list = VBox(14).Expand();
+        AddIllegal(list, _importedIllegal);
+        list.AddChild(text);
+        scroll.AddChild(Margin(list, 0, 0, 12, 0).Expand());
         modal.Body.AddChild(scroll);
         modal.AddButton("Close", V.Secondary, modal.Close);
         AddChild(modal);
@@ -476,11 +564,13 @@ public partial class DeckSelect : Control
         var summary = _summaries.TryGetValue(deck, out var s) ? s : null;
         modal.Set("Deck list", BuiltInDecks.Label(deck), summary?.CountsLine ?? "");
         var text = new RichTextLabel { BbcodeEnabled = false, FitContent = true, SelectionEnabled = true };
-        var lines = summary?.Entries.Select(e => $"{e.Count}  {e.Name}") ?? BuiltInDecks.GetCardNames(deck).GroupBy(n => n).Select(g => $"{g.Count()}  {g.Key}");
+        var lines = summary?.Entries.Select(e => Line(e.Count, e.Name)) ?? BuiltInDecks.GetCardNames(deck).GroupBy(n => n).Select(g => Line(g.Count(), g.Key));
         text.Text = string.Join("\n", lines);
         var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled }.MinSize(0, 460);
         text.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         var list = VBox(14).Expand();
+        // #183: why the format refuses the deck, every reason, comes before everything else.
+        AddIllegal(list, _decks.FirstOrDefault(d => d.Deck == deck)?.Illegal);
         // #52: the cards a game refuses come first, each with what it is missing.
         if (_refusals.GetValueOrDefault(deck) is { Any: true } refused)
         {
@@ -499,6 +589,20 @@ public partial class DeckSelect : Control
         modal.FocusFirstButton();
     }
 
+    // A deck list line, with what the format says of the card (#183).
+    private static string Line(int count, string name) =>
+        DeckLegality.CardNote(name, Host.Format) is { } note ? $"{count}  {name}  ·  {note}" : $"{count}  {name}";
+
+    private static void AddIllegal(VBoxContainer list, IllegalInFormat? illegal)
+    {
+        if (illegal == null) return;
+        var section = VBox(6, Label($"Not legal in {illegal.Format}", V.Warning)).Expand();
+        section.SetMeta("illegal", illegal.Problems.Count);
+        foreach (var problem in illegal.Problems) section.AddChild(Label(problem, null, wrap: true));
+        list.AddChild(section);
+        list.AddChild(Divider());
+    }
+
     /// <summary>Start with the chosen decks, first player and seed (random when the box is empty).</summary>
     public void StartGame()
     {
@@ -510,7 +614,7 @@ public partial class DeckSelect : Control
         var options = Imported
             ? LocalGameOptions.With(Host.ImportedDeck!, "You", plan.BotDeck!, seed)
             : new LocalGameOptions("You", plan.PlayerDeck!, plan.BotDeck!, seed);
-        Host.StartLocalGame(options with { FirstSeat = Host.FirstSeat });
+        Host.StartLocalGame(options with { FirstSeat = Host.FirstSeat, Format = Host.Format });
     }
 
     /// <summary>Debug/autoplay: start with an explicit seed.</summary>
@@ -533,6 +637,9 @@ public partial class DeckSelect : Control
         ShowDeckList(deck);
         return deck;
     }
+
+    /// <summary>Debug (gallery): open the chosen deck's list.</summary>
+    public void OpenChosenDeckList() => ShowDeckList(Host.ChosenDeck!);
 
     /// <summary>Debug (gallery): show the bot's deck picker.</summary>
     public void OpenBotDeckPicker() => ChangeBotDeck();
@@ -606,20 +713,28 @@ public partial class DeckTile : Button
     /// <summary>The deck is listed but can't be chosen (the engine marks it not available).</summary>
     public bool Unavailable => Availability is { IsAvailable: false };
 
+    // No game starts with it: not available, or illegal in the format (#183).
+    private readonly bool _refusedDeck;
+
     /// <summary>The tile of an imported deck (#185): its name, three of its cards, its counts.</summary>
-    public static DeckTile ForImport(PlayableDeck deck, DeckSummary summary, Action onPressed)
+    public static DeckTile ForImport(PlayableDeck deck, DeckSummary summary, Action onPressed, IllegalInFormat? illegal = null)
     {
         var cards = summary.Entries.OrderBy(e => e.IsLand).ThenByDescending(e => e.Count).Take(3).Select(e => e.Name).ToList();
-        var tile = new DeckTile(LocalGameOptions.ImportedDeck, onPressed,
+        var availability = illegal == null ? null : DeckAvailability.Whole(LocalGameOptions.ImportedDeck, summary.CardCount) with { Illegal = illegal };
+        var tile = new DeckTile(LocalGameOptions.ImportedDeck, onPressed, availability,
             imported: (deck.Name, cards, "Your imported deck list."));
         tile.SetSummary(summary);
         return tile;
     }
 
+    /// <param name="bot">A tile of the bot's picker: a deck illegal in the format can't be chosen
+    /// there. In your own picker it can, so that its list says why.</param>
     public DeckTile(string? deck, Action onPressed, DeckAvailability? availability = null,
-        (string Label, IReadOnlyList<string> Cards, string Description)? imported = null)
+        (string Label, IReadOnlyList<string> Cards, string Description)? imported = null, bool bot = false)
     {
         Availability = availability;
+        var illegal = availability?.Illegal;
+        _refusedDeck = availability != null && (!availability.IsAvailable || illegal != null);
         Deck = deck ?? "";
         Label = imported?.Label ?? (deck == null ? "Random opponent" : BuiltInDecks.Label(deck));
         Profile = deck == null || imported != null ? null : DeckProfiles.For(deck);
@@ -633,8 +748,8 @@ public partial class DeckTile : Button
         SetMeta("deck", Deck);
         // Not available: greyed (the disabled tile, its key cards dimmed), not clickable, not a
         // Tab stop; the reason and the count are on the tile.
-        Disabled = Unavailable;
-        if (Unavailable) FocusMode = FocusModeEnum.None;
+        Disabled = Unavailable || (bot && illegal != null);
+        if (Disabled) FocusMode = FocusModeEnum.None;
 
         _fan.CustomMinimumSize = new Vector2(Tokens.DeckFanWidth, 0);
         if (keyCards != null)
@@ -646,7 +761,7 @@ public partial class DeckTile : Button
                 card.MouseFilter = MouseFilterEnum.Ignore;
                 // No P/T or loyalty badge: at thumbnail size they only crowd the fan.
                 card.SetFace(CardFace.FromName(keyCards[i], CardInfoService.Shared) with { PowerToughness = null, Loyalty = null });
-                if (Unavailable) card.SetLook(CardGlow.None, dim: true);
+                if (_refusedDeck) card.SetLook(CardGlow.None, dim: true);
                 var mid = (keyCards.Count - 1) / 2f;
                 var tilt = (i - mid) * Tokens.DeckThumbTilt;
                 card.MoveTo(new Placement(new Box(4 + i * Tokens.DeckThumbStep, 22 + Mathf.Abs(i - mid) * 5,
@@ -676,13 +791,16 @@ public partial class DeckTile : Button
 
         var name = UiKit.Label(Label, V.DeckName);
         name.ClipText = true;
-        var description = UiKit.Label(imported?.Description ?? Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
+        // A deck the format refuses says the engine's reason where it would say how it plays.
+        var description = illegal != null
+            ? UiKit.Label(DeckOffer.Problems(availability!), V.Warning, wrap: true)
+            : UiKit.Label(imported?.Description ?? Profile?.Description ?? (deck == null ? "Any of the built-in decks, picked when the game starts." : ""), V.Sub, wrap: true);
         description.MaxLinesVisible = Tokens.DeckDescriptionLines;
         description.SizeFlagsVertical = SizeFlags.ExpandFill;
-        _count = Unavailable ? UiKit.Label(DeckOffer.Reason(availability!), V.Sub) : UiKit.Label("", V.Muted);
-        if (Unavailable)
+        _count = _refusedDeck ? UiKit.Label(DeckOffer.Reason(availability!), V.Sub) : UiKit.Label("", V.Muted);
+        if (_refusedDeck)
         {
-            _count.SetMeta("deck_unavailable", Deck);
+            _count.SetMeta(illegal != null ? "deck_illegal" : "deck_unavailable", Deck);
             _curve.Set(null);
             TooltipText = $"{Label}: {DeckOffer.Detail(availability!)}";
         }
@@ -705,7 +823,7 @@ public partial class DeckTile : Button
     public void SetSummary(DeckSummary s, DeckRefusals? refused = null)
     {
         _facts.Set(s.Colours, Profile);
-        if (Unavailable) return; // the tile keeps its reason; the curve of a deck you can't play is noise
+        if (_refusedDeck) return; // the tile keeps its reason; the curve of a deck you can't play is noise
         _count.Text = $"{s.CardCount} cards";
         _curve.Set(s.Curve);
         // #52: a deck holding cards the engine refuses is marked with their count.

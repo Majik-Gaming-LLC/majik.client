@@ -23,6 +23,9 @@ public sealed record LocalGameOptions(string PlayerName, string PlayerDeck, stri
                                       BotPolicy BotPolicy = BotPolicy.Heuristic,
                                       Seat? FirstSeat = null)
 {
+    /// <summary>The game's format (#183). For an online game, the host's.</summary>
+    public MatchFormat Format { get; init; } = MatchFormat.Modern;
+
     /// <summary><see cref="PlayerDeck"/> of a game dealt from an imported list (#185).</summary>
     public const string ImportedDeck = "Imported";
 

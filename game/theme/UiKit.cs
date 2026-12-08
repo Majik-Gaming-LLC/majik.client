@@ -40,6 +40,17 @@ public static class UiKit
     }
 
     /// <summary>An empty control that takes the remaining space.</summary>
+    /// <summary>A wrapped label that grows to <paramref name="maxHeight"/> and then scrolls: a
+    /// message with a line for every reason (a refused deck, #183) stays on the window.</summary>
+    public static ScrollContainer Scrolling(Label label, float width, float maxHeight)
+    {
+        var scroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(width, 0) };
+        label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        label.MinimumSizeChanged += () => scroll.CustomMinimumSize = new Vector2(width, Mathf.Min(label.GetMinimumSize().Y, maxHeight));
+        scroll.AddChild(label);
+        return scroll;
+    }
+
     public static Control Spacer(bool vertical = true)
     {
         var c = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };

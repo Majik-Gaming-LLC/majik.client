@@ -36,6 +36,7 @@ public sealed class LocalGameSession : IGameSession
     /// Returns once the engine task is scheduled; the first message is the human's mulligan
     /// prompt (possibly preceded by events).</summary>
     /// <exception cref="ArgumentException">Unknown deck name.</exception>
+    /// <exception cref="IllegalDeckException">A deck is illegal in the game's format (#183).</exception>
     /// <exception cref="InvalidOperationException">A deck card is missing from the pool or the deck is too small.</exception>
     public static LocalGameSession Start(LocalGameOptions o) => Start(o, new SessionTestHooks());
 
@@ -47,7 +48,7 @@ public sealed class LocalGameSession : IGameSession
             Alice: new SeatOptions(o.PlayerName, o.PlayerDeck, SeatController.Human, o.PlayerList),
             Bob: new SeatOptions(BotDeckCatalog.DisplayName(o.OpponentDeck), o.OpponentDeck, SeatController.Bot),
             Seed: o.Seed, AutoPass: o.AutoPass, MaxTurns: o.MaxTurns, BotPolicy: o.BotPolicy,
-            FirstSeat: o.FirstSeat), hooks);
+            FirstSeat: o.FirstSeat) { Format = o.Format }, hooks);
         return new LocalGameSession(host);
     }
 

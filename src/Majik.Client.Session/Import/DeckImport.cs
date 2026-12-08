@@ -59,7 +59,7 @@ public static class DeckImport
 
     /// <summary>Read and check <paramref name="text"/>. Safe to call off the main thread; the first
     /// call reads the card pool.</summary>
-    public static DeckImportResult Check(string text)
+    public static DeckImportResult Check(string text, MatchFormat? format = null)
     {
         var parsed = DeckListParser.Parse(text);
         var unknown = new List<DeckListLine>();
@@ -75,11 +75,11 @@ public static class DeckImport
             .OrderByDescending(c => c.Copies).ThenBy(c => c.Name, StringComparer.Ordinal)
             .ToList();
 
-        // CR 100.2, 100.4 — the format is Modern until the client offers a choice (#183).
+        // CR 100.2, 100.4 — in the format the player chose (#183), Modern unless said.
         var engine = DeckCheck.Problems(
             main.Select(l => new DeckListEntry(l.Name, l.Count)).ToList(),
             side.Select(l => new DeckListEntry(l.Name, l.Count)).ToList(),
-            GameFormat.Modern, CardPool.Value);
+            (format ?? MatchFormat.Modern).Engine, CardPool.Value);
 
         // A refused card is listed once, with the plain words; whatever else the engine says is shown.
         var named = refused.Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
