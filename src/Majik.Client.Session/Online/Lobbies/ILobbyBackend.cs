@@ -84,6 +84,12 @@ public interface ILobbyBackend : IAsyncDisposable
     /// in or that its latest <see cref="SearchAsync"/> returned; empty for any other.</summary>
     IReadOnlyCollection<string> Members(string lobbyId);
 
+    /// <summary>Re-reads the service's copy of a lobby the local user is in and, when it shows
+    /// <paramref name="userId"/>, adds that user to <see cref="Members"/> (a membership notice can
+    /// arrive after the user's link). It never removes anyone: only the service's notices do, so a
+    /// copy that lags behind cannot drop a member.</summary>
+    Task LookForMemberAsync(string lobbyId, string userId, CancellationToken ct);
+
     /// <summary>Another user joined a lobby the local user is in.</summary>
     ChannelReader<(string LobbyId, string UserId)> MemberJoins { get; }
 
@@ -96,7 +102,8 @@ public interface ILobbyBackend : IAsyncDisposable
 
     /// <summary>Streams other users open to the local user on <paramref name="socketName"/>
     /// (any other socket name is refused), each with <see cref="IncomingPeer.PeerId"/> = the
-    /// remote user id, until <paramref name="ct"/> is cancelled. The backend checks no membership.</summary>
+    /// remote user id, until <paramref name="ct"/> is cancelled. The backend checks no membership
+    /// and yields each as it arrives: it never waits on one peer before the next.</summary>
     IAsyncEnumerable<IncomingPeer> AcceptPeersAsync(string socketName, CancellationToken ct);
 
     /// <summary>Opens a stream to <paramref name="hostUserId"/> on <paramref name="socketName"/>;

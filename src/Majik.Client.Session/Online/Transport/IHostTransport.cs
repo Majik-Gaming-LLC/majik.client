@@ -17,7 +17,13 @@ public interface IHostTransport : IAsyncDisposable
     /// disposed (then the sequence ends).</summary>
     IAsyncEnumerable<IncomingPeer> AcceptAsync(CancellationToken ct);
 
-    /// <summary>The peer's <c>Hello</c> passed <see cref="Handshake.Check"/> and the game started.</summary>
+    /// <summary>Asked when the peer's <c>Hello</c> passed <see cref="Handshake.Check"/>, before the
+    /// game starts: takes the game's seat for it, or false when the transport no longer lets that
+    /// peer have it (it left or was removed since its link opened). No game starts then. Must not
+    /// block or call back into the host.</summary>
+    bool TryAdmit(string peerId);
+
+    /// <summary>The peer was seated (<see cref="TryAdmit"/>) and the game started.</summary>
     ValueTask AdmittedAsync(string peerId);
 
     /// <summary>The peer's <c>Hello</c> was refused (after the refusal was sent).</summary>

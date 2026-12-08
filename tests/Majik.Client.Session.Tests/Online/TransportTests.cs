@@ -131,6 +131,7 @@ public sealed class TransportTests
             }
         }
 
+        public bool TryAdmit(string peerId) => inner.TryAdmit(peerId);
         public ValueTask AdmittedAsync(string peerId) { _admitted.Enqueue(peerId); return inner.AdmittedAsync(peerId); }
         public ValueTask RefusedAsync(string peerId) { _refused.Enqueue(peerId); return inner.RefusedAsync(peerId); }
         public ValueTask DisposeAsync() => inner.DisposeAsync();

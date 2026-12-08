@@ -1,6 +1,5 @@
 #nullable enable
 using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Epic.OnlineServices;
 using Epic.OnlineServices.Lobby;
@@ -333,29 +332,25 @@ public sealed class EosLobbyBackend : ILobbyBackend
         return joined;
     }
 
-    /// <summary>Links opened to this user on <paramref name="socketName"/>. A link to a lobby this
-    /// user owns from someone its member list does not show yet waits (up to two seconds) for
-    /// Epic's membership notice, which can arrive after the link: the transport above checks
-    /// membership and would otherwise refuse a guest that just joined.</summary>
-    public async IAsyncEnumerable<IncomingPeer> AcceptPeersAsync(string socketName, [EnumeratorCancellation] CancellationToken ct)
+    /// <summary>Links opened to this user on <paramref name="socketName"/>, each as it arrives: the
+    /// transport above judges membership, and waits for a late notice per link (#122).</summary>
+    public IAsyncEnumerable<IncomingPeer> AcceptPeersAsync(string socketName, CancellationToken ct)
     {
         var hub = _runtime.Hub ?? throw new InvalidOperationException("Peer-to-peer is not open.");
-        await foreach (var peer in hub.AcceptAsync(_runtime, socketName, ct).ConfigureAwait(false))
-        {
-            var lobbyId = _owned.Keys.FirstOrDefault(id => LobbySocket.NameFor(id) == socketName);
-            if (lobbyId != null)
-            {
-                for (var i = 0; i < 20 && !Members(lobbyId).Contains(peer.PeerId); i++)
-                {
-                    await RefreshMembersAsync(lobbyId).ConfigureAwait(false);
-                    if (Members(lobbyId).Contains(peer.PeerId)) break;
-                    try { await Task.Delay(100, ct).ConfigureAwait(false); }
-                    catch (OperationCanceledException) { peer.Stream.Dispose(); yield break; }
-                }
-            }
-            yield return peer;
-        }
+        return hub.AcceptAsync(_runtime, socketName, ct);
     }
+
+    public Task LookForMemberAsync(string lobbyId, string userId, CancellationToken ct) => _runtime.RunAsync(() =>
+    {
+        if (!_members.TryGetValue(lobbyId, out var known) || known.Contains(userId)) return;
+        var details = Details(lobbyId);
+        if (details == null) return;
+        try
+        {
+            if (MembersOf(details).Contains(userId)) _members[lobbyId] = [.. known, userId];
+        }
+        finally { details.Release(); }
+    }).WaitAsync(ct);
 
     public Task<Stream> ConnectPeerAsync(string hostUserId, string socketName, CancellationToken ct)
     {
@@ -363,7 +358,7 @@ public sealed class EosLobbyBackend : ILobbyBackend
         return hub.ConnectAsync(hostUserId, socketName, ct);
     }
 
-    /// <summary>Re-reads a joined lobby's members from Epic's copy (tests and the accept wait).</summary>
+    /// <summary>Re-reads a joined lobby's members from Epic's copy (tests).</summary>
     internal Task<IReadOnlyCollection<string>> RefreshMembersAsync(string lobbyId) =>
         _runtime.RunAsync<IReadOnlyCollection<string>>(() => _members.ContainsKey(lobbyId) ? Refresh(lobbyId) : []);
 
