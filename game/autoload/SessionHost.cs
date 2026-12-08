@@ -582,6 +582,9 @@ public partial class SessionHost : Node
 
     public override void _Process(double delta)
     {
+        // Quit has disposed what there was; nothing may open a screen while the old ones are released.
+        if (_quitting) return;
+
         // Debug: "--quit-after-s=N" takes the same path as closing the window.
         _uptime += delta;
         if (Args.Get("quit-after-s") is { } q && double.TryParse(q, System.Globalization.CultureInfo.InvariantCulture, out var limit) && _uptime > limit)
