@@ -232,6 +232,31 @@ public sealed class RealGameScenarios(ClientProcess client, ITestOutputHelper ou
         }
     }
 
+    /// <summary>#188: format, players and who goes first chosen by clicks, then the first turn of a
+    /// four-player Commander game against three bots.</summary>
+    [UiScenarioFact]
+    public void FourSeatCommander_AgainstThreeBots_ReachesTheFirstTurn()
+    {
+        using var app = Launch(new ScenarioOptions { DeckSelect = true });
+        app.Button("Format: Modern").Click();
+        app.Button("Commander").Click();
+        app.Button("4").Click();
+        app.Button("Me").Click();
+        app.Layout.ShouldBeClean();
+
+        app.Button("Start game").Click();
+        app.WaitForScreen("Match", 90);
+        app.Mulligan.Keep(); // waits for the next prompt: your own first turn, since you go first
+
+        var s = app.WaitUntilIdle(60);
+        s.Players.Should().Be(4);
+        s.Turn.Should().Be(1);
+        s.YourTurn.Should().BeTrue();
+        s.You.Life.Should().Be(40); // CR 903.7
+        s.Opponent.Life.Should().Be(40);
+        app.Layout.ShouldBeClean();
+    }
+
     [UiScenarioFact]
     public void Concede_ShowsGameOver()
     {

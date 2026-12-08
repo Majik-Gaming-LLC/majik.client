@@ -14,7 +14,7 @@ public class FirstPlayerTests
     [InlineData(null, 1, 1)]
     [InlineData(Seat.Alice, 1, 0)]
     [InlineData(Seat.Bob, 0, 1)]
-    public void StartingSlot_IsTheChosenSeat_ElseTheSeedsFlip(Seat? chosen, int flip, int expected)
+    public void StartingSlot_IsTheChosenSeat_ElseTheSeedsFlip(int? chosen, int flip, int expected)
     {
         var seed = Enumerable.Range(1, 100).First(s => GameHost.FirstPlayerSlot(s) == flip);
         GameHost.StartingSlot(chosen, seed).Should().Be(expected);
@@ -23,7 +23,7 @@ public class FirstPlayerTests
     [Theory]
     [InlineData(Seat.Alice)]
     [InlineData(Seat.Bob)]
-    public async Task ChosenSeat_TakesTheFirstTurn_WhateverTheSeedSays(Seat first)
+    public async Task ChosenSeat_TakesTheFirstTurn_WhateverTheSeedSays(int first)
     {
         // A seed whose coin flip picks the other seat, so only the choice can explain the result.
         var seed = Enumerable.Range(1, 100).First(s => GameHost.FirstPlayerSlot(s) != (int)first);

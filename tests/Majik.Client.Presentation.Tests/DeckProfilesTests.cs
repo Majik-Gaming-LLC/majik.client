@@ -10,7 +10,7 @@ public class DeckProfilesTests
     [Fact]
     public void EveryBuiltInDeck_HasExactlyOneProfile()
     {
-        DeckProfiles.All.Select(p => p.Deck).Should().BeEquivalentTo(BuiltInDecks.AllNames);
+        DeckProfiles.All.Select(p => p.Deck).Should().BeEquivalentTo(BuiltInDecks.AllNames.Concat(BuiltInDecks.AllCommanderNames));
         DeckProfiles.All.Select(p => p.Deck).Should().OnlyHaveUniqueItems();
     }
 

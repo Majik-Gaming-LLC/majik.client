@@ -105,7 +105,7 @@ public sealed class ClientApp : IDisposable
         var app = new ClientApp(process, test);
         app.Call("setting", new JsonObject { ["name"] = "autoPayMana", ["value"] = options.AutoPayMana });
         if (options.DeckSelect)
-            app.Call("decks", timeout: TimeSpan.FromSeconds(90));
+            app.Call("decks", new JsonObject { ["seed"] = options.Seed }, TimeSpan.FromSeconds(90));
         else if (options.Board != null)
             app.Call("board", new JsonObject { ["name"] = options.Board }, TimeSpan.FromSeconds(20));
         else
@@ -337,6 +337,7 @@ public sealed class GameState(JsonObject o)
     public string? Rejection => (string?)o["rejection"];
     public string? RejectionShown => (string?)o["rejectionShown"];
     public int Turn => (int?)o["turn"] ?? 0;
+    public int Players => (int?)o["players"] ?? 0;
     public bool YourTurn => (bool?)o["yourTurn"] ?? false;
     public string? Phase => (string?)o["phase"];
     public bool ModalOpen => (bool?)o["modalOpen"] ?? false;
@@ -618,7 +619,8 @@ public sealed class LayoutView(ClientApp app)
     /// <summary>The layout audit (layer 1) finds no hard problem on the current screen.</summary>
     public void ShouldBeClean()
     {
-        app.WaitUntilIdle();
+        // Deck select has no prompt to settle; the click that led here waited for its frames.
+        if (app.State.Screen != "DeckSelect") app.WaitUntilIdle();
         var findings = app.Call("audit", new JsonObject { ["name"] = app.TestName })["findings"]!.AsArray();
         var hard = findings.Where(f => (string?)f!["Severity"]?.ToString() is "0" or "Hard").ToList();
         if (hard.Count > 0)

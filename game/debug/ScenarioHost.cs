@@ -226,12 +226,18 @@ public partial class ScenarioHost : Node
     };
 
     /// <summary>A fresh deck select against the bot, as the main menu opens it: nothing imported,
-    /// Modern, the engine's own decks and checks.</summary>
+    /// Modern, two players, the engine's own decks and checks. <c>seed</c> fills the seed box, so a
+    /// game started from it replays.</summary>
     private JsonObject? Decks(Op op)
     {
         if (op.Stage == 0)
         {
             var host = SessionHost.Instance;
+            host.EndMatch();
+            _commands.Clear();
+            _actions.Clear();
+            host.TableSize = 2;
+            host.FirstSeat = null;
             host.ImportedDeck = null;
             host.ImportedCommander = null;
             host.UseImported = false;
@@ -245,7 +251,10 @@ public partial class ScenarioHost : Node
             return null;
         }
         if (Elapsed(op) > 60) return Fail("deck select did not come up within 60 s");
-        return op.Frames >= 3 && GetTree().CurrentScene is Scenes.DeckSelect { Settled: true } ? Ok() : null;
+        // A couple of frames, so the scene that was there is gone and the new one is laid out.
+        if (op.Frames < 3 || GetTree().CurrentScene is not Scenes.DeckSelect { Settled: true } screen) return null;
+        screen.SeedBox.Text = ((int?)op.Req["seed"] ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Ok();
     }
 
     /// <summary>Key events into the focused text box, as a player types or pastes; <c>replace</c>
@@ -398,6 +407,7 @@ public partial class ScenarioHost : Node
             };
         var v = vm.View;
         o["turn"] = v.TurnNumber;
+        o["players"] = v.Players.Count;
         o["phase"] = v.Phase;
         o["yourTurn"] = v.IsYourTurn;
         o["stack"] = new JsonArray(v.Stack.Select(s => (JsonNode)s.Description!).ToArray());

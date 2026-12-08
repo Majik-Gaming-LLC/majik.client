@@ -19,15 +19,15 @@ internal sealed class SeatSession : IGameSession
     private bool _ended;
     private int _disposed;
 
-    internal SeatSession(GameHost host, Seat seat, Guid viewerId)
+    internal SeatSession(GameHost host, int seat, Guid viewerId)
     {
         _host = host;
         Seat = seat;
         ViewerId = viewerId;
     }
 
-    /// <summary>The seat this session plays.</summary>
-    public Seat Seat { get; }
+    /// <summary>The index of the seat this session plays.</summary>
+    public int Seat { get; }
 
     /// <inheritdoc />
     public Guid ViewerId { get; }
@@ -116,11 +116,19 @@ internal sealed class SeatSession : IGameSession
             : winnerId == null ? GameOutcome.Draw
             : winnerId == ViewerId ? GameOutcome.Won
             : GameOutcome.Lost;
+        Report(new EndedMessage(outcome, faultText != null ? null : winnerId, faultText));
+    }
+
+    /// <summary>This seat lost and left while two or more others were still in: no winner yet.</summary>
+    internal void Leave() => Report(new EndedMessage(GameOutcome.Lost, null, null));
+
+    private void Report(EndedMessage ended)
+    {
         lock (_gate)
         {
             if (_ended) return;
             _ended = true;
-            _queue.Enqueue(new EndedMessage(outcome, faultText != null ? null : winnerId, faultText));
+            _queue.Enqueue(ended);
         }
         _available.Release();
     }

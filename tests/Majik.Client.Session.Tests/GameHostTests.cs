@@ -12,8 +12,7 @@ namespace Majik.Client.Session.Tests;
 public class GameHostTests
 {
     private static GameHostOptions TwoHumans(int seed = 1) => new(
-        new SeatOptions("Ann", "Burn"),
-        new SeatOptions("Ben", "Prowess"),
+        [new SeatOptions("Ann", "Burn"), new SeatOptions("Ben", "Prowess")],
         seed);
 
     [Fact]
@@ -23,7 +22,7 @@ public class GameHostTests
         GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic).Should().Be(Majik.Bot.BotSeat.ConfigFor("Burn", 3));
         GameHost.BotConfigFor("Burn", 3, BotPolicy.Heuristic).SimCombatWorkBudget.Should().BeNull("the default search always completes");
         GameHost.BotConfigFor("Burn", 3, BotPolicy.Mcts).Strategy.Should().Be("mcts");
-        Enumerable.Range(1, 50).Select(GameHost.FirstPlayerSlot).Should().Equal(Enumerable.Range(1, 50).Select(Majik.Bot.BotSeat.FirstPlayerSlot));
+        Enumerable.Range(1, 50).Select(seed => GameHost.FirstPlayerSlot(seed)).Should().Equal(Enumerable.Range(1, 50).Select(Majik.Bot.BotSeat.FirstPlayerSlot));
     }
 
     [Fact]
@@ -173,7 +172,10 @@ public class GameHostTests
     [Fact]
     public async Task SessionFor_ABotSeat_Throws()
     {
-        await using var host = GameHost.Start(TwoHumans() with { Bob = new SeatOptions("Bot", "Prowess", SeatController.Bot) });
+        await using var host = GameHost.Start(TwoHumans() with
+        {
+            Seats = [new SeatOptions("Ann", "Burn"), new SeatOptions("Bot", "Prowess", SeatController.Bot)],
+        });
         FluentActions.Invoking(() => host.SessionFor(Seat.Bob)).Should().Throw<ArgumentException>();
         host.SessionFor(Seat.Alice).Should().BeSameAs(host.SessionFor(Seat.Alice));
     }

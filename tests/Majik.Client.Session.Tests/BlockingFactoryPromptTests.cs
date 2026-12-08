@@ -35,7 +35,7 @@ public class BlockingFactoryPromptTests
         var seed = Enumerable.Range(1, 50).First(s => LocalGameSession.FirstPlayerSlot(s) == 0);
         await using var session = LocalGameSession.Start(
             new LocalGameOptions("Tester", "Burn", "Yawg", seed),
-            new SessionTestHooks(AliceDeckCards: Deck));
+            new SessionTestHooks(DeckCards: Seat.Cards(Deck)));
         var probe = new SessionProbe(session);
         var answerer = new SimplePromptAnswerer();
         var landPlayedOnTurn = 0;

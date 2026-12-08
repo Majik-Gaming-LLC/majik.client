@@ -36,7 +36,7 @@ public sealed class ExileCastHomeTests
                     offered.AddRange(PickHomes.InPile(model, view, view.You.Id, PickHomes.Exile).Select(id => PickHomes.HomeOf(id, model, view)));
                     if (command is CastSpellCommand c && view.You.Exile.Any(x => x.InstanceId == c.CardInstanceId)) cast++;
                 },
-                hooks: new SessionTestHooks(AliceDeckCards: deck));
+                hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
         }
 
         unhomed.Should().BeEmpty("every legal candidate needs a clickable home on screen");

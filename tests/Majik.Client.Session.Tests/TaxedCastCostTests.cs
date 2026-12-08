@@ -39,7 +39,7 @@ public sealed class TaxedCastCostTests(ITestOutputHelper output)
                         .Where(c => c.InstanceId != Guid.Empty).GroupBy(c => c.InstanceId).ToDictionary(g => g.Key, g => g.First().Name);
                     costs.Saw(prompt, command, state, id => names.GetValueOrDefault(id, "?"));
                 },
-                hooks: new SessionTestHooks(AliceDeckCards: Human, BobDeckCards: Taxer));
+                hooks: new SessionTestHooks(DeckCards: Seat.Cards(Human, Taxer)));
         }
         foreach (var (pair, n) in costs.Matches) output.WriteLine($"{n,4}  {pair}");
         foreach (var m in costs.Mismatches) output.WriteLine($"COST MISMATCH {m}");

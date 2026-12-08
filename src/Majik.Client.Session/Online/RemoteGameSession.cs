@@ -41,7 +41,8 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
         OpponentName = welcome.HostName;
         HostDeck = welcome.HostDeck;
         // The protocol versions match (the handshake), so the host's format is one this build offers.
-        Format = MatchFormat.Find(welcome.Format) ?? MatchFormat.Modern;
+        // Only a format that can be hosted online is taken from the host.
+        Format = MatchFormat.Online.FirstOrDefault(f => f.Id == welcome.Format) ?? MatchFormat.Modern;
         Time = time;
         _reconnect = reconnect;
         _grace = grace ?? WireConstants.ResumeGrace;

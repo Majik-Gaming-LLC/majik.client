@@ -11,28 +11,20 @@ namespace Majik.Client.Session.Tests;
 /// </summary>
 public sealed class SingleOpponentGuardTests
 {
-    private const string TwoSeatSession = "the two-seat session layer and its options (C1: majik.client#188 seats a list)";
     private const string OnlineLink = "the online link has one other person (C5, C6: online play at a table is a later stage)";
 
     /// <summary>File → how many times it may name one opponent, and why.</summary>
     private static readonly Dictionary<string, (int Count, string Why)> Allowed = new()
     {
         ["src/Majik.Client.Presentation/Decks/DeckProfiles.cs"] = (1, "a built-in deck's description, as shown on deck select"),
-        ["src/Majik.Client.Session/LocalGameOptions.cs"] = (1, TwoSeatSession),
-        ["src/Majik.Client.Session/LocalGameSession.cs"] = (2, TwoSeatSession),
         ["src/Majik.Client.Session/Online/ConnectionStatus.cs"] = (1, OnlineLink),
         ["src/Majik.Client.Session/Online/HostForwarder.cs"] = (5, OnlineLink),
         ["src/Majik.Client.Session/Online/OnlineHost.cs"] = (1, OnlineLink),
         ["src/Majik.Client.Session/Online/RemoteGameSession.cs"] = (2, OnlineLink),
-        ["game/autoload/SessionHost.cs"] = (1, "reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
-        ["game/debug/Autoplay.cs"] = (5, "reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
         ["game/debug/Gallery.cs"] = (9, "names of gallery scenes, which are the golden files' names"),
         ["game/debug/ScenarioHost.cs"] = (5, "the UI scenario protocol's words for the shown other player (C7: the two-seat scenarios)"),
         ["game/match/ConnectionBanner.cs"] = (1, "reads IConnectionStatus.OpponentName: " + OnlineLink),
-        ["game/scenes/DeckSelect.cs"] = (2, "\"Random opponent\", the bot's deck of a two-seat game: " + TwoSeatSession),
-        ["game/scenes/GameOver.cs"] = (2, "reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
-        ["game/scenes/Loading.cs"] = (1,"reads LocalGameOptions.OpponentDeck: " + TwoSeatSession),
-        ["game/scenes/Match.cs"] = (1, "reads LocalGameOptions.OpponentDeck for a table of two: " + TwoSeatSession),
+        ["game/scenes/DeckSelect.cs"] = (2, "\"Random opponent\", the random bot deck at a table of two (a larger table says \"A mix of decks\")"),
     };
 
     // A name for one opponent: "opponent" in any spelling, or the short form (OppPlate, _oppLands,

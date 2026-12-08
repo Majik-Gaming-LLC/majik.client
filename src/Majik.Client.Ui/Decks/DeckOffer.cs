@@ -98,22 +98,37 @@ public static class DeckOffer
         return available.Count == 0 ? null : available[new Random(seed).Next(available.Count)];
     }
 
+    /// <summary>The deck of each of <paramref name="bots"/> bot seats (#188). A chosen deck is
+    /// every bot's. Random seats take the available decks in turn from one the seed picks, so they
+    /// share a deck only when there are fewer decks than bots; one bot gets
+    /// <see cref="RandomBot"/>. Empty when no deck can be dealt.</summary>
+    public static IReadOnlyList<string> BotDecks(IReadOnlyList<DeckAvailability> decks, string? chosen, bool random, int seed, int bots)
+    {
+        ArgumentNullException.ThrowIfNull(decks);
+        ArgumentOutOfRangeException.ThrowIfLessThan(bots, 1);
+        var available = Available(decks);
+        if (available.Count == 0) return [];
+        if (!random) return Enumerable.Repeat(BotChoice(decks, chosen)!, bots).ToList();
+        var from = new Random(seed).Next(available.Count);
+        return Enumerable.Range(0, bots).Select(i => available[(from + i) % available.Count]).ToList();
+    }
+
     /// <summary>
-    /// What Start does for a game against the bot. Both decks are available ones or the start is
+    /// What Start does for a game against the bots. Every deck is an available one or the start is
     /// blocked with the reason: a deck that is not available is never dealt. With one deck
-    /// available both seats play it (the notice says so); with none there is no game.
+    /// available every seat plays it (the notice says so); with none there is no game.
     /// </summary>
     /// <param name="player">The player's chosen deck.</param>
-    /// <param name="bot">The bot's chosen deck (ignored with <paramref name="randomBot"/>).</param>
+    /// <param name="bot">The bots' chosen deck (ignored with <paramref name="randomBot"/>).</param>
     /// <param name="label">A deck's name for people.</param>
+    /// <param name="bots">How many bot seats the table has.</param>
     public static DeckStart Start(IReadOnlyList<DeckAvailability> decks, string? player, string? bot, bool randomBot, int seed,
-        Func<string, string> label)
+        Func<string, string> label, int bots = 1)
     {
         ArgumentNullException.ThrowIfNull(decks);
         ArgumentNullException.ThrowIfNull(label);
         if (Refused(decks, player) is { } blocked) return blocked;
-        var botDeck = randomBot ? RandomBot(decks, seed) : BotChoice(decks, bot);
-        return new DeckStart(player, botDeck, Notice(decks, label), null);
+        return new DeckStart(player, BotDecks(decks, bot, randomBot, seed, bots), Notice(decks, label, bots), null);
     }
 
     // Your own deck first: its reason is the one to act on. Then whether there is any game at all.
@@ -125,15 +140,7 @@ public static class DeckOffer
         return CanDeal(decks, player) ? null : Blocked("Choose a deck that is available");
     }
 
-    private static DeckStart Blocked(string why) => new(null, null, null, why);
-
-    /// <summary>No game against the bot in <paramref name="format"/> at all (#186: Commander, until
-    /// #188), whatever the decks; null when games can be started in it.</summary>
-    public static DeckStart? NoGame(MatchFormat format)
-    {
-        ArgumentNullException.ThrowIfNull(format);
-        return format.WhyNoGame is { } why ? Blocked(why) : null;
-    }
+    private static DeckStart Blocked(string why) => new(null, [], null, why);
 
     // Why no built-in deck can be dealt: the format, or cards that are not playable yet.
     private static string Nothing(IReadOnlyList<DeckAvailability> decks) =>
@@ -145,12 +152,26 @@ public static class DeckOffer
     /// (<see cref="PlayableDeck"/>); <paramref name="illegal"/> is what the format chosen now says
     /// of it (#183), and the bot's deck is one a seat can be dealt or there is no game.</summary>
     public static DeckStart StartImported(IReadOnlyList<DeckAvailability> decks, string? bot, bool randomBot, int seed,
-        IllegalInFormat? illegal = null)
+        IllegalInFormat? illegal = null, int bots = 1)
     {
         ArgumentNullException.ThrowIfNull(decks);
         if (illegal != null) return Blocked(Refusal(illegal));
         if (Available(decks).Count == 0) return Blocked(Nothing(decks));
-        return new DeckStart(LocalGameOptions.ImportedDeck, randomBot ? RandomBot(decks, seed) : BotChoice(decks, bot), null, null);
+        return new DeckStart(LocalGameOptions.ImportedDeck, BotDecks(decks, bot, randomBot, seed, bots), null, null);
+    }
+
+    /// <summary>What Start does with an imported deck that has a commander (#186, #188). It is held
+    /// legal or not and was checked in its own format, so the game must be in that format and the
+    /// list must be one a game can be dealt (<see cref="DeckImportResult.Deck"/>).</summary>
+    public static DeckStart StartImportedCommander(DeckImportResult deck, MatchFormat format,
+        IReadOnlyList<DeckAvailability> decks, string? bot, bool randomBot, int seed, int bots = 1)
+    {
+        ArgumentNullException.ThrowIfNull(deck);
+        ArgumentNullException.ThrowIfNull(format);
+        if (deck.Format != format) return Blocked($"This is a {deck.Format.Name} deck. Choose that format to play it.");
+        if (IllegalInFormat.Of(deck.Format, deck.Illegalities) is { } illegal) return Blocked(Refusal(illegal));
+        if (deck.Deck == null) return Blocked("This deck has cards that can't be played yet");
+        return StartImported(decks, bot, randomBot, seed, null, bots);
     }
 
     /// <summary>What Continue does for an online game: only your own deck is chosen here, before you
@@ -164,19 +185,19 @@ public static class DeckOffer
         var notice = deck.Illegal is { } illegal
             ? $"Not legal in {illegal.Format}, so you can't host with this deck. You can still join a game whose format allows it."
             : null;
-        return new DeckStart(player, null, notice, null);
+        return new DeckStart(player, [], notice, null);
     }
 
     /// <summary>The line under the bot's deck while fewer than two decks are available; null
     /// with two or more.</summary>
-    public static string? Notice(IReadOnlyList<DeckAvailability> decks, Func<string, string> label)
+    public static string? Notice(IReadOnlyList<DeckAvailability> decks, Func<string, string> label, int bots = 1)
     {
         ArgumentNullException.ThrowIfNull(label);
         var available = Available(decks);
         return available.Count switch
         {
             0 => Nothing(decks),
-            1 => $"Only {label(available[0])} is available, so the bot plays it too",
+            1 => $"Only {label(available[0])} is available, so {(bots == 1 ? "the bot plays" : "the bots play")} it too",
             _ => null,
         };
     }
@@ -202,12 +223,15 @@ public static class DeckOffer
     private static string Count(int available, int listed) => available == listed ? "" : $"{available} of {listed} available";
 }
 
-/// <summary>What Start does: the two decks to deal, or why there is no game.</summary>
+/// <summary>What Start does: the decks to deal, or why there is no game.</summary>
 /// <param name="PlayerDeck">The player's deck; null when blocked.</param>
-/// <param name="BotDeck">The bot's deck; null when blocked or online.</param>
-/// <param name="Notice">A line to show beside a start that goes ahead (one deck for both seats).</param>
+/// <param name="BotDecks">Each bot seat's deck, in seat order; empty when blocked or online.</param>
+/// <param name="Notice">A line to show beside a start that goes ahead (one deck for every seat).</param>
 /// <param name="Blocked">Why no game starts; null when one does.</param>
-public sealed record DeckStart(string? PlayerDeck, string? BotDeck, string? Notice, string? Blocked)
+public sealed record DeckStart(string? PlayerDeck, IReadOnlyList<string> BotDecks, string? Notice, string? Blocked)
 {
     public bool CanStart => Blocked == null;
+
+    /// <summary>The first bot seat's deck; null when blocked or online.</summary>
+    public string? BotDeck => BotDecks is [var first, ..] ? first : null;
 }

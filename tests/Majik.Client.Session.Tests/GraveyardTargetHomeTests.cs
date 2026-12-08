@@ -38,7 +38,7 @@ public sealed class GraveyardTargetHomeTests
                         if (view.Opponent.Graveyard.Any(c => c.InstanceId == id))
                             inTheirGrave.Add((t, PickHomes.HomeOf(id, t, view)));
                 },
-                hooks: new SessionTestHooks(AliceDeckCards: deck));
+                hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
         }
 
         unhomed.Should().BeEmpty("every legal candidate needs a clickable home on screen");

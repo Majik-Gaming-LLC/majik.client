@@ -23,13 +23,17 @@ public sealed record HostedGame(IGameSession HostSession, IOnlineStatus Status, 
 /// <summary>
 /// Hosts one online game over an <see cref="IHostTransport"/> (Epic's lobby transport in the game,
 /// loopback or test TCP in tests): admits the one friend whose hello passes <see cref="Handshake.Check"/>,
-/// then runs the engine with both seats human (the host is Alice, the friend Bob, relayed by a
-/// <see cref="HostForwarder"/>). After that it only answers resumes (refusing anyone else).
+/// then runs the engine with both seats human (the host is seat 0 of the game's seat list, the
+/// friend seat 1, relayed by a <see cref="HostForwarder"/>). Lobbies with more seats, and formats
+/// with commanders, are a later stage (Commander design, section 5.3). After that it only answers resumes (refusing anyone else).
 /// Disposing it before a friend joins stops the transport; after, it tells the friend the host
 /// left and ends the game. It owns the transport and disposes it.
 /// </summary>
 public sealed class OnlineHost : IAsyncDisposable
 {
+    /// <summary>The host's and the friend's seat indices.</summary>
+    internal const int HostSeat = 0, GuestSeat = 1;
+
     private readonly HostSettings _settings;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _stop = new();
@@ -54,10 +58,10 @@ public sealed class OnlineHost : IAsyncDisposable
     /// transport is then disposed).</exception>
     public static OnlineHost Start(HostSettings settings, IHostTransport transport, TimeProvider? time = null)
     {
-        if (settings.Format.WhyNoGame is { } noGame)
+        if (!MatchFormat.Online.Contains(settings.Format))
         {
             _ = transport.DisposeAsync().AsTask();
-            throw new NotSupportedException(noGame);
+            throw new NotSupportedException($"{settings.Format.Name} games can't be played online yet.");
         }
         try { CheckHostDeck(settings.Deck, settings.Format); }
         catch (IllegalDeckException)
@@ -207,7 +211,7 @@ public sealed class OnlineHost : IAsyncDisposable
         connection.MaxFrameBytes = WireConstants.MaxGuestFrameBytes;
         connection.TrySend(new Welcome(forwarder.GuestPlayerId, _settings.Name, _settings.Deck, _token, _settings.Format.Id));
         forwarder.Attach(connection, inbox);
-        _started.TrySetResult(new HostedGame(new HostSession(game.SessionFor(Seat.Alice), this), forwarder,
+        _started.TrySetResult(new HostedGame(new HostSession(game.SessionFor(HostSeat), this), forwarder,
             forwarder.OpponentName, hello.Deck, _settings.Format));
         await TellTransportAsync(() => Transport.AdmittedAsync(peerId)).ConfigureAwait(false);
     }
@@ -225,9 +229,9 @@ public sealed class OnlineHost : IAsyncDisposable
         var seed = _settings.Seed ?? RandomNumberGenerator.GetInt32(int.MaxValue);
         // Both seats human; nobody chose who goes first, so the seeded coin flip decides (CR 103.1).
         // Both decks passed the format's check (the host's at Start, the guest's with its hello).
-        _game = GameHost.Start(new GameHostOptions(new SeatOptions(_settings.Name, _settings.Deck), new SeatOptions(name, hello.Deck), seed)
+        _game = GameHost.Start(new GameHostOptions([new SeatOptions(_settings.Name, _settings.Deck), new SeatOptions(name, hello.Deck)], seed)
             { Format = _settings.Format });
-        _forwarder = new HostForwarder(_game, Seat.Bob, name, _token, _time);
+        _forwarder = new HostForwarder(_game, GuestSeat, name, _token, _time);
     }
 
     private async Task ResumeAsync(Connection connection, ChannelReader<WireMessage> inbox, Resume resume)

@@ -105,7 +105,7 @@ public class DeckOfferTests
     {
         var plan = DeckOffer.Start(Two, "Yawg", "Burn", randomBot: false, seed: 1, Label);
 
-        plan.Should().Be(new DeckStart("Yawg", "Burn", null, null));
+        plan.Should().BeEquivalentTo(new DeckStart("Yawg", ["Burn"], null, null));
         plan.CanStart.Should().BeTrue();
     }
 
@@ -173,9 +173,33 @@ public class DeckOfferTests
     }
 
     [Fact]
+    public void RandomBots_TakeTheAvailableDecksInTurn_SharingOnlyWhenTheyMust()
+    {
+        for (var seed = 1; seed <= 50; seed++)
+        {
+            var decks = DeckOffer.BotDecks(Two, null, random: true, seed, bots: 3);
+
+            decks.Should().HaveCount(3).And.OnlyContain(d => d == "Burn" || d == "Yawg");
+            decks.Take(2).Should().OnlyHaveUniqueItems();
+            // One bot gets the deck it always got for the seed.
+            DeckOffer.BotDecks(Two, null, random: true, seed, bots: 1).Should().Equal(DeckOffer.RandomBot(Two, seed));
+        }
+    }
+
+    [Fact]
+    public void AChosenBotDeck_IsEveryBotsDeck_AndOneAvailableDeckSaysSo()
+    {
+        DeckOffer.Start(Two, "Yawg", "Burn", randomBot: false, seed: 1, Label, bots: 4).BotDecks
+            .Should().Equal("Burn", "Burn", "Burn", "Burn");
+        DeckOffer.Start(One, "Burn", null, randomBot: true, seed: 1, Label, bots: 2).Notice
+            .Should().Be("Only Burn is available, so the bots play it too");
+        DeckOffer.BotDecks(None, "Burn", random: false, seed: 1, bots: 2).Should().BeEmpty();
+    }
+
+    [Fact]
     public void Online_OnlyAnAvailableDeckContinues()
     {
-        DeckOffer.StartOnline(Two, "Yawg").Should().Be(new DeckStart("Yawg", null, null, null));
+        DeckOffer.StartOnline(Two, "Yawg").Should().BeEquivalentTo(new DeckStart("Yawg", [], null, null));
         DeckOffer.StartOnline(Two, "Prowess").CanStart.Should().BeFalse();
         DeckOffer.StartOnline(None, null).Blocked.Should().Be(DeckOffer.NoneAvailable);
         // One deck is enough online: the other player brings their own.

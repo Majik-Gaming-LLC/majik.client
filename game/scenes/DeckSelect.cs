@@ -19,6 +19,8 @@ namespace Majik.Client.Game.Scenes;
 /// Deck select (Decks.dc.html, #19): your deck from tiles (three key cards, colour pips, archetype,
 /// a line on how it plays, card count and mana curve) with a search box and archetype chips; the
 /// bot's deck from the same tiles or a random opponent; who goes first; an optional seed; Start.
+/// In Commander (#188) the lists are the Commander ones and the number of players is chosen (2 to 5):
+/// one deck for every bot, or a mix.
 /// Counts, colours and curve come from the deck lists; archetype, description and key cards from
 /// <see cref="DeckProfiles"/>. A deck the engine marks not available (#205, engine #4886) is
 /// listed greyed with the reason and can't be chosen for either seat (<see cref="DeckOffer"/>).
@@ -28,7 +30,7 @@ namespace Majik.Client.Game.Scenes;
 /// player has not yet said whether they host or join, so the button is the hosting format, a line
 /// says a joined game uses the host's, and an illegal deck can still be taken to join with. An
 /// imported deck with a commander (#186) is held legal or not, is checked in its own format and
-/// opens <see cref="CommanderDeckModal"/>; no game starts in such a format yet (#188).
+/// opens <see cref="CommanderDeckModal"/>; choosing it chooses that format (#188).
 /// </summary>
 public partial class DeckSelect : Control
 {
@@ -45,6 +47,10 @@ public partial class DeckSelect : Control
     private Label _botDeck = null!;
     private DeckFacts _botFacts = null!;
     private readonly List<Button> _firstChips = new();
+    private HFlowContainer _first = null!;
+    private readonly List<Button> _seatChips = new();
+    private HBoxContainer _seatRow = null!;
+    private Label _eyebrow = null!, _panelTitle = null!, _botHeading = null!;
     private LineEdit _seed = null!;
     private Button _start = null!;
     private Button _viewList = null!, _change = null!, _random = null!, _back = null!;
@@ -54,6 +60,7 @@ public partial class DeckSelect : Control
     private IReadOnlyList<DeckAvailability> _decks = [];
     private Label _notice = null!;
     private VBoxContainer _panelRows = null!;
+    private Control _youDivider = null!, _botDivider = null!, _seedRow = null!;
     private Button _import = null!;
     private Button _format = null!;
     private IllegalInFormat? _importedIllegal;
@@ -64,6 +71,11 @@ public partial class DeckSelect : Control
     private static bool ForOnline => Host.DeckMode == DeckSelectMode.Online;
 
     private static string FormatText => ForOnline ? $"Hosting format: {Host.Format.Name}" : $"Format: {Host.Format.Name}";
+
+    /// <summary>The number of players is chosen: against bots, in a format that seats more than two.</summary>
+    private static bool ChoosesSeats => !ForOnline && Host.Format.SeatCounts.Count > 1;
+
+    private static int Bots => Host.TableSize - 1;
 
     /// <summary>Your choice is the imported deck (#185): against the bot only.</summary>
     private static bool Imported => Host is { DeckMode: DeckSelectMode.Bot, UseImported: true }
@@ -82,7 +94,7 @@ public partial class DeckSelect : Control
         AddChild(new TableBackground(Tokens.TableCentre, 0.5f, 0.4f).Full());
 
         // ── Left: your deck ─────────────────────────────────────────────
-        _search = new LineEdit { PlaceholderText = $"Search {_decks.Count} decks", ClearButtonEnabled = true }.MinSize(0, 44).Expand();
+        _search = new LineEdit { PlaceholderText = SearchText, ClearButtonEnabled = true }.MinSize(0, 44).Expand();
         _search.TextChanged += _ => Filter();
         var filters = HBox(8, _search);
         foreach (var chip in new DeckArchetype?[] { null, DeckArchetype.Aggro, DeckArchetype.Midrange, DeckArchetype.Control, DeckArchetype.Combo })
@@ -109,7 +121,8 @@ public partial class DeckSelect : Control
         var pad = Margin(grid, 20, 16, 20, 16).Expand();
         scroll.AddChild(pad);
         _showing = Label("", V.Muted);
-        var heading = VBox(6, Label(ForOnline ? "Play online" : "Play against the bot", V.Eyebrow), Label("Choose your deck", V.Title)).Expand();
+        _eyebrow = Label(ForOnline ? "Play online" : "Play against the bot", V.Eyebrow);
+        var heading = VBox(6, _eyebrow, Label("Choose your deck", V.Title)).Expand();
         if (ForOnline) heading.AddChild(Label(OnlineCopy.FormatWhenHosting, V.Sub));
         var left = VBox(18,
             HBox(12, heading, _format, _import),
@@ -133,29 +146,39 @@ public partial class DeckSelect : Control
         _random = Button("Random", null, SetRandomBot, 44).Tip("A random deck, picked when the game starts");
         foreach (var b in new Control[] { _change, _random }) b.SizeFlagsHorizontal = SizeFlags.ShrinkBegin;
 
-        var first = HBox(8);
-        foreach (var (label, seat) in new (string, Seat?)[] { ("Coin flip", null), ("Me", Seat.Alice), ("Bot", Seat.Bob) })
+        _first = new HFlowContainer();
+        _first.AddThemeConstantOverride("h_separation", 8);
+        _first.AddThemeConstantOverride("v_separation", 8);
+        // #188: the number of players, on the panel's title row (the panel has no height to spare).
+        _seatRow = HBox(6);
+        foreach (var seats in MatchFormat.All.SelectMany(f => f.SeatCounts).Distinct().Order())
         {
-            var b = Button(label, V.Chip, () => SetFirst(seat), 44);
+            var b = Button(seats.ToString(System.Globalization.CultureInfo.InvariantCulture), V.Chip, () => SetTableSize(seats), 44)
+                .Tip(seats == 2 ? "You and 1 bot" : $"You and {seats - 1} bots");
             b.ToggleMode = true;
-            b.SetMeta("first", label);
-            _firstChips.Add(b);
-            first.AddChild(b);
+            b.CustomMinimumSize = new Vector2(44, 44);
+            b.SetMeta("seats", seats);
+            _seatChips.Add(b);
+            _seatRow.AddChild(b);
         }
+        _panelTitle = Label("Your match", V.Eyebrow).Expand();
         _seed = new LineEdit { PlaceholderText = "Random", MaxLength = 9 }.MinSize(0, 44).Expand()
             .Tip("The same seed and decks replay the same shuffle");
         _start = Button("Start game", V.Primary, StartGame, Tokens.PrimaryHeight);
         _notice = Label("", V.Sub, wrap: true);
         _notice.SetMeta("deck_notice", true);
         _back = Button("Back to menu", null, () => { Host.DeckMode = DeckSelectMode.Bot; Host.GoTo(Screens.MainMenu); }, 44);
-        var botBox = VBox(4, Label("The bot plays", V.Muted), _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0));
+        _botHeading = Label("The bot plays", V.Muted);
+        var botBox = VBox(4, _botHeading, _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0));
         var botDivider = Divider();
-        var firstBox = VBox(8, Label("Who goes first", V.Muted), first);
-        var seedBox = HBox(10, Label("Seed", V.Muted), _seed);
+        var firstBox = VBox(8, Label("Who goes first", V.Muted), _first);
+        var seedBox = _seedRow = HBox(10, Label("Seed", V.Muted), _seed);
+        _youDivider = Divider();
+        _botDivider = botDivider;
         _panelRows = VBox(Tokens.DeckPanelGap,
-            Label("Your match", V.Eyebrow),
+            HBox(8, _panelTitle, _seatRow),
             VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(HBox(12, _viewList, _yourRefused), 0, 4, 0, 0)),
-            Divider(),
+            _youDivider,
             botBox,
             botDivider,
             firstBox,
@@ -173,29 +196,37 @@ public partial class DeckSelect : Control
             foreach (var c in new Control[] { botBox, botDivider, firstBox, seedBox }) c.Visible = false;
             _start.Text = "Continue with this deck";
         }
-        SetFirst(Host.FirstSeat);
+        BuildFirstChips();
         Refresh();
         Resized += Refresh; // the panel closes up or opens with the window's height
         Filter();
-        var names = _decks.Select(d => d.Deck).ToList();
+        LoadDecks();
+        (_start.Disabled ? (Control)_search : _start).CallDeferred(Control.MethodName.GrabFocus);
+    }
+
+    private string SearchText => $"Search {_decks.Count} decks";
+
+    // Reads the lists not read yet, off the main thread: the format decides which kind is listed.
+    private void LoadDecks()
+    {
         var decks = _decks;
+        var names = decks.Select(d => d.Deck).Where(n => !_summaries.ContainsKey(n)).ToList();
+        if (names.Count == 0) return;
         var scripted = ScriptedAvailability != null;
         _loading = Task.Run(() => (
             names.ToDictionary(n => n, n => DeckSummary.From(n, BuiltInDecks.GetCardNames(n), CardInfoService.Shared)),
             // Whatever the format: a deck's unsupported cards do not change with it.
-            scripted ? ScriptedRefusals(decks) : ReadRefusals(decks.Where(d => d.IsAvailable).Select(d => d.Deck).ToList())));
-        (_start.Disabled ? (Control)_search : _start).CallDeferred(Control.MethodName.GrabFocus);
+            scripted ? ScriptedRefusals(decks) : ReadRefusals(decks.Where(d => d.IsAvailable && names.Contains(d.Deck)).Select(d => d.Deck).ToList())));
     }
 
     // Every deck the engine lists, with what it says is left of each and whether it is legal in the
     // format. A remembered choice that is not available any more falls back to one that is.
     private void ReadDecks()
     {
-        // A format no game can be started in is no hosting format.
-        if (ForOnline && Host.Format.WhyNoGame != null) Host.Format = MatchFormat.Modern;
         _decks = ScriptedAvailability?.Invoke() ?? BuiltInDecks.Availabilities(Host.Format);
-        Host.ChosenDeck = DeckOffer.Choice(_decks, Host.ChosenDeck, "Prowess");
-        Host.ChosenBotDeck = DeckOffer.BotChoice(_decks, Host.ChosenBotDeck, "Burn") ?? Host.ChosenBotDeck;
+        var commander = Host.Format.HasCommander;
+        Host.ChosenDeck = DeckOffer.Choice(_decks, Host.ChosenDeck, commander ? "AureliaAggro" : "Prowess");
+        Host.ChosenBotDeck = DeckOffer.BotChoice(_decks, Host.ChosenBotDeck, commander ? "TasigurValue" : "Burn") ?? Host.ChosenBotDeck;
     }
 
     // The tiles of the decks as read, the imported deck first.
@@ -229,20 +260,55 @@ public partial class DeckSelect : Control
         Host.Format = format;
         _format.Text = FormatText;
         ReadDecks();
+        _search.PlaceholderText = SearchText;
         BuildTiles();
+        BuildFirstChips();
         Refresh();
         Filter();
+        LoadDecks();
+    }
+
+    /// <summary>The number of players (#188), when the format offers it.</summary>
+    public void SetTableSize(int seats)
+    {
+        Host.TableSize = seats;
+        BuildFirstChips();
+        Refresh();
+    }
+
+    // "Coin flip / Me / Bot" for two; "Random / Me / Bot 1 ..." at a larger table.
+    private void BuildFirstChips()
+    {
+        foreach (var old in _firstChips)
+        {
+            _first.RemoveChild(old);
+            old.QueueFree();
+        }
+        _firstChips.Clear();
+        var seats = Host.TableSize;
+        var choices = new List<(string Label, int? Seat)> { (seats > 2 ? "Random" : "Coin flip", null), ("Me", 0) };
+        choices.AddRange(Enumerable.Range(1, seats - 1).Select(i => (seats == 2 ? "Bot" : $"Bot {i}", (int?)i)));
+        foreach (var (label, seat) in choices)
+        {
+            var b = Button(label, V.Chip, () => SetFirst(seat), 44);
+            b.ToggleMode = true;
+            b.SetMeta("first", label);
+            b.SetMeta("first_seat", seat ?? -1);
+            _firstChips.Add(b);
+            _first.AddChild(b);
+        }
+        SetFirst(Host.FirstSeat);
     }
 
     /// <summary>Open the list of formats; a click on one chooses it.</summary>
     public ModalShell OpenFormats()
     {
         var modal = new ModalShell().Set("Format", ForOnline ? "Choose a hosting format" : "Choose a format",
-            ForOnline ? OnlineCopy.FormatWhenHosting : "Both decks must be legal in it. Cards banned or not legal there stop the game.");
+            ForOnline ? OnlineCopy.FormatWhenHosting : "Every deck must be legal in it. Cards banned or not legal there stop the game.");
         modal.PanelWidth = 560;
         var rows = VBox(8).Expand();
         Button? current = null;
-        foreach (var format in MatchFormat.All.Where(f => !ForOnline || f.WhyNoGame == null))
+        foreach (var format in ForOnline ? MatchFormat.Online : MatchFormat.All)
         {
             var row = Button(format.Name, V.Chip, () => { SetFormat(format); modal.Close(); _format.CallDeferred(Control.MethodName.GrabFocus); }, 44);
             row.ToggleMode = true;
@@ -265,6 +331,11 @@ public partial class DeckSelect : Control
     public Button? FormatRow(string format) => GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion())
         ?.FindChildren("*", "Button", true, false).OfType<Button>()
         .FirstOrDefault(b => b.HasMeta("format") && (string)b.GetMeta("format") == format);
+
+    /// <summary>Debug (autoplay): the button choosing <paramref name="seats"/> players, or null
+    /// when the format offers no such table.</summary>
+    public Button? SeatChip(int seats) => ChoosesSeats && Host.Format.SeatCounts.Contains(seats)
+        ? _seatChips.FirstOrDefault(b => (int)b.GetMeta("seats") == seats) : null;
 
     /// <summary>Debug (autoplay): why Start is refused with the choices as they stand, or null.</summary>
     public string? Blocked => Plan(0).Blocked;
@@ -335,6 +406,7 @@ public partial class DeckSelect : Control
         var ring = new List<Control> { _format, _import, _search };
         ring.AddRange(_chips);
         ring.AddRange(_tiles.Where(t => t.Visible));
+        ring.AddRange(_seatChips);
         ring.AddRange([_viewList, _change, _random]);
         ring.AddRange(_firstChips);
         ring.AddRange([_seed, _start, _back]);
@@ -364,9 +436,11 @@ public partial class DeckSelect : Control
         foreach (var tile in _tiles) tile.SetPressedNoSignal(tile.Deck == deck);
     }
 
+    // A deck with a commander is played in its own format (#188): choosing it chooses that format.
     private void ChooseImported()
     {
         Host.UseImported = true;
+        if (Host.ImportedCommander is { } commander && commander.Format != Host.Format) SetFormat(commander.Format);
         Press(LocalGameOptions.ImportedDeck);
         Refresh();
     }
@@ -463,12 +537,13 @@ public partial class DeckSelect : Control
         Refresh();
     }
 
-    /// <summary>Who plays first (CR 103.1): null = the coin flip, else the chosen seat.</summary>
-    public void SetFirst(Seat? seat)
+    /// <summary>Who plays first (CR 103.1): null = drawn from the seed, else the chosen seat's
+    /// index (0 = you). A seat the table does not have is no choice.</summary>
+    public void SetFirst(int? seat)
     {
+        if (seat >= Host.TableSize) seat = null;
         Host.FirstSeat = seat;
-        var label = seat switch { Seat.Alice => "Me", Seat.Bob => "Bot", _ => "Coin flip" };
-        foreach (var b in _firstChips) b.SetPressedNoSignal((string)b.GetMeta("first") == label);
+        foreach (var b in _firstChips) b.SetPressedNoSignal((int)b.GetMeta("first_seat") == (seat ?? -1));
     }
 
     private void Refresh()
@@ -479,13 +554,20 @@ public partial class DeckSelect : Control
         // one can be joined with but not hosted).
         var plan = Plan(0);
         var notice = plan.Blocked ?? plan.Notice ?? "";
-        // That line must not push the buttons off a short window: the curve gives way to it.
-        var tight = notice.Length > 0 && IsInsideTree() && GetViewportRect().Size.Y < Tokens.DeckPanelShort;
+        // That line, and the player count, must not push the buttons off a short window: the curve
+        // gives way to them.
+        var tight = (notice.Length > 0 || ChoosesSeats) && IsInsideTree() && GetViewportRect().Size.Y < Tokens.DeckPanelShort;
+        var many = !ForOnline && Host.TableSize > 2;
+        if (!ForOnline) _eyebrow.Text = many ? "Play against bots" : "Play against the bot";
+        _panelTitle.Text = ChoosesSeats ? "Players" : "Your match";
+        _seatRow.Visible = ChoosesSeats;
+        foreach (var b in _seatChips) b.SetPressedNoSignal((int)b.GetMeta("seats") == Host.TableSize);
+        _botHeading.Text = many ? "The bots play" : "The bot plays";
         if (Imported && Host.ImportedCommander is { } commander)
         {
             _yourDeck.Text = commander.Name;
             _yourFacts.Set(commander.CommanderColours, commander.Format.Name);
-            _yourCounts.Text = $"{CommanderCopy.Names(commander)}\n{_importedSummary?.CountsLine}";
+            _yourCounts.Text = tight ? CommanderCopy.Names(commander) : $"{CommanderCopy.Names(commander)}\n{_importedSummary?.CountsLine}";
             _yourCurve.Set(tight ? null : _importedSummary?.Curve);
             ShowMark(_importedIllegal, _importedRefused);
         }
@@ -517,7 +599,7 @@ public partial class DeckSelect : Control
         }
         if (Host.RandomBot && any)
         {
-            _botDeck.Text = "Random opponent";
+            _botDeck.Text = many ? MixLabel : "Random opponent";
             _botFacts.SetText("Picked when the game starts");
         }
         else if (Host.ChosenBotDeck is { } bot && (Host.DeckMode != DeckSelectMode.Bot || DeckOffer.CanDeal(_decks, bot)))
@@ -533,6 +615,13 @@ public partial class DeckSelect : Control
         _notice.Text = notice;
         _notice.Visible = notice.Length > 0;
         _panelRows.AddThemeConstantOverride("separation", tight ? Tokens.DeckPanelGapShort : Tokens.DeckPanelGap);
+        // A short window with the player count has no height for everything: the dividers give way
+        // too, and while Start is blocked the seed does (there is no game to seed). Start and Back
+        // stay on screen at five players with the longest reason (gallery 89s).
+        var squeezed = tight && ChoosesSeats;
+        _youDivider.Visible = !squeezed;
+        _botDivider.Visible = !squeezed && !ForOnline;
+        _seedRow.Visible = !ForOnline && !(squeezed && plan.Blocked != null);
         _start.Disabled = !plan.CanStart;
         _viewList.Disabled = !Imported && Host.ChosenDeck == null;
         _change.Disabled = _random.Disabled = !any;
@@ -550,18 +639,20 @@ public partial class DeckSelect : Control
     /// <summary>What Start does with the choices as they stand.</summary>
     private DeckStart Plan(int seed) => Host.DeckMode == DeckSelectMode.Online
         ? DeckOffer.StartOnline(_decks, Host.ChosenDeck)
-        : DeckOffer.NoGame(Imported && Host.ImportedCommander is { } commander ? commander.Format : Host.Format) is { } none ? none
-        : Imported ? DeckOffer.StartImported(_decks, Host.ChosenBotDeck, Host.RandomBot, seed, _importedIllegal)
-        : DeckOffer.Start(_decks, Host.ChosenDeck, Host.ChosenBotDeck, Host.RandomBot, seed, BuiltInDecks.Label);
+        : Imported && Host.ImportedCommander is { } commander
+            ? DeckOffer.StartImportedCommander(commander, Host.Format, _decks, Host.ChosenBotDeck, Host.RandomBot, seed, Bots)
+        : Imported ? DeckOffer.StartImported(_decks, Host.ChosenBotDeck, Host.RandomBot, seed, _importedIllegal, Bots)
+        : DeckOffer.Start(_decks, Host.ChosenDeck, Host.ChosenBotDeck, Host.RandomBot, seed, BuiltInDecks.Label, Bots);
 
     private void ChangeBotDeck()
     {
-        var modal = new ModalShell().Set("The bot plays", "Choose the bot's deck");
+        var many = Host.TableSize > 2;
+        var modal = new ModalShell().Set(many ? "The bots play" : "The bot plays", many ? "Choose the bots' deck" : "Choose the bot's deck");
         modal.PanelWidth = Mathf.Min(980, GetViewportRect().Size.X - 64);
         var grid = new GridContainer { Columns = 2 }.Expand();
         grid.AddThemeConstantOverride("h_separation", Tokens.DeckGridGap);
         grid.AddThemeConstantOverride("v_separation", Tokens.DeckGridGap);
-        var random = new DeckTile(null, () => { SetRandomBot(); modal.Close(); }) { ButtonPressed = Host.RandomBot };
+        var random = new DeckTile(null, () => { SetRandomBot(); modal.Close(); }, randomLabel: many ? MixLabel : null) { ButtonPressed = Host.RandomBot };
         grid.AddChild(random);
         foreach (var deck in Listed())
         {
@@ -656,6 +747,9 @@ public partial class DeckSelect : Control
         modal.FocusFirstButton();
     }
 
+    // The random choice at a table of more than two.
+    private const string MixLabel = "A mix of decks";
+
     // A deck list line, with what the format says of the card (#183).
     private static string Line(int count, string name) =>
         DeckLegality.CardNote(name, Host.Format) is { } note ? $"{count}  {name}  ·  {note}" : $"{count}  {name}";
@@ -679,8 +773,8 @@ public partial class DeckSelect : Control
         if (!plan.CanStart) return;
         if (Host.DeckMode == DeckSelectMode.Online) { Host.PrepareOnline(plan.PlayerDeck!); return; }
         var options = Imported
-            ? LocalGameOptions.With(Host.ImportedDeck!, "You", plan.BotDeck!, seed)
-            : new LocalGameOptions("You", plan.PlayerDeck!, plan.BotDeck!, seed);
+            ? LocalGameOptions.With(Host.ImportedCommander?.Deck ?? Host.ImportedDeck!, "You", plan.BotDecks, seed)
+            : new LocalGameOptions("You", plan.PlayerDeck!, plan.BotDecks, seed);
         Host.StartLocalGame(options with { FirstSeat = Host.FirstSeat, Format = Host.Format });
     }
 
@@ -769,7 +863,7 @@ public partial class DeckSelect : Control
 
 /// <summary>One deck as a tile (mockup <c>.deck</c>): three key cards fanned at the left, the
 /// name, colour pips and archetype, a line on how it plays, its card count and mana curve. A null
-/// deck is the "Random opponent" tile.</summary>
+/// deck is the random tile ("Random opponent", or "A mix of decks" at a larger table).</summary>
 public partial class DeckTile : Button
 {
     private readonly DeckFacts _facts = new();
@@ -821,13 +915,14 @@ public partial class DeckTile : Button
     /// <param name="bot">A tile of the bot's picker: a deck illegal in the format can't be chosen
     /// there. In your own picker it can, so that its list says why.</param>
     public DeckTile(string? deck, Action onPressed, DeckAvailability? availability = null,
-        (string Label, IReadOnlyList<string> Cards, string Description)? imported = null, bool bot = false)
+        (string Label, IReadOnlyList<string> Cards, string Description)? imported = null, bool bot = false,
+        string? randomLabel = null)
     {
         Availability = availability;
         var illegal = availability?.Illegal;
         _refusedDeck = availability != null && (!availability.IsAvailable || illegal != null);
         Deck = deck ?? "";
-        Label = imported?.Label ?? (deck == null ? "Random opponent" : BuiltInDecks.Label(deck));
+        Label = imported?.Label ?? (deck == null ? randomLabel ?? "Random opponent" : BuiltInDecks.Label(deck));
         Profile = deck == null || imported != null ? null : DeckProfiles.For(deck);
         var keyCards = imported?.Cards ?? Profile?.KeyCards;
         ThemeTypeVariation = V.Tile;

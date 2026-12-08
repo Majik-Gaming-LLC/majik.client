@@ -14,17 +14,17 @@ public sealed class FormatTests
         names.GroupBy(n => n, StringComparer.Ordinal).Select(g => new DeckListEntry(g.Key, g.Count())).ToList();
 
     [Fact]
-    public void TheFormatsOffered_AreTheEnginesFormats_ModernFirst()
+    public void TheFormatsOffered_AreTheEnginesFormats_ModernFirst_CommanderNotOnline()
     {
         MatchFormat.All.Select(f => f.Name).Should().Equal(Enum.GetValues<GameFormat>().Select(f => f.ToString()));
         MatchFormat.All[0].Should().Be(MatchFormat.Modern);
+        MatchFormat.Online.Should().Equal(MatchFormat.All.Where(f => !f.HasCommander), "Commander online is a later stage");
         MatchFormat.Find("legacy")!.Name.Should().Be("Legacy");
         MatchFormat.Find("commander").Should().Be(MatchFormat.Commander);
+        MatchFormat.Commander.SeatCounts.Should().Equal(2, 3, 4, 5);
+        MatchFormat.Modern.SeatCounts.Should().Equal(2);
         foreach (var format in MatchFormat.All)
-        {
             format.HasCommander.Should().Be(format.Engine.DeckRules().HasCommander);
-            (format.WhyNoGame == null).Should().Be(!format.HasCommander, "the client seats no commander yet (#188)");
-        }
         MatchFormat.Find("nonsense").Should().BeNull();
         MatchFormat.Find(null).Should().BeNull();
     }
@@ -88,13 +88,6 @@ public sealed class FormatTests
         refused.Problems.Should().Equal(reasons);
         foreach (var reason in reasons) refused.Message.Should().Contain(reason);
         refused.Message.Should().StartWith("The Burn deck can't be played in Standard:");
-    }
-
-    [Fact]
-    public void ACommanderGame_IsNotStartedYet()
-    {
-        var start = () => LocalGameSession.Start(new LocalGameOptions("You", "Burn", "Burn", 1) { Format = MatchFormat.Commander });
-        start.Should().Throw<NotSupportedException>().WithMessage("Commander games can't be started yet.");
     }
 
     [Fact]

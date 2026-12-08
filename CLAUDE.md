@@ -34,11 +34,21 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 - `IGameSession` is the only thing the rest of the client knows about a game. Its names and
   signatures are fixed by the plan's "Shared interfaces" block; do not rename them.
 - `GameHost` owns one engine game (facade, engine task, fault routing, disposal) and is
-  seat-agnostic: each seat (`Seat.Alice` / `Seat.Bob`) is `SeatController.Human` (default
+  seat-agnostic (#188): `GameHostOptions.Seats` is a list of 2 to 5 (`GameFacade.MaxSeats`), a seat
+  is its index in it (the engine's setup order), and each is `SeatController.Human` (default
   `RemoteAgent`, driven through `host.SessionFor(seat)`) or `SeatController.Bot`
-  (`BotPlayerAgent`, `BotPolicy.Heuristic` by default; never make MCTS the default). Nothing may
-  assume one human seat or that the viewer is Alice.
-- `LocalGameSession` is a thin wrapper: human = Alice, bot = Bob. Disposing it disposes the host.
+  (`BotPlayerAgent`, `BotPolicy.Heuristic` by default; never make MCTS the default). The game is
+  built with `GameFacade.Create(GameSetup)`; `GameHost.DeckFor` is the one place that says what a seat
+  is dealt, commanders included (CR 903.3). Nothing may assume two seats, one human seat or that the
+  viewer is seat 0. The client uses none of the facade's two-seat members.
+- `LocalGameSession` is a thin wrapper: human = seat 0, bots = seats 1 upward (`LocalGameOptions.
+  OtherDecks`, in turn order; "Bot — Burn" alone, "Bot 2 — Burn" at a larger table). Disposing it
+  disposes the host. `FirstSeat` null draws from the seed (CR 103.1; at two seats the same draw as
+  the engine's `BotSeat.FirstPlayerSlot`).
+- Online play is two seats of the same list: host 0, guest 1. `OnlineHost.Start` refuses a format
+  outside `MatchFormat.Online` (Commander online is a later stage).
+- The engine cannot yet play on without a player (CR 800.4, engine #4778): when the only person at a
+  table of three or more concedes, the host reports their loss with no winner and stops the game.
 - The engine runs inside `Task.Run`; engine callbacks (prompts, events) only enqueue onto each
   seat session's `ConcurrentQueue<SessionMessage>`, which the UI thread drains with `TryDequeue`.
 - A refused answer comes back as `SubmitResult.Rejected(reason)` and the same prompt stays
@@ -72,7 +82,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (five seats, every life ring a target), 99b (five seats after "Show board"). Guards:
   `SingleOpponentGuardTests` (Session tests: no production name for one opponent and no "first other
   player" outside its listed files, each with a reason and an exact count) and `TableGameTests`
-  (FullGame: real three- and four-seat games on the facade; the session layer seats two until #188).
+  (FullGame: real three- and four-seat games on the facade) and `TableSeatTests` (2 to 5 seat
+  Commander games through the session layer).
   Not built yet: the focus following the game, the opponent strip (#191), play at a table (#192).
 - `Match/MatchViewModel` is owned by the thread that constructs it. Call `Pump()` every frame;
   it drains the session, re-snapshots once and raises `Changed` once. `Submit` never throws:
@@ -148,7 +159,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `TransformedFaceInAGameTests` (FullGame, real engine #4417).
 - Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
   deck, seed, strategy)` (#45), the same bot the engine's full-game gate plays; who plays first
-  when no one chose is `BotSeat.FirstPlayerSlot(seed)`.
+  when no one chose is `GameHost.FirstPlayerSlot(seed, seats)`.
 - Face-down permanents (CR 708): `CardView.IsFaceDown`, and `FaceDownCard` for the controller
   only; never show a name the DTO does not give.
 - `MatchViewModel.SafetyNetMessage`: the engine's loop safety net ended the game (a draw,
@@ -167,7 +178,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
 ## Godot project (game/)
 
 - `autoload/SessionHost` owns the session and the `MatchViewModel` (created on the main
-  thread) and calls `Pump()` every frame. Starting a game prefetches both decks' images
+  thread) and calls `Pump()` every frame. Starting a game prefetches every deck's images
   (online only); Loading shows "Fetching card images: n of N" and the match starts when they
   are in or after `SessionHost.ImageWait` (12 s), late images popping in. Screens: `scenes/` MainMenu, DeckSelect, Loading,
   Match, GameOver.
@@ -513,8 +524,14 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   else names a colour; curve buckets 0-5 and 6+). Archetype, description and key cards are the
   hand-written table `Presentation.Decks.DeckProfiles` (one per built-in deck, every key card in
   its list: `DeckProfilesTests`). The bot's deck: the same tiles in a modal, plus "Random opponent"
-  (picked from the seed at Start). Who goes first: Coin flip / Me / Bot → `LocalGameOptions.FirstSeat`
-  (`GameHost.StartingSlot`; null = the seed's flip, CR 103.1). Tab ring: search, chips, visible
+  (picked from the seed at Start). Who goes first: Coin flip / Me / Bot (at a table Random / Me /
+  Bot 1...) → `LocalGameOptions.FirstSeat` (`GameHost.StartingSlot`; null = the seed's draw, CR 103.1).
+  Commander (#188): the lists are the engine's `BotCommanderDeckCatalog` (`BuiltInDecks.CommanderNames`
+  / `AllCommanderNames`, for you and the bots; you may import your own, #186), and the panel's title row
+  chooses 2 to 5 players (`MatchFormat.SeatCounts`; other formats offer two). At a table one deck is
+  every bot's, or "A mix of decks" (`DeckOffer.BotDecks`: the available decks in turn, from one the
+  seed picks). Choices are kept per kind of list (`SessionHost.ChosenDeck`). Gallery 89o-89s. The match
+  screen's Commander display (command zone, tax, commander damage) is #187. Tab ring: search, chips, visible
   tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
   Decks that are not available (#205, engine #4886: a card is refused until every printed line is
@@ -553,16 +570,18 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   thread; all its messages are shown, each naming its card. The client offers legendary cards (and
   whatever `DeckValidator.CanBeCommander` accepts) and judges none: the engine says what is legal. A
   Commander deck is held legal or not (`CanKeep`, `SessionHost.ImportedCommander`) so it can be marked
-  and read; it is not a `PlayableDeck` unless nothing refuses it. No Commander game starts yet (#188):
-  `MatchFormat.WhyNoGame` blocks Start, `GameHost` / `OnlineHost` throw, and the online format list
-  leaves it out. Gallery 89k-89n; UI scenarios `DeckScenarios`.
+  and read; it is not a `PlayableDeck` unless nothing refuses it. A `PlayableDeck` carries its
+  commanders into the game (#188): choosing the imported deck chooses its format, and in any other
+  format Start says so (`DeckOffer.StartImportedCommander`). Against bots only: the online format
+  list leaves Commander out and `OnlineHost` refuses it. Gallery 89k-89n; UI scenarios `DeckScenarios`.
 - Formats (#183; `Session/MatchFormat`, `Session/DeckLegality`): `MatchFormat.All` is the engine's
-  `GameFormat` list, Modern unless changed; screens never use the engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
+  `GameFormat` list, Modern unless changed (`MatchFormat.Online`: the ones without a commander);
+  screens never use the engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
   `DeckCheck`; `FormatTests` pins the two equal): `GameHost.Start` checks every seat's deck and
-  sideboard and throws `IllegalDeckException` (all reasons) before `GameFacade.Create(format:)`; cards
+  sideboard and throws `IllegalDeckException` (all reasons) before the facade is built; cards
   the engine cannot play are not a matter of format and keep their own marks (#52). Every built-in list
   is legal in Modern (`FormatTests`), and no built-in or imported deck skips the check. Only the test
-  seams `SessionTestHooks.AliceDeckCards` / `BobDeckCards` deal an unchecked scripted list (e.g. 36
+  seam `SessionTestHooks.DeckCards` (by seat index) deals an unchecked scripted list (e.g. 36
   copies of one card) in place of a seat's deck. Online: the host's format goes to the guest in `Welcome` (protocol 2), the
   guest's deck is checked with its `Hello` (`RefusalReason.IllegalDeck`) and the host's before a lobby
   opens. Deck select: "Format: X" opens the list; an illegal deck is marked with the reason
@@ -570,7 +589,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   and starts no game; the bot never gets one. Under `Tokens.DeckPanelShort` the panel's curve gives
   way to the line above Start; set it once per refresh (hiding it again after leaves the column stale). Where a card's text shows, the preview note adds "Banned
   / Restricted / Not legal in X" (`Ui.Board.PreviewNote`). Gallery 61f, 89d-89g. `--autoplay
-  --format=<id>` chooses the format by clicks.
+  --format=<id>` chooses the format by clicks, `--seats=N` the number of players.
   Online (#219) deck select comes before host or join, so its choice is only the hosting format
   ("Hosting format: X", `OnlineCopy.FormatWhenHosting`) and blocks nothing there
   (`DeckOffer.StartOnline`, `CountOnline`): hosting checks your deck, the host checks a joiner's. A
@@ -828,8 +847,8 @@ card (split halves, fuse, evoke) and each ability (`AbilityNames.Key`: "Grist, t
 allows X = 1 (cast at once it would be X = 0 with no prompt); X is the engine's maximum, and an X
 with no bound (paid in life) is once per game more than your life, to reach the engine's "Cannot
 cast" notice. The census: the owner's decks (Yawg and Burn), main deck and sideboard, in both
-seats: 20 main-deck games, then sideboard-heavy games (`SessionTestHooks.AliceDeckCards` /
-`BobDeckCards`: the bot plays its whole sideboard, the human every card of its 75 not yet seen
+seats: 20 main-deck games, then sideboard-heavy games (`SessionTestHooks.DeckCards`, by seat
+index: the bot plays its whole sideboard, the human every card of its 75 not yet seen
 plus the cards a missing fact needs) until every card of the human's 75 was cast or played and
 every `Required` fact was reached (Toxic Deluge's X and its "Cannot cast" notice, an opponent's
 Sheoldred's Edict pick, a modal spell's mode then targets, Grist's three loyalty abilities, an

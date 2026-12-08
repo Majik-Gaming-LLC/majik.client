@@ -1,3 +1,4 @@
+using Majik.Core.Api;
 using Majik.Core.Rules;
 
 namespace Majik.Client.Session;
@@ -11,9 +12,15 @@ public sealed class MatchFormat
 {
     private MatchFormat(GameFormat engine) => Engine = engine;
 
-    /// <summary>Every format a deck can be built in, Modern first (the engine's order).</summary>
+    /// <summary>Every format a game against the bot can be set up in, Modern first (the engine's
+    /// order).</summary>
     public static IReadOnlyList<MatchFormat> All { get; } =
         Enum.GetValues<GameFormat>().Select(f => new MatchFormat(f)).ToList();
+
+    /// <summary>The formats an online game can be hosted in. A format with commanders is left out
+    /// until the lobby and the handshake carry each seat's commanders (Commander design, section
+    /// 5.3: stage 2).</summary>
+    public static IReadOnlyList<MatchFormat> Online { get; } = All.Where(f => !f.HasCommander).ToList();
 
     /// <summary>What a game is in unless said otherwise (the engine's default).</summary>
     public static MatchFormat Modern { get; } = All.Single(f => f.Engine == GameFormat.Modern);
@@ -25,10 +32,6 @@ public sealed class MatchFormat
     /// <c>DeckRules.HasCommander</c>.</summary>
     public bool HasCommander => Engine.DeckRules().HasCommander;
 
-    /// <summary>Why no game can be started in this format, or null when one can. The client does
-    /// not seat commanders yet (#188).</summary>
-    public string? WhyNoGame => HasCommander ? $"{Name} games can't be started yet." : null;
-
     /// <summary>The offered format with this <see cref="Id"/>, or null.</summary>
     public static MatchFormat? Find(string? id) => All.FirstOrDefault(f => string.Equals(f.Id, id, StringComparison.Ordinal));
 
@@ -39,6 +42,14 @@ public sealed class MatchFormat
 
     /// <summary>"Modern", as the engine's own messages name it.</summary>
     public string Name => Engine.ToString();
+
+    /// <summary>The table sizes a game against bots is offered at (#188): 2 to 5 players for a
+    /// format with commanders (Commander design: free-for-all, with 2 the smallest table), two for
+    /// the others. The session layer itself seats <see cref="GameFacade.MinSeats"/> to
+    /// <see cref="GameFacade.MaxSeats"/> in any format; this is only what is offered.</summary>
+    public IReadOnlyList<int> SeatCounts => HasCommander
+        ? Enumerable.Range(GameFacade.MinSeats, GameFacade.MaxSeats - GameFacade.MinSeats + 1).ToList()
+        : [GameFacade.MinSeats];
 
     public override string ToString() => Name;
 }

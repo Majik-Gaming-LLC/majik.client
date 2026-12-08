@@ -34,8 +34,8 @@ public sealed class KarnWishPickTests(ITestOutputHelper output)
                         output.WriteLine($"seed {seed}: took a card with Karn −2");
                     }
                 },
-                hooks: new SessionTestHooks(AliceDeckCards: deck,
-                    ConfigureFacade: f => f.PopulateSideboard(f.Alice, BuiltInDecks.BuildCards(CardPool.Value, "(custom)", sideboard))));
+                hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck),
+                    ConfigureFacade: f => f.PopulateSideboard(f.SeatsAsSetUp[Seat.Alice], BuiltInDecks.BuildCards(CardPool.Value, "(custom)", sideboard))));
         }
 
         picked.Should().NotBeNull("a deck of Karns activates the −2 within six games, and an odd seed takes at the first pick");

@@ -67,8 +67,17 @@ public partial class SessionHost : Node
     /// <summary>The last finished game.</summary>
     public MatchResult? LastResult { get; private set; }
 
+    // The choices are kept per kind of deck list (60-card, Commander), so changing the format and
+    // back keeps them.
+    private readonly string?[] _chosenDeck = new string?[2], _chosenBotDeck = new string?[2];
+    private int Kind => Format.HasCommander ? 1 : 0;
+
     /// <summary>Your deck choice on the deck-select screen (kept between visits).</summary>
-    public string? ChosenDeck { get; set; }
+    public string? ChosenDeck
+    {
+        get => _chosenDeck[Kind];
+        set => _chosenDeck[Kind] = value;
+    }
 
     /// <summary>The deck list imported this run (#185); null until one is, or when the imported
     /// deck is <see cref="ImportedCommander"/>. Kept in memory only.</summary>
@@ -92,18 +101,47 @@ public partial class SessionHost : Node
     /// <summary>The text left in the import box.</summary>
     public string ImportText { get; set; } = "";
 
-    /// <summary>The bot's deck choice on the deck-select screen.</summary>
-    public string? ChosenBotDeck { get; set; }
+    /// <summary>The bots' deck choice on the deck-select screen.</summary>
+    public string? ChosenBotDeck
+    {
+        get => _chosenBotDeck[Kind];
+        set => _chosenBotDeck[Kind] = value;
+    }
 
-    /// <summary>The bot plays a random deck, picked when the game starts.</summary>
-    public bool RandomBot { get; set; }
+    private bool? _randomBot;
+
+    /// <summary>The bots play random decks, picked when the game starts. Until it is chosen: only
+    /// at a table of more than two.</summary>
+    public bool RandomBot
+    {
+        get => _randomBot ?? TableSize > 2;
+        set => _randomBot = value;
+    }
+
+    private MatchFormat _format = MatchFormat.Modern;
 
     /// <summary>The format of the games started or hosted here (#183), as chosen on deck select.
-    /// A joined game is in its host's format.</summary>
-    public MatchFormat Format { get; set; } = MatchFormat.Modern;
+    /// A joined game is in its host's format. Online, a format that cannot be hosted reads as
+    /// Modern (Commander online is a later stage).</summary>
+    public MatchFormat Format
+    {
+        get => DeckMode == DeckSelectMode.Online && !MatchFormat.Online.Contains(_format) ? MatchFormat.Modern : _format;
+        set => _format = value;
+    }
 
-    /// <summary>Who plays first, as chosen on deck select (null = the coin flip, CR 103.1).</summary>
-    public Seat? FirstSeat { get; set; }
+    private int _tableSize = 2;
+
+    /// <summary>How many players a game against bots has, you included (#188): the choice, when
+    /// the format offers it.</summary>
+    public int TableSize
+    {
+        get => Format.SeatCounts.Contains(_tableSize) ? _tableSize : Format.SeatCounts[0];
+        set => _tableSize = value;
+    }
+
+    /// <summary>The seat that plays first, as chosen on deck select: 0 = you, 1 upward = the bots,
+    /// null = drawn from the seed (CR 103.1).</summary>
+    public int? FirstSeat { get; set; }
 
     public override void _Ready()
     {
@@ -274,7 +312,7 @@ public partial class SessionHost : Node
         if (err != Error.Ok) GD.PushError($"Could not open {scene}: {err}");
     }
 
-    /// <summary>Start a local game against the bot; shows the loading screen, then the match.</summary>
+    /// <summary>Start a local game against bots; shows the loading screen, then the match.</summary>
     public void StartLocalGame(LocalGameOptions options)
     {
         EndMatch();
@@ -282,7 +320,7 @@ public partial class SessionHost : Node
         StartError = null;
         _abandonStart = false;
         _starting = Task.Run(() => LocalGameSession.Start(options));
-        // Both decks' images, fetched while the engine starts; the match waits for them up to
+        // Every deck's images, fetched while the engine starts; the match waits for them up to
         // ImageWait, then starts anyway and late images pop in as they arrive.
         ImageNames = DeckImageNames(options);
         _images = CardImages.Instance?.Prefetch(ImageNames) ?? Task.CompletedTask;
@@ -522,10 +560,10 @@ public partial class SessionHost : Node
     /// waits for all of them.</summary>
     public static TimeSpan ImageWait => Instance?.Args.Has("await-images") == true ? TimeSpan.FromSeconds(300) : TimeSpan.FromSeconds(12);
 
-    // Both decks, and the back face of every double-faced card in them (#176).
+    // Every seat's deck, and the back face of every double-faced card in them (#176).
     private static IReadOnlyList<string> DeckImageNames(LocalGameOptions options) =>
         CardInfoService.Shared.WithBackFaces(
-            options.PlayerCardNames.Concat(BuiltInDecks.GetCardNames(options.OpponentDeck)));
+            options.PlayerCardNames.Concat(options.OtherDecks.SelectMany(BuiltInDecks.GetCardNames)));
 
     /// <summary>The card names of the match being started (for the loading screen's progress).</summary>
     public IReadOnlyList<string> ImageNames { get; private set; } = [];

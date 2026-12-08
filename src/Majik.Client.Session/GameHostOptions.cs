@@ -1,10 +1,5 @@
 namespace Majik.Client.Session;
 
-/// <summary>One of the two seats of an engine game. The engine names them Alice and Bob; which
-/// one a person or bot sits in is the host's choice, so nothing should assume a viewer is
-/// <see cref="Alice"/>.</summary>
-public enum Seat { Alice = 0, Bob = 1 }
-
 /// <summary>Who answers a seat's decisions.</summary>
 public enum SeatController
 {
@@ -29,9 +24,13 @@ public enum BotPolicy
     Mcts,
 }
 
-/// <summary>One seat of a hosted game.</summary>
+/// <summary>One seat of a hosted game. A seat is known by its index in
+/// <see cref="GameHostOptions.Seats"/> (0 to 4), which is also the turn order (CR 103.1, 800.1);
+/// which index a person or bot sits at is the host's choice, so nothing should assume the viewer is
+/// seat 0.</summary>
 /// <param name="Name">Display name.</param>
-/// <param name="Deck">A name from <see cref="BuiltInDecks.Names"/>; for a bot seat also its archetype.</param>
+/// <param name="Deck">A name from <see cref="BuiltInDecks.Names"/> or, for a format with
+/// commanders, <see cref="BuiltInDecks.CommanderNames"/>; for a bot seat also its archetype.</param>
 /// <param name="Controller">Human (answered through a session) or bot.</param>
 /// <param name="List">An imported list a human seat is dealt instead of <paramref name="Deck"/>
 /// (#185); null for a built-in deck.</param>
@@ -39,22 +38,18 @@ public sealed record SeatOptions(string Name, string Deck, SeatController Contro
                                  PlayableDeck? List = null);
 
 /// <summary>Options for <see cref="GameHost.Start(GameHostOptions)"/>.</summary>
-/// <param name="Alice">The Alice seat.</param>
-/// <param name="Bob">The Bob seat.</param>
+/// <param name="Seats">The table in seat order, 2 to 5 seats (engine #4777).</param>
 /// <param name="Seed">Drives the shuffle, the bots' randomness and who plays first.</param>
 /// <param name="AutoPass">Skip priority windows where passing is a human seat's only action.</param>
 /// <param name="MaxTurns">Turn cap; reaching it ends the game as a draw.</param>
 /// <param name="BotPolicy">Strategy for every bot seat.</param>
-/// <param name="FirstSeat">The seat that plays first, when the players chose one (CR 103.1);
-/// null = decided by the seed.</param>
-public sealed record GameHostOptions(SeatOptions Alice, SeatOptions Bob, int Seed,
+/// <param name="FirstSeat">The index of the seat that plays first, when the players chose one
+/// (CR 103.1); null = decided by the seed.</param>
+public sealed record GameHostOptions(IReadOnlyList<SeatOptions> Seats, int Seed,
                                      bool AutoPass = true, int MaxTurns = 200,
                                      BotPolicy BotPolicy = BotPolicy.Heuristic,
-                                     Seat? FirstSeat = null)
+                                     int? FirstSeat = null)
 {
     /// <summary>The game's format (#183): each seat's deck is checked against it.</summary>
     public MatchFormat Format { get; init; } = MatchFormat.Modern;
-
-    /// <summary>The options of <paramref name="seat"/>.</summary>
-    public SeatOptions For(Seat seat) => seat == Seat.Alice ? Alice : Bob;
 }

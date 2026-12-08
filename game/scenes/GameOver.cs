@@ -80,7 +80,7 @@ public partial class GameOver : Control
             reason = recap.Line;
         var turns = recap?.Turns ?? view.TurnNumber;
         var column = VBox(10,
-            Label($"Turn {turns} · {r.Options.PlayerDeckLabel} against {BuiltInDecks.Label(r.Options.OpponentDeck)}", V.Eyebrow, HorizontalAlignment.Center),
+            Label($"Turn {turns} · {r.Options.PlayerDeckLabel} against {r.Options.Against(BuiltInDecks.Label)}", V.Eyebrow, HorizontalAlignment.Center),
             titleBox,
             Label(reason, V.Line, HorizontalAlignment.Center, wrap: true).MinSize(560, 0));
 
@@ -197,7 +197,7 @@ public partial class GameOver : Control
         var path = $"{dir}/game-{SessionHost.Now:yyyyMMdd-HHmmss}.txt";
         using var f = FileAccess.Open(path, FileAccess.ModeFlags.Write);
         if (f == null) return $"Could not write {path}.";
-        f.StoreLine($"{r.Options.PlayerList?.Name ?? r.Options.PlayerDeck} against {r.Options.OpponentDeck}, seed {r.Options.Seed}: {r.Ended.Outcome}");
+        f.StoreLine($"{r.Options.PlayerList?.Name ?? r.Options.PlayerDeck} against {r.Options.OtherDecksKey}, seed {r.Options.Seed}: {r.Ended.Outcome}");
         if (r.Ended.FaultText is { } fault) f.StoreLine("Fault: " + fault);
         if (r.SafetyNet is { } net) f.StoreLine("Loop safety net: " + net);
         foreach (var e in r.Log) f.StoreLine($"[{e.Seq}] {e.Text}");
