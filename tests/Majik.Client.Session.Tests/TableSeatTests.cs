@@ -11,7 +11,7 @@ namespace Majik.Client.Session.Tests;
 [Collection(EngineSessionCollection.Name)]
 public sealed class TableSeatTests(ITestOutputHelper output)
 {
-    private static MatchFormat Commander => MatchFormat.Find("commander")!;
+    private static MatchFormat Commander => MatchFormat.Commander;
 
     private static string[] BotDecks(int bots) =>
         Enumerable.Range(0, bots).Select(i => BuiltInDecks.CommanderNames[i % BuiltInDecks.CommanderNames.Count]).ToArray();
@@ -149,6 +149,26 @@ public sealed class TableSeatTests(ITestOutputHelper output)
     {
         MatchFormat.Online.Should().NotContain(Commander);
         FluentActions.Invoking(() => TestHost.Listen(new HostSettings("Host", "Burn", Seed: 1) { Format = Commander }))
-            .Should().Throw<ArgumentException>();
+            .Should().Throw<NotSupportedException>().WithMessage("Commander games can't be played online yet.");
+    }
+
+    /// <summary>An imported list (#186) takes its commander into the game (#188).</summary>
+    [Fact]
+    public async Task AnImportedCommanderDeck_IsDealt_WithItsCommanderInTheCommandZone()
+    {
+        const string isamaru = "Isamaru, Hound of Konda";
+        var deck = DeckImport.Check($"Commander\n1 {isamaru}\n\nDeck\n99 Plains").Deck!;
+        var options = LocalGameOptions.With(deck, "Tester", BotDecks(2), seed: 1) with { Format = Commander };
+
+        await using var session = LocalGameSession.Start(options);
+        new SessionProbe(session).NextPrompt();
+
+        var you = session.GetState()!.Players.Single(p => p.Id == session.Host.PlayerId(0));
+        you.Command!.Cards.Select(c => c.Name).Should().Equal(isamaru); // CR 903.6
+        you.Commanders!.Select(c => c.Name).Should().Equal(isamaru);
+
+        // The same list is no Modern deck: the engine refuses a marked commander there.
+        FluentActions.Invoking(() => LocalGameSession.Start(options with { Format = MatchFormat.Modern }))
+            .Should().Throw<IllegalDeckException>();
     }
 }

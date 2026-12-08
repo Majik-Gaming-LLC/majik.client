@@ -530,7 +530,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   / `AllCommanderNames`, for you and the bots; you may import your own, #186), and the panel's title row
   chooses 2 to 5 players (`MatchFormat.SeatCounts`; other formats offer two). At a table one deck is
   every bot's, or "A mix of decks" (`DeckOffer.BotDecks`: the available decks in turn, from one the
-  seed picks). Choices are kept per kind of list (`SessionHost.ChosenDeck`). Gallery 89o-89r. The match
+  seed picks). Choices are kept per kind of list (`SessionHost.ChosenDeck`). Gallery 89o-89s. The match
   screen's Commander display (command zone, tax, commander damage) is #187. Tab ring: search, chips, visible
   tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
   Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.

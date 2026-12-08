@@ -306,10 +306,15 @@ public partial class Gallery : Node
         // #186: a Commander deck. Scripted verdicts in the engine's words: a list with no commander
         // section asks for one; a pair with a card outside its colour identity says which; the kept
         // deck is the first tile and its view puts the commander first.
-        void Commander(DeckImportResult? held)
+        void CommanderFormat()
         {
             Decks(Whole);
+            Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.AllCommanderNames.Select(d => DeckAvailability.Whole(d, 100)).ToList();
             host.Format = MatchFormat.Commander;
+        }
+        void Commander(DeckImportResult? held)
+        {
+            CommanderFormat();
             host.ImportText = string.Join('\n', "98 Mountain", "1 Rograkh, Son of Rohgahh", "1 Prava of the Steel Legion");
             if (held == null) return;
             host.ImportedCommander = held;
@@ -332,9 +337,7 @@ public partial class Gallery : Node
         // a mix of decks and each bot as a first player (five seats is the panel at its fullest).
         void Table(int seats, int? first = null)
         {
-            Decks(Whole);
-            Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.AllCommanderNames.Select(d => DeckAvailability.Whole(d, 100)).ToList();
-            host.Format = MatchFormat.Commander;
+            CommanderFormat();
             host.ChosenDeck = "AureliaAggro";
             host.ChosenBotDeck = "TasigurValue";
             host.RandomBot = seats > 2;
@@ -345,6 +348,13 @@ public partial class Gallery : Node
         _ends.Add(("89p-deck-select-commander-table", Screens.DeckSelect, () => Table(4), null));
         _ends.Add(("89q-deck-select-commander-five", Screens.DeckSelect, () => Table(5, first: 4), null));
         _ends.Add(("89r-deck-select-commander-bots", Screens.DeckSelect, () => Table(4), n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
+        // The panel at its fullest: five players and a held pair the format refuses.
+        _ends.Add(("89s-deck-select-commander-refused", Screens.DeckSelect, () =>
+        {
+            Commander(ScriptedCommander(marked: 2));
+            host.TableSize = 5;
+            host.RandomBot = true;
+        }, null));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 

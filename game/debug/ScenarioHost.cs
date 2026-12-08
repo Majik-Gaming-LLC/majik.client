@@ -202,7 +202,6 @@ public partial class ScenarioHost : Node
     {
         "hello" => Ok(new JsonObject { ["screen"] = ScreenName() }),
         "start" => Start(op),
-        "deck-select" => OpenDeckSelect(op),
         "board" => Board(op),
         "decks" => Decks(op),
         "type" => Type(op),
@@ -227,12 +226,18 @@ public partial class ScenarioHost : Node
     };
 
     /// <summary>A fresh deck select against the bot, as the main menu opens it: nothing imported,
-    /// Modern, the engine's own decks and checks.</summary>
+    /// Modern, two players, the engine's own decks and checks. <c>seed</c> fills the seed box, so a
+    /// game started from it replays.</summary>
     private JsonObject? Decks(Op op)
     {
         if (op.Stage == 0)
         {
             var host = SessionHost.Instance;
+            host.EndMatch();
+            _commands.Clear();
+            _actions.Clear();
+            host.TableSize = 2;
+            host.FirstSeat = null;
             host.ImportedDeck = null;
             host.ImportedCommander = null;
             host.UseImported = false;
@@ -246,7 +251,10 @@ public partial class ScenarioHost : Node
             return null;
         }
         if (Elapsed(op) > 60) return Fail("deck select did not come up within 60 s");
-        return op.Frames >= 3 && GetTree().CurrentScene is Scenes.DeckSelect { Settled: true } ? Ok() : null;
+        // A couple of frames, so the scene that was there is gone and the new one is laid out.
+        if (op.Frames < 3 || GetTree().CurrentScene is not Scenes.DeckSelect { Settled: true } screen) return null;
+        screen.SeedBox.Text = ((int?)op.Req["seed"] ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Ok();
     }
 
     /// <summary>Key events into the focused text box, as a player types or pastes; <c>replace</c>
@@ -291,34 +299,6 @@ public partial class ScenarioHost : Node
     }
 
     private string ScreenName() => GetTree().CurrentScene?.GetType().Name ?? "";
-
-    /// <summary>Deck select for a game against bots, as a new player finds it (Modern, two
-    /// players, nobody chosen to go first), with the seed typed in; the test then clicks its way
-    /// to a game (#188).</summary>
-    private JsonObject? OpenDeckSelect(Op op)
-    {
-        var host = SessionHost.Instance;
-        if (op.Stage == 0)
-        {
-            host.EndMatch();
-            _commands.Clear();
-            _actions.Clear();
-            host.DeckMode = DeckSelectMode.Bot;
-            host.Format = MatchFormat.Modern;
-            host.TableSize = 2;
-            host.FirstSeat = null;
-            host.UseImported = false;
-            host.GoTo(Screens.DeckSelect);
-            op.Stage = 1;
-            op.Frames = 0;
-            return null;
-        }
-        // A couple of frames, so the scene that was there is gone and the new one is laid out.
-        if (op.Frames < 3 || GetTree().CurrentScene is not Scenes.DeckSelect { Loaded: true } screen)
-            return Elapsed(op) < 30 ? null : Fail("deck select did not open");
-        screen.SeedBox.Text = ((int?)op.Req["seed"] ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return Ok();
-    }
 
     /// <summary>A seeded local game, started as Deck select's Start button does. A seed replays the
     /// same game (the bot's search is bounded by work, not time, engine #3906); the request's

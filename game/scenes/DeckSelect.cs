@@ -60,6 +60,7 @@ public partial class DeckSelect : Control
     private IReadOnlyList<DeckAvailability> _decks = [];
     private Label _notice = null!;
     private VBoxContainer _panelRows = null!;
+    private Control _youDivider = null!, _botDivider = null!, _seedRow = null!;
     private Button _import = null!;
     private Button _format = null!;
     private IllegalInFormat? _importedIllegal;
@@ -171,11 +172,13 @@ public partial class DeckSelect : Control
         var botBox = VBox(4, _botHeading, _botDeck, _botFacts, Margin(HBox(8, _change, _random), 0, 4, 0, 0));
         var botDivider = Divider();
         var firstBox = VBox(8, Label("Who goes first", V.Muted), _first);
-        var seedBox = HBox(10, Label("Seed", V.Muted), _seed);
+        var seedBox = _seedRow = HBox(10, Label("Seed", V.Muted), _seed);
+        _youDivider = Divider();
+        _botDivider = botDivider;
         _panelRows = VBox(Tokens.DeckPanelGap,
             HBox(8, _panelTitle, _seatRow),
             VBox(4, Label("You play", V.Muted), _yourDeck, _yourFacts, _yourCounts, _yourCurve, Margin(HBox(12, _viewList, _yourRefused), 0, 4, 0, 0)),
-            Divider(),
+            _youDivider,
             botBox,
             botDivider,
             firstBox,
@@ -564,7 +567,7 @@ public partial class DeckSelect : Control
         {
             _yourDeck.Text = commander.Name;
             _yourFacts.Set(commander.CommanderColours, commander.Format.Name);
-            _yourCounts.Text = $"{CommanderCopy.Names(commander)}\n{_importedSummary?.CountsLine}";
+            _yourCounts.Text = tight ? CommanderCopy.Names(commander) : $"{CommanderCopy.Names(commander)}\n{_importedSummary?.CountsLine}";
             _yourCurve.Set(tight ? null : _importedSummary?.Curve);
             ShowMark(_importedIllegal, _importedRefused);
         }
@@ -612,6 +615,13 @@ public partial class DeckSelect : Control
         _notice.Text = notice;
         _notice.Visible = notice.Length > 0;
         _panelRows.AddThemeConstantOverride("separation", tight ? Tokens.DeckPanelGapShort : Tokens.DeckPanelGap);
+        // A short window with the player count has no height for everything: the dividers give way
+        // too, and while Start is blocked the seed does (there is no game to seed). Start and Back
+        // stay on screen at five players with the longest reason (gallery 89s).
+        var squeezed = tight && ChoosesSeats;
+        _youDivider.Visible = !squeezed;
+        _botDivider.Visible = !squeezed && !ForOnline;
+        _seedRow.Visible = !ForOnline && !(squeezed && plan.Blocked != null);
         _start.Disabled = !plan.CanStart;
         _viewList.Disabled = !Imported && Host.ChosenDeck == null;
         _change.Disabled = _random.Disabled = !any;

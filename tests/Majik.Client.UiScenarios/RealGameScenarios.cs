@@ -237,7 +237,7 @@ public sealed class RealGameScenarios(ClientProcess client, ITestOutputHelper ou
     [UiScenarioFact]
     public void FourSeatCommander_AgainstThreeBots_ReachesTheFirstTurn()
     {
-        using var app = ClientApp.LaunchAtDeckSelect(Client, seed: 1);
+        using var app = Launch(new ScenarioOptions { DeckSelect = true });
         app.Button("Format: Modern").Click();
         app.Button("Commander").Click();
         app.Button("4").Click();

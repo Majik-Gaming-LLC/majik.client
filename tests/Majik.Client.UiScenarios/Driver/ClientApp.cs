@@ -105,7 +105,7 @@ public sealed class ClientApp : IDisposable
         var app = new ClientApp(process, test);
         app.Call("setting", new JsonObject { ["name"] = "autoPayMana", ["value"] = options.AutoPayMana });
         if (options.DeckSelect)
-            app.Call("decks", timeout: TimeSpan.FromSeconds(90));
+            app.Call("decks", new JsonObject { ["seed"] = options.Seed }, TimeSpan.FromSeconds(90));
         else if (options.Board != null)
             app.Call("board", new JsonObject { ["name"] = options.Board }, TimeSpan.FromSeconds(20));
         else
@@ -115,18 +115,6 @@ public sealed class ClientApp : IDisposable
         }
         app.WaitFor("idle", 60);
         app._seenPrompt = app.State.PromptSeq;
-        return app;
-    }
-
-    /// <summary>Deck select for a game against bots, with <paramref name="seed"/> typed in: the
-    /// test clicks its way to the game.</summary>
-    public static ClientApp LaunchAtDeckSelect(ClientProcess process, int seed, [CallerMemberName] string test = "")
-    {
-        ArgumentNullException.ThrowIfNull(process);
-        process.EnsureStarted("1440x900");
-        var app = new ClientApp(process, test);
-        app.Call("setting", new JsonObject { ["name"] = "autoPayMana", ["value"] = true });
-        app.Call("deck-select", new JsonObject { ["seed"] = seed }, TimeSpan.FromSeconds(45));
         return app;
     }
 

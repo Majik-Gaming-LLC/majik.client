@@ -12,7 +12,6 @@ public sealed class DeckScenarios(ClientProcess client, ITestOutputHelper output
     private const string Isamaru = "Isamaru, Hound of Konda";
     private const string Rograkh = "Rograkh, Son of Rohgahh";
     private const string Prava = "Prava of the Steel Legion";
-    private const string NoGame = "Commander games can't be started yet.";
 
     private ClientApp Import(string list, [System.Runtime.CompilerServices.CallerMemberName] string test = "")
     {
@@ -27,7 +26,7 @@ public sealed class DeckScenarios(ClientProcess client, ITestOutputHelper output
     private static string Screen(ClientApp app) => string.Join('\n', app.Texts);
 
     [UiScenarioFact]
-    public void ImportALegalCommanderList_KeepsIt_WithTheCommanderFirst()
+    public void ImportALegalCommanderList_ChoosesCommander_AndStartsAGameWithIt()
     {
         using var app = Import($"Commander\n1 {Isamaru}\n\nDeck\n99 Plains");
 
@@ -36,8 +35,9 @@ public sealed class DeckScenarios(ClientProcess client, ITestOutputHelper output
         app.Button("Use this deck").Click();
         app.WaitUntilIdle();
 
-        Screen(app).Should().Contain(Isamaru).And.Contain(NoGame);
-        app.Button("Start game").Should().BeDisabled();
+        // The deck is a Commander deck, so the format follows it (#188).
+        Screen(app).Should().Contain(Isamaru).And.Contain("Players");
+        app.Button("Format: Commander").Should().Exist();
         app.Button("View deck list").Click();
         app.WaitUntilIdle();
 
@@ -46,6 +46,17 @@ public sealed class DeckScenarios(ClientProcess client, ITestOutputHelper output
         view.Should().Contain("Colour identity");
         view.Last(t => t.Contains("99  Plains", StringComparison.Ordinal)).Should().StartWith($"1  {Isamaru}", "the commander is listed first");
         app.Layout.ShouldBeClean();
+
+        app.Keyboard.Escape();
+        app.WaitUntilIdle();
+        app.Button("3").Click();
+        app.Button("Me").Click();
+        app.Button("Start game").Click();
+        app.WaitForScreen("Match", 90);
+        app.Mulligan.Keep();
+        var game = app.WaitUntilIdle(60);
+        game.Players.Should().Be(3);
+        game.You.Life.Should().Be(40); // CR 903.7
     }
 
     [UiScenarioFact]
