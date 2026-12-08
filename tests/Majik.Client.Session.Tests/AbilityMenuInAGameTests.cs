@@ -1,4 +1,3 @@
-using System.Reflection;
 using Majik.Client.Presentation.Cards;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
@@ -7,7 +6,6 @@ using Majik.Client.Ui.Interaction;
 using Majik.Core.Api;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
-using Majik.Core.Cards;
 using Majik.Core.Players;
 using Majik.Core.Zones;
 using Xunit.Abstractions;
@@ -116,27 +114,8 @@ public sealed class AbilityMenuInAGameTests(ITestOutputHelper output)
         gristRows.Single(r => !r.Enabled).Should().Match<AbilityMenuRow>(r => r.Cost == "−5" && r.Reason == "Not enough loyalty");
     }
 
-    // A starting position (the engine harness's StartingPosition, through reflection: its members are
-    // internal to the engine): the card leaves the library and is placed, not moved, so nothing
-    // triggers; a permanent is under Alice's control and not summoning sick.
-    private static void Place(GameFacade facade, Player p, string name, ZoneType to)
-    {
-        var card = p.Zones.Library.GetCards().First(c => c.Name == name);
-        p.Zones.Library.RemoveCard(card);
-        const BindingFlags Any = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        if (to == ZoneType.Battlefield) typeof(Card).GetProperty("Controller", Any)!.SetValue(card, p);
-        typeof(Card).GetMethod("BeginCommit", Any)!.Invoke(card, null);
-        try
-        {
-            var zone = p.Zones.GetZone(to);
-            zone.GetType().GetMethod("Place", Any, [typeof(ICard), typeof(int?)])!.Invoke(zone, [card, null]);
-        }
-        finally { typeof(Card).GetMethod("EndCommit", Any)!.Invoke(card, null); }
-        if (to == ZoneType.Battlefield && card is Permanent permanent)
-        {
-            typeof(Permanent).GetMethod("MarkEnteredBattlefield", Any)!.Invoke(permanent, null);
-            typeof(Permanent).GetProperty("HasSummoningSickness", Any)!.SetValue(permanent, false);
-        }
-        facade.Triggers.BindCard(card);
-    }
+    // A starting position: the engine places the card from the library as if it had got there on an
+    // earlier turn, so nothing triggers and a permanent is not summoning sick (GameFacade.Place).
+    private static void Place(GameFacade facade, Player p, string name, ZoneType to) =>
+        facade.Place(p, p.Zones.Library.GetCards().First(c => c.Name == name), to);
 }
