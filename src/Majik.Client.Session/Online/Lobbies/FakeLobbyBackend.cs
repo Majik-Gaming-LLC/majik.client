@@ -35,6 +35,12 @@ public sealed class FakeLobbyNetwork
     /// <summary>When true every call fails as if the service could not be reached.</summary>
     public bool Unreachable { get; set; }
 
+    /// <summary>When true every kick fails as if the service did not answer it.</summary>
+    public bool FailKicks { get; set; }
+
+    /// <summary>When true nobody is told of a join (a lost notice).</summary>
+    public bool DropJoinNotices { get; set; }
+
     /// <summary>A new logged-in user ("user-1", "user-2", ...).</summary>
     public FakeLobbyBackend NewUser()
     {
@@ -109,6 +115,7 @@ public sealed class FakeLobbyNetwork
 
     private void Announce(Entry lobby, string joined)
     {
+        if (DropJoinNotices) return;
         foreach (var member in lobby.Members)
             if (member != joined && _users.TryGetValue(member, out var backend)) backend.Joins.Writer.TryWrite((lobby.Id, joined));
     }
@@ -153,6 +160,7 @@ public sealed class FakeLobbyNetwork
     internal void Kick(string user, string lobbyId, string member)
     {
         Check();
+        if (FailKicks) throw new IOException("The kick was not answered.");
         lock (_lock)
         {
             var lobby = Owned(user, lobbyId);
@@ -347,6 +355,9 @@ public sealed class FakeLobbyBackend : ILobbyBackend
     public Task LeaveAsync(string lobbyId, CancellationToken ct) => Run(() => _network.Leave(LocalUserId, lobbyId), ct);
 
     public IReadOnlyCollection<string> Members(string lobbyId) => _network.Members(lobbyId);
+
+    /// <summary>Nothing to re-read: <see cref="Members"/> is the service's own list here.</summary>
+    public Task LookForMemberAsync(string lobbyId, string userId, CancellationToken ct) => Task.CompletedTask;
 
     public Task<IReadOnlyList<LobbyListing>> SearchAsync(string bucket, CancellationToken ct) => Run(() => _network.Search(bucket), ct);
 

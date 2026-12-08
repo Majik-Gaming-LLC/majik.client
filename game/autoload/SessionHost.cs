@@ -449,7 +449,7 @@ public partial class SessionHost : Node
             var b = await backend.ConfigureAwait(false)
                 ?? throw new OnlineConnectException(OnlineServices.UnavailableReason ?? OnlineCopy.EpicUnreachable);
             LobbyHostTransport transport;
-            try { transport = await LobbyHostTransport.CreateAsync(b, v, name, code, TimeProvider.System, stop.Token).ConfigureAwait(false); }
+            try { transport = await LobbyHostTransport.CreateAsync(b, v, name, code, TimeProvider.System, stop.Token, line => GD.PrintErr(line)).ConfigureAwait(false); }
             catch (ArgumentException ex) { throw new OnlineConnectException(OnlineCopy.NameNeeded, ex); }
             catch (Exception ex) when (ex is not OperationCanceledException) { throw new OnlineConnectException(OnlineCopy.EpicUnreachable, ex); }
             return OnlineHost.Start(new HostSettings(name, deck, Code: transport.Invite.Code) { Format = format }, transport);
