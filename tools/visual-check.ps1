@@ -115,6 +115,7 @@ if ($DesignReview) {
     }
     & $tool design-review --dir $dr | Write-Host
     foreach ($p in $shutdownProblems) { Write-Host "  failed: $p" -ForegroundColor Red }
+    if ($shutdownProblems.Count -gt 0 -and $worst -eq 0) { $worst = 97 }
     Write-Host ("design review: {0:n0} s, worst exit {1}; folder {2}" -f ((Get-Date) - $start).TotalSeconds, $worst, $dr)
     exit $worst
 }
@@ -249,8 +250,11 @@ Step 'review pack' {
     $LASTEXITCODE
 }
 
+# A crash's exit code is negative, so a step that keeps the largest of several runs' codes can pass
+# over it: a shutdown problem fails the check on its own.
+$passed = $failed.Count -eq 0 -and $shutdownProblems.Count -eq 0
 Write-Host ''
-Write-Host "visual check ($tier): $(if ($failed.Count -eq 0) { 'PASSED' } else { 'FAILED' })" -ForegroundColor $(if ($failed.Count -eq 0) { 'Green' } else { 'Red' })
+Write-Host "visual check ($tier): $(if ($passed) { 'PASSED' } else { 'FAILED' })" -ForegroundColor $(if ($passed) { 'Green' } else { 'Red' })
 foreach ($f in $failed) { Write-Host "  failed: $f" -ForegroundColor Red }
 foreach ($p in $shutdownProblems) { Write-Host "  failed: $p" -ForegroundColor Red }
 # A warning, not a failure: the person's foreground window changed while a run was going (the
@@ -260,4 +264,4 @@ $fg = Get-ChildItem $art -Recurse -Include *.log, *.txt -ErrorAction SilentlyCon
 foreach ($w in $fg) { Write-Host "  warning: $($w.Filename): $($w.Line)" -ForegroundColor Yellow }
 foreach ($k in $timings.Keys) { Write-Host ("  {0,-34} {1,7} s" -f $k, $timings[$k]) }
 Write-Host "report: $art\report.html"
-exit $(if ($failed.Count -eq 0) { 0 } else { 1 })
+exit $(if ($passed) { 0 } else { 1 })

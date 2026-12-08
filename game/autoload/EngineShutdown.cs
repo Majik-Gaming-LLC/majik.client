@@ -22,12 +22,24 @@ internal static class EngineShutdown
         foreach (var node in host.GetChildren()) node.Free();
     }
 
-    /// <summary>Finalize everything that is garbage now, while the engine can still take the release.</summary>
+    /// <summary>Finalize everything that is garbage now, while the engine can still take the release.
+    /// Releasing one resource can drop the engine's last hold on another (a style box's texture),
+    /// whose wrapper is garbage only at the next collection: so collect and wait until a collection
+    /// finds nothing. Bounded, so a finalizer that never returns cannot keep a closed game running.</summary>
     public static void RunFinalizers()
     {
-        GC.Collect();
-        GC.WaitForPendingFinalizers();
-        GC.Collect();
+        var release = new Thread(() =>
+        {
+            for (var round = 0; round < 8; round++)
+            {
+                GC.Collect();
+                var found = GC.GetGCMemoryInfo().FinalizationPendingCount;
+                GC.WaitForPendingFinalizers();
+                if (found == 0) break;
+            }
+        }) { IsBackground = true };
+        release.Start();
+        if (!release.Join(TimeSpan.FromSeconds(5))) GD.PushWarning("[shutdown] finalizers did not finish within 5 s; exiting anyway.");
     }
 
     // The check (scripted runs). Left to chance, a leftover wrapper is usually finalized in time and
