@@ -52,7 +52,7 @@ public sealed record ImportReport(string Counts, string Verdict, bool CanUse, IR
         if (result.Format.HasCommander)
         {
             if (result.Unreadable.Count > 0) return "Fix the lines that were not understood and check the list again.";
-            if (result.Deck != null) return $"A legal {result.Format.Name} deck, and every card can be played. {result.Format.WhyNoGame}";
+            if (result.Deck != null) return $"A legal {result.Format.Name} deck, and every card can be played.";
             return result.Illegalities.Count > 0 ? $"Not a legal {result.Format.Name} deck yet."
                 : $"A legal {result.Format.Name} deck, but {refused} of {total} cards can't be played yet.";
         }

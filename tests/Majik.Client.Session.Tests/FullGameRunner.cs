@@ -35,7 +35,7 @@ internal static class FullGameRunner
         SessionMessage? lastMessage = null;
 
         FullGameFailure Fail(string what, PromptDto? prompt = null) => new(
-            $"{options.PlayerDeck} vs {options.OpponentDeck} seed {options.Seed}, turn {turn}, after {prompts} prompts: {what}" +
+            $"{options.PlayerDeck} vs {options.OtherDecksKey} seed {options.Seed}, turn {turn}, after {prompts} prompts: {what}" +
             ((prompt ?? lastPrompt) is { } p ? $"\nprompt: {JsonSerializer.Serialize(p, Json)}" : ""));
 
         while (true)

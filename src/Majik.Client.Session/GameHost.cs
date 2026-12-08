@@ -3,27 +3,26 @@ using Majik.Core.Api;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 using Majik.Core.Events;
+using Majik.Core.Game;
 
 namespace Majik.Client.Session;
 
 /// <summary>Test-only seams into <see cref="GameHost"/>.</summary>
 /// <param name="ConfigureFacade">Runs after the facade is built and subscribed, before the engine starts.</param>
 /// <param name="OnEngineCallback">Runs at the top of every engine callback (prompt or event).</param>
-/// <param name="AliceDeckCards">Replaces the Alice seat's built-in deck with this card list (no sideboard).</param>
-/// <param name="BobDeckCards">Replaces the Bob seat's built-in deck with this card list (no sideboard);
-/// a bot seat keeps its deck name for its strategy.</param>
+/// <param name="DeckCards">By seat index: replaces that seat's built-in deck with this card list (no
+/// sideboard, no commanders); a bot seat keeps its deck name for its strategy.</param>
 internal sealed record SessionTestHooks(
     Action<GameFacade>? ConfigureFacade = null,
     Action? OnEngineCallback = null,
-    IReadOnlyList<string>? AliceDeckCards = null,
-    IReadOnlyList<string>? BobDeckCards = null);
+    IReadOnlyDictionary<int, IReadOnlyList<string>>? DeckCards = null);
 
 /// <summary>
 /// Owns one engine game: the <see cref="GameFacade"/>, the background task running it, fault
-/// routing and disposal. Seat-agnostic: each seat is a human (driven through the
-/// <see cref="IGameSession"/> from <see cref="SessionFor"/>) or a bot. The local M1 game is one
-/// human and one bot (<see cref="LocalGameSession"/>); a player-hosted online game (M2) is two
-/// human seats, one of them forwarded to the guest.
+/// routing and disposal. A table is a list of 2 to 5 seats, each known by its index and each a
+/// human (driven through the <see cref="IGameSession"/> from <see cref="SessionFor"/>) or a bot.
+/// A local game is one human and 1 to 4 bots (<see cref="LocalGameSession"/>); a player-hosted
+/// online game is two human seats, one of them forwarded to the guest.
 /// <list type="bullet">
 /// <item>Human seats keep the facade's default <c>RemoteAgent</c>, so prompts, commands, state and
 ///   events are the same DTOs the server sends over SignalR. Bot seats get a
@@ -44,8 +43,9 @@ public sealed class GameHost : IAsyncDisposable
     private readonly GameFacade _facade;
     private readonly GameHostOptions _options;
     private readonly SessionTestHooks _hooks;
-    private readonly SeatSession?[] _sessions = new SeatSession?[2];  // by Seat; null = bot seat
-    private readonly BotPlayerAgent?[] _bots = new BotPlayerAgent?[2];
+    private readonly SeatSession?[] _sessions;  // by seat index; null = bot seat
+    private readonly BotPlayerAgent?[] _bots;
+    private readonly Guid[] _playerIds;         // by seat index
     private readonly CancellationTokenSource _cts = new();
     private readonly List<IDisposable> _subscriptions = new();
     private readonly object _submitGate = new();  // one facade submit at a time
@@ -57,24 +57,30 @@ public sealed class GameHost : IAsyncDisposable
         _facade = facade;
         _options = options;
         _hooks = hooks;
+        _playerIds = facade.SeatsAsSetUp.Select(p => p.Id).ToArray();
+        _sessions = new SeatSession?[_playerIds.Length];
+        _bots = new BotPlayerAgent?[_playerIds.Length];
     }
 
     /// <summary>The background task running the engine. Completes after the game ends, is
     /// conceded, the host is disposed, or the engine faults; it never faults itself.</summary>
     internal Task EngineTask => _engineTask;
 
-    /// <summary>Engine player id of <paramref name="seat"/>.</summary>
-    public Guid PlayerId(Seat seat) => seat == Seat.Alice ? _facade.Alice.Id : _facade.Bob.Id;
+    /// <summary>How many seats the table has.</summary>
+    public int SeatCount => _playerIds.Length;
+
+    /// <summary>Engine player id of the seat at index <paramref name="seat"/>.</summary>
+    public Guid PlayerId(int seat) => _playerIds[seat];
 
     /// <summary>The session of a human seat. Every call for the same seat returns the same session.</summary>
     /// <exception cref="ArgumentException"><paramref name="seat"/> is a bot seat.</exception>
-    public IGameSession SessionFor(Seat seat) => Seated(seat);
+    public IGameSession SessionFor(int seat) => Seated(seat);
 
-    internal SeatSession Seated(Seat seat) =>
-        _sessions[(int)seat] ?? throw new ArgumentException($"Seat {seat} is played by the bot; it has no session.", nameof(seat));
+    internal SeatSession Seated(int seat) =>
+        _sessions[seat] ?? throw new ArgumentException($"Seat {seat} is played by the bot; it has no session.", nameof(seat));
 
     /// <summary>The bot agent on <paramref name="seat"/>, or null for a human seat (test seam).</summary>
-    internal BotPlayerAgent? BotOn(Seat seat) => _bots[(int)seat];
+    internal BotPlayerAgent? BotOn(int seat) => _bots[seat];
 
     /// <summary>The engine's strategy name for <paramref name="policy"/> (<c>BotConfig.Strategy</c>).</summary>
     internal static string StrategyFor(BotPolicy policy) => policy switch
@@ -92,83 +98,106 @@ public sealed class GameHost : IAsyncDisposable
 
     /// <summary>The one place a bot seat's agent is built: the engine's <c>BotSeat.Create</c>, the
     /// same construction as the engine's full-game gate (engine #3849 / #3906, majik.client#45).</summary>
-    private static BotPlayerAgent CreateBot(Majik.Core.Players.Player player, GameHostOptions o, Seat seat) =>
-        BotSeat.Create(player, o.For(seat).Deck, o.Seed, StrategyFor(o.BotPolicy));
+    private static BotPlayerAgent CreateBot(Majik.Core.Players.Player player, GameHostOptions o, int seat) =>
+        BotSeat.Create(player, o.Seats[seat].Deck, o.Seed, StrategyFor(o.BotPolicy));
 
-    /// <summary>Seat that plays first (0 = Alice, 1 = Bob) when no one chose: the engine's coin flip
-    /// for the seed (<c>BotSeat.FirstPlayerSlot</c>), so a seed starts the same game as in the
-    /// engine's gate.</summary>
-    internal static int FirstPlayerSlot(int seed) => BotSeat.FirstPlayerSlot(seed);
+    /// <summary>The seat that plays first when no one chose: the seed's draw over the seats
+    /// (CR 103.1). At two seats it is the engine's coin flip (<c>BotSeat.FirstPlayerSlot</c>, which
+    /// draws between two only), so a seed starts the same game as in the engine's gate.</summary>
+    internal static int FirstPlayerSlot(int seed, int seats = GameFacade.MinSeats) => new System.Random(seed).Next(seats);
 
-    /// <summary>Seat that plays first: the chosen one, else the seed's coin flip (CR 103.1).</summary>
-    internal static int StartingSlot(Seat? chosen, int seed) => chosen is { } seat ? (int)seat : FirstPlayerSlot(seed);
+    /// <summary>Seat that plays first: the chosen one, else the seed's draw (CR 103.1).</summary>
+    internal static int StartingSlot(int? chosen, int seed, int seats = GameFacade.MinSeats) => chosen ?? FirstPlayerSlot(seed, seats);
 
-    private static IReadOnlyList<Majik.Core.Cards.ICard> MainDeckFor(Majik.Core.CardData.ICardRepository repo, SeatOptions seat) =>
-        seat.List is { } list ? BuiltInDecks.BuildCards(repo, list.Name, list.Main) : BuiltInDecks.BuildMain(repo, seat.Deck);
+    // What a seat is dealt: card names, one per copy, with the sideboard and the names the list
+    // marks as commanders (CR 903.3). An imported list marks none yet (#186).
+    private static (string List, IReadOnlyList<string> Main, IReadOnlyList<string> Sideboard, IReadOnlyList<string> Commanders)
+        DeckFor(SeatOptions seat) =>
+        seat.List is { } list
+            ? (list.Name, list.Main, list.Sideboard, list.Commanders)
+            : (seat.Deck, BuiltInDecks.GetCardNames(seat.Deck), BuiltInDecks.GetSideboardNames(seat.Deck),
+                BuiltInDecks.GetCommanderNames(seat.Deck));
 
-    private static IReadOnlyList<Majik.Core.Cards.ICard> SideboardFor(Majik.Core.CardData.ICardRepository repo, SeatOptions seat) =>
-        seat.List is { } list ? BuiltInDecks.BuildCards(repo, list.Name, list.Sideboard) : BuiltInDecks.BuildSideboard(repo, seat.Deck);
+    // The engine's setup of one seat: the shells in list order, the commanders among them (the
+    // same objects, CR 903.6).
+    private static SeatSetup SetupFor(Majik.Core.CardData.ICardRepository repo, SeatOptions seat,
+        IReadOnlyList<string>? custom)
+    {
+        if (custom != null) return new SeatSetup(seat.Name, BuiltInDecks.BuildCards(repo, "(custom)", custom));
+        var deck = DeckFor(seat);
+        var cards = BuiltInDecks.BuildCards(repo, deck.List, deck.Main);
+        return new SeatSetup(seat.Name, cards)
+        {
+            Commanders = deck.Commanders.Select(name => (Majik.Core.Cards.ICard)cards[IndexOf(deck.Main, name)]).ToList(),
+        };
+    }
 
-    /// <summary>Build both decks, create the game and start the engine on a background task.
+    private static int IndexOf(IReadOnlyList<string> names, string name)
+    {
+        for (var i = 0; i < names.Count; i++)
+            if (string.Equals(names[i], name, StringComparison.Ordinal)) return i;
+        throw new InvalidOperationException($"The commander '{name}' is not a card of its deck (CR 903.3).");
+    }
+
+    /// <summary>Build every seat's deck, create the game and start the engine on a background task.
     /// Returns once the engine task is scheduled; each human seat's first message is its
     /// mulligan prompt (possibly preceded by events).</summary>
-    /// <exception cref="ArgumentException">Unknown deck name.</exception>
+    /// <exception cref="ArgumentException">Unknown deck name, or too few or too many seats.</exception>
     /// <exception cref="IllegalDeckException">A seat's deck or sideboard is illegal in the format.</exception>
-    /// <exception cref="NotSupportedException">No game can be started in the format yet
-    /// (<see cref="MatchFormat.WhyNoGame"/>).</exception>
-    /// <exception cref="InvalidOperationException">A deck card is missing from the pool or the deck is too small.</exception>
+    /// <exception cref="InvalidOperationException">A deck card is missing from the pool.</exception>
     public static GameHost Start(GameHostOptions options) => Start(options, new SessionTestHooks());
 
     internal static GameHost Start(GameHostOptions o, SessionTestHooks hooks)
     {
         ArgumentNullException.ThrowIfNull(o);
         ArgumentNullException.ThrowIfNull(hooks);
-        ArgumentNullException.ThrowIfNull(o.Alice);
-        ArgumentNullException.ThrowIfNull(o.Bob);
-        ArgumentException.ThrowIfNullOrWhiteSpace(o.Alice.Name);
-        ArgumentException.ThrowIfNullOrWhiteSpace(o.Bob.Name);
+        ArgumentNullException.ThrowIfNull(o.Seats);
+        if (o.Seats.Count is < GameFacade.MinSeats or > GameFacade.MaxSeats)
+            throw new ArgumentException($"A table seats {GameFacade.MinSeats} to {GameFacade.MaxSeats} players, not {o.Seats.Count}.", nameof(o));
+        foreach (var seat in o.Seats)
+        {
+            ArgumentNullException.ThrowIfNull(seat);
+            ArgumentException.ThrowIfNullOrWhiteSpace(seat.Name);
+        }
         if (o.MaxTurns < 1) throw new ArgumentOutOfRangeException(nameof(o), "MaxTurns must be at least 1.");
         if (!Enum.IsDefined(o.BotPolicy)) throw new ArgumentOutOfRangeException(nameof(o), o.BotPolicy, "Unknown bot policy.");
-        if (o.Format.WhyNoGame is { } noGame) throw new NotSupportedException(noGame);
-        if (new[] { o.Alice, o.Bob }.Any(s => s is { Controller: SeatController.Bot, List: not null }))
+        if (o.FirstSeat is { } first && (first < 0 || first >= o.Seats.Count))
+            throw new ArgumentOutOfRangeException(nameof(o), first, "No seat has that index.");
+        if (o.Seats.Any(s => s is { Controller: SeatController.Bot, List: not null }))
             throw new ArgumentException("A bot plays a built-in deck: its deck name is its archetype.", nameof(o));
 
-        // CR 100.2 — the engine's deck check, before any game is built (the facade checks no deck).
-        // A card the engine cannot play yet is not a matter of format and does not stop a game here.
-        if (hooks.AliceDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Alice, o.Format);
-        if (hooks.BobDeckCards == null) IllegalDeckException.ThrowIfIllegal(o.Bob, o.Format);
+        IReadOnlyList<string>? Custom(int seat) => hooks.DeckCards?.GetValueOrDefault(seat);
+
+        // CR 100.2, 903.5 — the engine's deck check, before any game is built (the facade checks no
+        // deck). A card the engine cannot play yet is not a matter of format and does not stop a
+        // game here.
+        for (var i = 0; i < o.Seats.Count; i++)
+            if (Custom(i) == null) IllegalDeckException.ThrowIfIllegal(o.Seats[i], o.Format);
 
         var repo = CardPool.Value;
-        var facade = GameFacade.Create(
-            aliceName: o.Alice.Name,
-            bobName: o.Bob.Name,
-            aliceDeck: hooks.AliceDeckCards is { } custom
-                ? BuiltInDecks.BuildCards(repo, "(custom)", custom)
-                : MainDeckFor(repo, o.Alice),
-            bobDeck: hooks.BobDeckCards is { } customBob
-                ? BuiltInDecks.BuildCards(repo, "(custom)", customBob)
-                : MainDeckFor(repo, o.Bob),
-            cardRepo: repo,
-            format: o.Format.Engine);
-        if (hooks.AliceDeckCards == null)
-            facade.PopulateSideboard(facade.Alice, SideboardFor(repo, o.Alice));
-        if (hooks.BobDeckCards == null)
-            facade.PopulateSideboard(facade.Bob, SideboardFor(repo, o.Bob));
+        var setups = o.Seats.Select((seat, i) => SetupFor(repo, seat, Custom(i))).ToList();
+        var facade = GameFacade.Create(new GameSetup(setups, repo, new GameOptions { Format = o.Format.Engine }));
 
         var host = new GameHost(facade, o, hooks);
-        foreach (var seat in new[] { Seat.Alice, Seat.Bob })
+        // Sideboards after every deck is built, in seat order: the order that fixes a replay's ids.
+        for (var i = 0; i < o.Seats.Count; i++)
         {
-            var player = seat == Seat.Alice ? facade.Alice : facade.Bob;
-            if (o.For(seat).Controller == SeatController.Bot)
+            if (Custom(i) != null) continue;
+            var deck = DeckFor(o.Seats[i]);
+            facade.PopulateSideboard(host.PlayerId(i), BuiltInDecks.BuildCards(repo, deck.List, deck.Sideboard));
+        }
+        for (var i = 0; i < o.Seats.Count; i++)
+        {
+            var player = facade.SeatsAsSetUp[i];
+            if (o.Seats[i].Controller == SeatController.Bot)
             {
-                var bot = CreateBot(player, o, seat);
-                if (seat == Seat.Alice) facade.ReplaceAliceAgent(bot);
-                else facade.ReplaceBobAgent(bot);
-                host._bots[(int)seat] = bot;
+                var bot = CreateBot(player, o, i);
+                facade.ReplaceAgent(player.Id, bot);
+                host._bots[i] = bot;
             }
             else
             {
-                host._sessions[(int)seat] = new SeatSession(host, seat, player.Id);
+                host._sessions[i] = new SeatSession(host, i, player.Id);
             }
         }
 
@@ -223,7 +252,7 @@ public sealed class GameHost : IAsyncDisposable
     }
 
     /// <summary>CR 104.3a — <paramref name="playerId"/> concedes through the engine: they lose,
-    /// the other seat wins, a <c>PlayerLostEvent</c> is published and the engine runs to its end,
+    /// the last player left wins, a <c>PlayerLostEvent</c> is published and the engine runs to its end,
     /// which every session then reports. Waits (bounded) for the engine to finish.</summary>
     internal async Task ConcedeAsync(Guid playerId)
     {
@@ -253,9 +282,7 @@ public sealed class GameHost : IAsyncDisposable
     }
 
     private SeatSession? SessionOf(Guid playerId) =>
-        playerId == _facade.Alice.Id ? _sessions[(int)Seat.Alice]
-        : playerId == _facade.Bob.Id ? _sessions[(int)Seat.Bob]
-        : null;
+        Array.IndexOf(_playerIds, playerId) is var seat and >= 0 ? _sessions[seat] : null;
 
     // Engine thread. Enqueue only.
     private void OnPrompt(PromptDto prompt)
@@ -298,7 +325,8 @@ public sealed class GameHost : IAsyncDisposable
         try
         {
             await _facade.StartFullGameAsync(
-                firstPlayerSlot: StartingSlot(_options.FirstSeat, _options.Seed),
+                // The seating is the setup's, so a seat index is the engine's slot.
+                firstPlayerSlot: StartingSlot(_options.FirstSeat, _options.Seed, SeatCount),
                 maxTurns: _options.MaxTurns,
                 ct: _cts.Token,
                 rng: new Majik.Core.Random.GameRandom(_options.Seed),

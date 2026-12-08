@@ -118,6 +118,18 @@ public sealed class ClientApp : IDisposable
         return app;
     }
 
+    /// <summary>Deck select for a game against bots, with <paramref name="seed"/> typed in: the
+    /// test clicks its way to the game.</summary>
+    public static ClientApp LaunchAtDeckSelect(ClientProcess process, int seed, [CallerMemberName] string test = "")
+    {
+        ArgumentNullException.ThrowIfNull(process);
+        process.EnsureStarted("1440x900");
+        var app = new ClientApp(process, test);
+        app.Call("setting", new JsonObject { ["name"] = "autoPayMana", ["value"] = true });
+        app.Call("deck-select", new JsonObject { ["seed"] = seed }, TimeSpan.FromSeconds(45));
+        return app;
+    }
+
     // ── Plumbing ──────────────────────────────────────────────────────────
     internal JsonObject Call(string op, JsonObject? args = null, TimeSpan? timeout = null)
     {
@@ -337,6 +349,7 @@ public sealed class GameState(JsonObject o)
     public string? Rejection => (string?)o["rejection"];
     public string? RejectionShown => (string?)o["rejectionShown"];
     public int Turn => (int?)o["turn"] ?? 0;
+    public int Players => (int?)o["players"] ?? 0;
     public bool YourTurn => (bool?)o["yourTurn"] ?? false;
     public string? Phase => (string?)o["phase"];
     public bool ModalOpen => (bool?)o["modalOpen"] ?? false;

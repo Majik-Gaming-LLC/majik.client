@@ -17,12 +17,15 @@ public static class DeckLegality
     /// engine's words; empty when it may be played.</summary>
     /// <param name="main">Card names of the main deck, one entry per copy.</param>
     /// <param name="sideboard">Card names of the sideboard, one entry per copy.</param>
-    public static IReadOnlyList<string> Problems(IEnumerable<string> main, IEnumerable<string> sideboard, MatchFormat format)
+    /// <param name="commanders">The cards of <paramref name="main"/> the list marks as its
+    /// commander or partner pair (CR 903.3); null or empty when it marks none.</param>
+    public static IReadOnlyList<string> Problems(IEnumerable<string> main, IEnumerable<string> sideboard, MatchFormat format,
+        IReadOnlyCollection<string>? commanders = null)
     {
         ArgumentNullException.ThrowIfNull(main);
         ArgumentNullException.ThrowIfNull(sideboard);
         ArgumentNullException.ThrowIfNull(format);
-        return DeckValidator.Check(Entries(main), Entries(sideboard), format.Engine, CardPool.Value)
+        return DeckValidator.Check(Entries(main, commanders), Entries(sideboard), format.Engine, CardPool.Value)
             .Select(p => p.Message).ToList();
     }
 
@@ -32,7 +35,8 @@ public static class DeckLegality
     {
         ArgumentNullException.ThrowIfNull(format);
         return BuiltIn.GetOrAdd((deck, format.Id),
-            _ => Problems(BuiltInDecks.GetCardNames(deck), BuiltInDecks.GetSideboardNames(deck), format));
+            _ => Problems(BuiltInDecks.GetCardNames(deck), BuiltInDecks.GetSideboardNames(deck), format,
+                BuiltInDecks.GetCommanderNames(deck)));
     }
 
     /// <summary>What <paramref name="format"/> says of the card, for where its text is shown:
@@ -53,8 +57,10 @@ public static class DeckLegality
     }
 
     // The engine takes one entry for each name.
-    private static List<DeckListEntry> Entries(IEnumerable<string> names) =>
-        names.GroupBy(n => n, StringComparer.OrdinalIgnoreCase).Select(g => new DeckListEntry(g.Key, g.Count())).ToList();
+    private static List<DeckListEntry> Entries(IEnumerable<string> names, IReadOnlyCollection<string>? commanders = null) =>
+        names.GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+            .Select(g => new DeckListEntry(g.Key, g.Count(), commanders?.Contains(g.Key, StringComparer.OrdinalIgnoreCase) == true))
+            .ToList();
 }
 
 /// <summary>A game was not started because a deck is illegal in its format. The message names the
@@ -77,7 +83,7 @@ public sealed class IllegalDeckException : InvalidOperationException
     internal static void ThrowIfIllegal(SeatOptions seat, MatchFormat format)
     {
         var problems = seat.List is { } list
-            ? DeckLegality.Problems(list.Main, list.Sideboard, format)
+            ? DeckLegality.Problems(list.Main, list.Sideboard, format, list.Commanders)
             : DeckLegality.OfBuiltIn(seat.Deck, format);
         if (problems.Count > 0)
             throw new IllegalDeckException(seat.List?.Name ?? $"The {BuiltInDecks.Label(seat.Deck)} deck", format, problems);

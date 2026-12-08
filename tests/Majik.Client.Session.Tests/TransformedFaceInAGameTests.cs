@@ -36,7 +36,7 @@ public sealed class TransformedFaceInAGameTests
                     if (you.Graveyard.FirstOrDefault(c => transformed.Contains(c.InstanceId)) is { } dead)
                         gone = CardFace.From(dead, CardInfoService.Shared);
                 },
-                hooks: new SessionTestHooks(AliceDeckCards: deck, BobDeckCards: removal));
+                hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck, removal)));
         }
 
         back.Should().NotBeNull("a deck of Delvers and Opts transforms one");

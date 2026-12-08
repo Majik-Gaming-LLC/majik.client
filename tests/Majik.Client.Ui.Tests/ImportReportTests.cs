@@ -92,7 +92,7 @@ public class ImportReportTests
 
         var plan = DeckOffer.StartImported(decks, bot: "Prowess", randomBot: false, seed: 3);
 
-        plan.Should().Be(new DeckStart(LocalGameOptions.ImportedDeck, "Burn", null, null));
+        plan.Should().BeEquivalentTo(new DeckStart(LocalGameOptions.ImportedDeck, ["Burn"], null, null));
     }
 
     [Fact]

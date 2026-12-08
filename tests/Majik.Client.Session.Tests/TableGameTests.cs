@@ -15,8 +15,9 @@ namespace Majik.Client.Session.Tests;
 
 /// <summary>
 /// majik.client#190 with the real engine: a local game of three and of four seats, one scripted
-/// person against bots (engine #4777 seats 2 to 5 players). The session layer still seats two
-/// (majik.client#188), so the game is started on the facade directly; everything the client reads
+/// person against bots (engine #4777 seats 2 to 5 players). These are Modern tables, which no screen
+/// offers (<c>TableSeatTests</c> plays the Commander ones through the session layer), so the game is
+/// started on the facade directly; everything the client reads
 /// goes the way it does in a real game: the viewer's masked snapshot and prompt, through
 /// <see cref="PromptClassifier"/> and <see cref="MatchViewBuilder"/>, into the same clickable-home
 /// model the match screen draws (<see cref="PickHomes"/>, <see cref="PromptReach"/>).
@@ -38,7 +39,7 @@ public sealed class TableGameTests(ITestOutputHelper output)
         var repo = CardPool.Value;
         var bolts = Enumerable.Repeat("Mountain", 24).Concat(Enumerable.Repeat("Lightning Bolt", 36)).ToList();
         var setup = new List<SeatSetup> { new("Tester", BuiltInDecks.BuildCards(repo, "(custom)", bolts)) };
-        for (var i = 1; i < seats; i++) setup.Add(new SeatSetup($"Bot {i} — Burn", BuiltInDecks.BuildMain(repo, "Burn")));
+        for (var i = 1; i < seats; i++) setup.Add(new SeatSetup($"Bot {i} — Burn", BuiltInDecks.BuildCards(repo, "Burn", BuiltInDecks.GetCardNames("Burn"))));
 
         using var facade = GameFacade.Create(new GameSetup(setup, repo, new GameOptions()));
         facade.Seats.Should().HaveCount(seats);

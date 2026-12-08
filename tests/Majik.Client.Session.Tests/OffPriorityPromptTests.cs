@@ -24,7 +24,7 @@ public sealed class OffPriorityPromptTests(ITestOutputHelper output)
         {
             var (aliceDeck, bobDeck) = ((string)row[0], (string)row[1]);
             await using var host = TwoSeatGame.StartHost(aliceDeck, bobDeck, seed: 1, maxTurns: 60);
-            SeatLog Play(Seat seat, out Task<SeatLog> task)
+            SeatLog Play(int seat, out Task<SeatLog> task)
             {
                 var session = host.SessionFor(seat);
                 task = TwoSeatGame.PlaySeatAsync(session, new SimplePromptAnswerer(AnswerPolicy.Active), (p, s) =>

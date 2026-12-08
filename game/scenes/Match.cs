@@ -831,14 +831,19 @@ public partial class Match : Control
     private FrameTint? _youDeck;
     private readonly Dictionary<Guid, FrameTint?> _otherDecks = new();
 
-    // Another player's deck colours: the deck their plate names ("Bot — Burn"); for a table of
-    // two, else the deck the game's options hold for the other seat (a friend's, online).
+    // Another player's deck colours: the deck their plate names ("Bot — Burn"), else the deck the
+    // game's options hold for their seat (a bot's at a table, a friend's online). The options list
+    // the other decks in turn order from yours, as the view lists the other players.
     private FrameTint? DeckOfOther(PlayerView player, MatchView v)
     {
         if (_otherDecks.TryGetValue(player.Id, out var known)) return known;
         var deck = DeckOf(DeckNamed(player.Name));
-        if (deck == null && v.Others.Count == 1 && !SessionHost.Instance.Args.Has("gallery"))
-            deck = DeckOf(SessionHost.Instance.Options?.OpponentDeck);
+        if (deck == null && !SessionHost.Instance.Args.Has("gallery")
+            && SessionHost.Instance.Options is { } options && options.OtherDecks.Count == v.Others.Count)
+        {
+            var seat = v.Others.TakeWhile(p => p.Id != player.Id).Count();
+            if (seat < options.OtherDecks.Count) deck = DeckOf(options.OtherDecks[seat]);
+        }
         if (player.Id != Guid.Empty) _otherDecks[player.Id] = deck;
         return deck;
     }

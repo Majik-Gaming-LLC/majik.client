@@ -19,15 +19,15 @@ internal sealed class SeatSession : IGameSession
     private bool _ended;
     private int _disposed;
 
-    internal SeatSession(GameHost host, Seat seat, Guid viewerId)
+    internal SeatSession(GameHost host, int seat, Guid viewerId)
     {
         _host = host;
         Seat = seat;
         ViewerId = viewerId;
     }
 
-    /// <summary>The seat this session plays.</summary>
-    public Seat Seat { get; }
+    /// <summary>The index of the seat this session plays.</summary>
+    public int Seat { get; }
 
     /// <inheritdoc />
     public Guid ViewerId { get; }

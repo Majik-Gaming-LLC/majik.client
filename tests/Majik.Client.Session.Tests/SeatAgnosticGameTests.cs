@@ -30,7 +30,7 @@ public sealed class SeatAgnosticGameTests(ITestOutputHelper output)
     public async Task APersonInTheSecondSeat_PlaysEveryDeck(string deck, string botDeck)
     {
         await using var host = GameHost.Start(new GameHostOptions(
-            new SeatOptions("Bot", botDeck, SeatController.Bot), new SeatOptions("Person", deck), Seed: 1, MaxTurns: 60));
+            [new SeatOptions("Bot", botDeck, SeatController.Bot), new SeatOptions("Person", deck)], Seed: 1, MaxTurns: 60));
         var log = await TwoSeatGame.PlaySeatAsync(host.SessionFor(Seat.Bob), new SimplePromptAnswerer(AnswerPolicy.Active));
         output.WriteLine($"{deck} (second seat) v bot {botDeck}: {log.Ended?.Outcome} after {log.Commands.Count} answers");
         log.Problems.Should().BeEmpty();

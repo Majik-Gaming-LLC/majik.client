@@ -55,7 +55,7 @@ public sealed class UpToTargetTests(ITestOutputHelper output)
                         window = (false, false, false, "");
                     }
                 },
-                hooks: new SessionTestHooks(AliceDeckCards: deck));
+                hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
         }
 
         foreach (var n in none) output.WriteLine($"Yawg vs Burn seed {n.Seed}: no target ({n.Primary}), drew {n.Drew}, -1/-1 counter {n.Counter}");

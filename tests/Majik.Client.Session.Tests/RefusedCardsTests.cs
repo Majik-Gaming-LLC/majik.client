@@ -110,7 +110,7 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
                     if (land.Highlight == CardHighlight.Playable) landsLit++;
                 }
             },
-            hooks: new SessionTestHooks(AliceDeckCards: deck));
+            hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
 
         seenRefused.Should().BePositive("a deck of thirty Ragavans draws one");
         seenAtPriorityWithMana.Should().BePositive("it stayed refused with {R} available: not a question of mana or timing");
@@ -158,7 +158,7 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
                     }
                 }
             },
-            hooks: new SessionTestHooks(AliceDeckCards: deck));
+            hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
 
         notOffered.Should().BePositive("a deck of forty draws one, and it is not offered at every prompt");
         output.WriteLine($"prompts with the card offered: {offered}; not offered: {notOffered}");

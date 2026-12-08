@@ -5,7 +5,7 @@ public enum DeckArchetype { Aggro, Midrange, Control, Combo }
 
 /// <summary>What the deck-select screen says about a built-in deck beyond its card list: an
 /// archetype, one line on how it plays, and three cards that show it.</summary>
-/// <param name="Deck">The built-in deck name (<c>BuiltInDecks.Names</c>).</param>
+/// <param name="Deck">The built-in deck name (<c>BuiltInDecks.Names</c>, <c>CommanderNames</c>).</param>
 /// <param name="KeyCards">Three card names from the deck's main list, most characteristic first.</param>
 public sealed record DeckProfile(string Deck, DeckArchetype Archetype, string Description, IReadOnlyList<string> KeyCards);
 
@@ -87,6 +87,13 @@ public static class DeckProfiles
         new("Neobrand", DeckArchetype.Combo,
             "An all-in combo: sacrifice a creature to find Griselbrand on the first turns, or fall apart.",
             ["Neoform", "Griselbrand", "Allosaurus Rider"]),
+        // The Commander lists (#188): the commander is the first key card (CR 903.3).
+        new("AureliaAggro", DeckArchetype.Aggro,
+            "Commander: Aurelia. Cheap creatures and burn, then angels that hit hard in combat.",
+            ["Aurelia, the Warleader", "Baneslayer Angel", "Lightning Helix"]),
+        new("TasigurValue", DeckArchetype.Control,
+            "Commander: Tasigur. Ramp, removal and card selection, then large creatures.",
+            ["Tasigur, the Golden Fang", "Eternal Witness", "Cultivate"]),
     ];
 
     private static readonly Dictionary<string, DeckProfile> ByDeck = Table.ToDictionary(p => p.Deck, StringComparer.Ordinal);

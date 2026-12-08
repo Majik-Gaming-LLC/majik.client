@@ -63,9 +63,22 @@ public class CommanderCopyTests
     }
 
     [Fact]
-    public void NoGameStarts_InAFormatWithACommander()
+    public void ACommanderImport_StartsOnlyInItsFormat_AndOnlyWhenAGameCanBeDealtIt()
     {
-        DeckOffer.NoGame(MatchFormat.Modern).Should().BeNull();
-        DeckOffer.NoGame(MatchFormat.Commander).Should().Be(new DeckStart(null, null, null, "Commander games can't be started yet."));
+        DeckAvailability[] decks = [DeckAvailability.Whole("TasigurValue", 100)];
+        DeckStart Plan(DeckImportResult deck, MatchFormat format) =>
+            DeckOffer.StartImportedCommander(deck, format, decks, "TasigurValue", randomBot: false, seed: 1, bots: 2);
+
+        var legal = DeckImport.Check("Commander\n1 Isamaru, Hound of Konda\n\nDeck\n99 Plains");
+        var started = Plan(legal, MatchFormat.Commander);
+        started.CanStart.Should().BeTrue(started.Blocked);
+        started.PlayerDeck.Should().Be(LocalGameOptions.ImportedDeck);
+        started.BotDecks.Should().Equal("TasigurValue", "TasigurValue");
+
+        Plan(legal, MatchFormat.Modern).Blocked.Should().Be("This is a Commander deck. Choose that format to play it.");
+        Plan(DeckImport.Check("Commander\n1 Isamaru, Hound of Konda\n\nDeck\n98 Plains"), MatchFormat.Commander)
+            .Blocked.Should().StartWith("Not legal in Commander:");
+        Plan(Deck(marked: 1, problems: [], refused: [new("Prava", 1, "Not yet proved in a game")]), MatchFormat.Commander)
+            .Blocked.Should().Be("This deck has cards that can't be played yet");
     }
 }

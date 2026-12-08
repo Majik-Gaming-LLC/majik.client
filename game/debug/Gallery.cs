@@ -195,6 +195,11 @@ public partial class Gallery : Node
         void Decks(Func<string, int, DeckAvailability> of)
         {
             Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.AllNames.Select(of).ToList();
+            // The mode and format first: the deck choices are kept per kind of list.
+            host.DeckMode = DeckSelectMode.Bot;
+            host.Format = MatchFormat.Modern;
+            host.TableSize = 2;
+            host.FirstSeat = null;
             host.ChosenDeck = "Prowess";
             host.ChosenBotDeck = "Burn";
             host.RandomBot = false;
@@ -202,9 +207,7 @@ public partial class Gallery : Node
             host.ImportedCommander = null;
             host.UseImported = false;
             host.ImportText = "";
-            host.Format = MatchFormat.Modern;
             Majik.Client.Game.Ui.ImportDeckModal.ScriptedCheck = null;
-            host.DeckMode = DeckSelectMode.Bot;
             host.GoTo(Screens.DeckSelect);
         }
         static DeckAvailability Whole(string deck, int i) => DeckAvailability.Whole(deck);
@@ -325,6 +328,23 @@ public partial class Gallery : Node
         _ends.Add(("89m-deck-select-commander", Screens.DeckSelect, () => Commander(ScriptedCommander(marked: 1)), null));
         _ends.Add(("89n-deck-view-commander", Screens.DeckSelect, () => Commander(ScriptedCommander(marked: 2)),
             n => ((Scenes.DeckSelect)n).OpenHeldDeckList()));
+        // #188: Commander against bots: the Commander lists, the number of players, and at a table
+        // a mix of decks and each bot as a first player (five seats is the panel at its fullest).
+        void Table(int seats, int? first = null)
+        {
+            Decks(Whole);
+            Scenes.DeckSelect.ScriptedAvailability = () => BuiltInDecks.AllCommanderNames.Select(d => DeckAvailability.Whole(d, 100)).ToList();
+            host.Format = MatchFormat.Commander;
+            host.ChosenDeck = "AureliaAggro";
+            host.ChosenBotDeck = "TasigurValue";
+            host.RandomBot = seats > 2;
+            host.TableSize = seats;
+            host.FirstSeat = first;
+        }
+        _ends.Add(("89o-deck-select-commander-lists", Screens.DeckSelect, () => Table(2), null));
+        _ends.Add(("89p-deck-select-commander-table", Screens.DeckSelect, () => Table(4), null));
+        _ends.Add(("89q-deck-select-commander-five", Screens.DeckSelect, () => Table(5, first: 4), null));
+        _ends.Add(("89r-deck-select-commander-bots", Screens.DeckSelect, () => Table(4), n => ((Scenes.DeckSelect)n).OpenBotDeckPicker()));
         if (host.Args.Get("only") is { } only) _ends.RemoveAll(e => !Matches(e.Name, only));
     }
 

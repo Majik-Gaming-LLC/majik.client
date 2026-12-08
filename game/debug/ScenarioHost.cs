@@ -202,6 +202,7 @@ public partial class ScenarioHost : Node
     {
         "hello" => Ok(new JsonObject { ["screen"] = ScreenName() }),
         "start" => Start(op),
+        "deck-select" => OpenDeckSelect(op),
         "board" => Board(op),
         "decks" => Decks(op),
         "type" => Type(op),
@@ -290,6 +291,34 @@ public partial class ScenarioHost : Node
     }
 
     private string ScreenName() => GetTree().CurrentScene?.GetType().Name ?? "";
+
+    /// <summary>Deck select for a game against bots, as a new player finds it (Modern, two
+    /// players, nobody chosen to go first), with the seed typed in; the test then clicks its way
+    /// to a game (#188).</summary>
+    private JsonObject? OpenDeckSelect(Op op)
+    {
+        var host = SessionHost.Instance;
+        if (op.Stage == 0)
+        {
+            host.EndMatch();
+            _commands.Clear();
+            _actions.Clear();
+            host.DeckMode = DeckSelectMode.Bot;
+            host.Format = MatchFormat.Modern;
+            host.TableSize = 2;
+            host.FirstSeat = null;
+            host.UseImported = false;
+            host.GoTo(Screens.DeckSelect);
+            op.Stage = 1;
+            op.Frames = 0;
+            return null;
+        }
+        // A couple of frames, so the scene that was there is gone and the new one is laid out.
+        if (op.Frames < 3 || GetTree().CurrentScene is not Scenes.DeckSelect { Loaded: true } screen)
+            return Elapsed(op) < 30 ? null : Fail("deck select did not open");
+        screen.SeedBox.Text = ((int?)op.Req["seed"] ?? 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return Ok();
+    }
 
     /// <summary>A seeded local game, started as Deck select's Start button does. A seed replays the
     /// same game (the bot's search is bounded by work, not time, engine #3906); the request's
@@ -398,6 +427,7 @@ public partial class ScenarioHost : Node
             };
         var v = vm.View;
         o["turn"] = v.TurnNumber;
+        o["players"] = v.Players.Count;
         o["phase"] = v.Phase;
         o["yourTurn"] = v.IsYourTurn;
         o["stack"] = new JsonArray(v.Stack.Select(s => (JsonNode)s.Description!).ToArray());

@@ -17,6 +17,9 @@ namespace Majik.Client.Game.Debug;
 /// a prompt or choice no control does is exit 2, naming them.
 /// <c>--format=id</c> (#183): the game's format, chosen on deck select by clicking the format
 /// button and its row; exit 8 when the decks are refused in it.
+/// <c>--seats=N</c> (#188): the number of players, chosen by clicking its button on deck select
+/// (a format that offers none is exit 8); <c>--bot=</c> is then every bot's deck. With
+/// <c>--clicks</c>, Start game is clicked too, and <c>--turns=N</c> stops the run after N turns.
 /// <c>--import=path</c> (#185): your deck is the list in that file, imported on the deck-select screen
 /// only by injected input (Import a deck list, the text typed as key events, Check list, Use this
 /// deck, Start game); a list the engine refuses is exit 8.
@@ -53,6 +56,7 @@ public partial class Autoplay : Node
     private double _sceneTime;
     private Node? _scene;
     private MatchViewModel? _watched;
+    private MatchViewModel? _tabled;
     private PromptModel? _answered;
     private int _rejections;
     private bool _done;
@@ -109,6 +113,7 @@ public partial class Autoplay : Node
             _reportDir = a.Get("audit") is { Length: > 0 } rd ? rd : ProjectSettings.GlobalizePath("user://clicks");
             _driver = new UiDriver(input, CaptureNow) { Strict = true, YieldOnce = a.Has("yield"), Unanswerable = why => Fail(2, $"unanswerable via the screen: {why}") };
             AddChild(_driver);
+            _turns = a.GetInt("turns", 0);
         }
         else if (a.Has("via-ui"))
         {
@@ -176,7 +181,7 @@ public partial class Autoplay : Node
     private void WriteDriverReport()
     {
         var o = SessionHost.Instance.Options;
-        var name = $"{(_driver!.Strict ? "clicks" : "via-ui")}-{_driver.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.OpponentDeck}-s{o?.Seed}".ToLowerInvariant();
+        var name = $"{(_driver!.Strict ? "clicks" : "via-ui")}-{_driver.Input.ToString().ToLowerInvariant()}-{o?.PlayerDeck}-vs-{o?.OtherDecksKey}-s{o?.Seed}".ToLowerInvariant();
         System.IO.Directory.CreateDirectory(_reportDir);
         var report = new { Input = _driver.Input.ToString(), Game = name, _driver.Exercised, _driver.AutoAnswered, _driver.Notices, _driver.Failures, NoOpCasts = _answerer.Findings };
         System.IO.File.WriteAllText(System.IO.Path.Combine(_reportDir, name + ".json"),
@@ -240,6 +245,14 @@ public partial class Autoplay : Node
                     var a = host.Args;
                     // #183: the format is chosen first, by clicks, since it decides which decks play.
                     if (a.Get("format") is { Length: > 0 } wanted && host.Format.Id != wanted) { DriveFormat(deck, wanted); return; }
+                    // #188: then the number of players, by its button.
+                    if (a.GetInt("seats", 0) is var seats and > 0 && host.TableSize != seats)
+                    {
+                        if (deck.SeatChip(seats) is not { } chip) { Fail(8, $"--seats={seats}: {host.Format.Name} offers no such table"); return; }
+                        Progress();
+                        Click(chip, $"{seats} players", () => { Log($"players: {SessionHost.Instance.TableSize}"); _sceneTime = 0; });
+                        return;
+                    }
                     // No --deck / --bot: the screen's own choice (an available deck). An asked-for
                     // deck that is not available is an error, never a quiet swap (#205).
                     if (a.Get("deck") is { } asked && !deck.Choose(asked)) { Fail(8, $"--deck={asked}: {deck.WhyNot(asked)}"); return; }
@@ -250,6 +263,12 @@ public partial class Autoplay : Node
                     // A deck the format refuses starts no game: say why instead of waiting.
                     if (deck.Blocked is { } blocked) { Fail(8, blocked); return; }
                     Progress();
+                    if (a.Has("clicks"))
+                    {
+                        deck.SeedBox.Text = a.GetInt("seed", 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        Click(deck.StartButton, "Start game", () => { });
+                        return;
+                    }
                     deck.StartGame(a.GetInt("seed", 1));
                     _scene = null;
                     break;
@@ -532,6 +551,11 @@ public partial class Autoplay : Node
     {
         var vm = host.ViewModel;
         if (vm == null) return;
+        if (vm != _tabled && vm.View.TurnNumber >= 1)
+        {
+            _tabled = vm;
+            Log($"turn {vm.View.TurnNumber}, {vm.View.Players.Count} players: {string.Join(", ", vm.View.Players.Select(p => $"{p.Name} ({p.Life} life)"))}");
+        }
         if (vm != _watched)
         {
             _watched = vm;
@@ -546,7 +570,7 @@ public partial class Autoplay : Node
             else if (!_driver.Busy) _driver.Acknowledge(shown);
             return;
         }
-        if ((_live != null || (_every != null && _turns > 0)) && vm.View.TurnNumber > _turns)
+        if ((_live != null || ((_every != null || _driver != null) && _turns > 0)) && vm.View.TurnNumber > _turns)
         {
             Log($"live: {_turns} turns played");
             Succeed();
@@ -586,7 +610,7 @@ public partial class Autoplay : Node
         if (ReferenceEquals(prompt, _everyShot)) return _every!.Busy;
         _everyShot = prompt;
         var o = host.Options!;
-        var name = $"{o.PlayerDeck}-vs-{o.OpponentDeck}-s{o.Seed}-{++_everyCount:000}-{LiveKind(prompt, vm.View)}".ToLowerInvariant();
+        var name = $"{o.PlayerDeck}-vs-{o.OtherDecksKey}-s{o.Seed}-{++_everyCount:000}-{LiveKind(prompt, vm.View)}".ToLowerInvariant();
         return _every!.Take(name);
     }
 
@@ -599,11 +623,11 @@ public partial class Autoplay : Node
         if (turn >= 6 && turn % 3 == 0 && _liveSeen.Add($"board-t{turn:00}"))
         {
             var b = host.Options!;
-            return _live!.Take($"{b.PlayerDeck}-vs-{b.OpponentDeck}-s{b.Seed}-board-t{turn:00}".ToLowerInvariant());
+            return _live!.Take($"{b.PlayerDeck}-vs-{b.OtherDecksKey}-s{b.Seed}-board-t{turn:00}".ToLowerInvariant());
         }
         if (!_liveSeen.Add(kind)) return false;
         var o = host.Options!;
-        var name = $"{o.PlayerDeck}-vs-{o.OpponentDeck}-s{o.Seed}-{kind}".ToLowerInvariant();
+        var name = $"{o.PlayerDeck}-vs-{o.OtherDecksKey}-s{o.Seed}-{kind}".ToLowerInvariant();
         Log($"live shot: {name} (turn {vm.View.TurnNumber}: {prompt.Text})");
         return _live!.Take(name);
     }
@@ -638,7 +662,7 @@ public partial class Autoplay : Node
         if (_driver != null && GetTree().CurrentScene is Match screen)
         {
             var o = SessionHost.Instance.Options!;
-            _driver.Drive(screen, vm, prompt, command, $"{o.PlayerDeck}-vs-{o.OpponentDeck}-s{o.Seed}-t{vm.View.TurnNumber}-{++_driven:000}".ToLowerInvariant());
+            _driver.Drive(screen, vm, prompt, command, $"{o.PlayerDeck}-vs-{o.OtherDecksKey}-s{o.Seed}-t{vm.View.TurnNumber}-{++_driven:000}".ToLowerInvariant());
             return;
         }
         _ = vm.Submit(command);

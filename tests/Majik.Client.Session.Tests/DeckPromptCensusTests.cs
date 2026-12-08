@@ -267,10 +267,11 @@ public sealed class DeckPromptCensusTests(ITestOutputHelper output)
             var seed = 101 + variants;
             var onlyFuse = !Unseen().Any() && Missing().All(r => r.Fact.StartsWith("cast fuse: ", StringComparison.Ordinal));
             await Play(seed, new SessionTestHooks(
-                AliceDeckCards: onlyFuse
-                    ? LandsAnd(deck, Missing().First().Cards[0])
-                    : Variant(deck, Unseen().Concat(Missing().SelectMany(r => r.Cards)).Distinct().ToList(), copies: 3, seed),
-                BobDeckCards: Variant(botDeck, BuiltInDecks.GetSideboardNames(botDeck).Distinct().ToList(), copies: 2, seed)));
+                DeckCards: Seat.Cards(
+                    onlyFuse
+                        ? LandsAnd(deck, Missing().First().Cards[0])
+                        : Variant(deck, Unseen().Concat(Missing().SelectMany(r => r.Cards)).Distinct().ToList(), copies: 3, seed),
+                    Variant(botDeck, BuiltInDecks.GetSideboardNames(botDeck).Distinct().ToList(), copies: 2, seed))));
         }
 
         output.WriteLine($"== {deck} (human) vs {botDeck} (bot): {MainGames} main-deck games, {variants} sideboard games");

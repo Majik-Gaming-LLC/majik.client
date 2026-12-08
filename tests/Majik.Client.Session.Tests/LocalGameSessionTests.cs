@@ -314,7 +314,7 @@ public class LocalGameSessionTests
                 new LocalGameOptions("Tester", "Burn", "AzoriusControl", seed),
                 new SessionTestHooks(ConfigureFacade: f =>
                 {
-                    opponentId = f.Bob.Id;
+                    opponentId = f.SeatsAsSetUp[Seat.Bob].Id;
                     f.SubscribeEnvelopes(envelopes.Enqueue);
                 }));
             var probe = new SessionProbe(session);

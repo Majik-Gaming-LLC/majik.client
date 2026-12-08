@@ -44,7 +44,7 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     private ByeReason _bye = ByeReason.GameEnded;
     private GameStateDto? _latestState;
 
-    public HostForwarder(GameHost host, Seat guestSeat, string guestName, string resumeToken, TimeProvider time, TimeSpan? grace = null)
+    public HostForwarder(GameHost host, int guestSeat, string guestName, string resumeToken, TimeProvider time, TimeSpan? grace = null)
     {
         _seat = host.Seated(guestSeat);
         OpponentName = guestName;

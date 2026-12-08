@@ -37,15 +37,14 @@ public sealed class AbilityMenuInAGameTests(ITestOutputHelper output)
         var hooks = new SessionTestHooks(
             ConfigureFacade: f =>
             {
-                var alice = f.Alice;
+                var alice = f.SeatsAsSetUp[Seat.Alice];
                 foreach (var name in new[] { Cauldron, Grist, "Forest", "Forest", "Forest", "Swamp", "Swamp" })
                     Place(f, alice, name, ZoneType.Battlefield);
                 Place(f, alice, Yawgmoth, ZoneType.Graveyard);
                 Place(f, alice, Ballista, ZoneType.Graveyard);
                 Place(f, alice, Cub, ZoneType.Hand);
             },
-            AliceDeckCards: deck,
-            BobDeckCards: Enumerable.Repeat("Wastes", 60).ToList());
+            DeckCards: Seat.Cards(deck, Enumerable.Repeat("Wastes", 60).ToList()));
         var options = new LocalGameOptions("Scripted human", "Yawg", "Burn", 1, MaxTurns: 8, FirstSeat: Seat.Alice);
         await using var session = LocalGameSession.Start(options, hooks);
         var fallback = new SimplePromptAnswerer(AnswerPolicy.Passive);
