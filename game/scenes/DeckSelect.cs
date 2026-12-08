@@ -324,6 +324,9 @@ public partial class DeckSelect : Control
     /// <summary>Debug (autoplay).</summary>
     public Button StartButton => _start;
 
+    /// <summary>Debug (autoplay).</summary>
+    public LineEdit SeedBox => _seed;
+
     /// <summary>Debug (autoplay): the open import box, or null.</summary>
     public ImportDeckModal? ImportBox => GetChildren().OfType<ImportDeckModal>().LastOrDefault(m => !m.IsQueuedForDeletion());
 

@@ -13,6 +13,7 @@
 .EXAMPLE
   tools/click-games.ps1                                   # Yawg vs Burn, both seats, seeds 1-5
   tools/click-games.ps1 -Decks Yawg,Burn,Prowess -Seeds 3 -Parallel 3
+  tools/click-games.ps1 -Import tools/sample-decks/burn-moxfield.txt   # your seat plays the pasted list
 #>
 param(
     [string[]]$Decks = @('Yawg', 'Burn'),
@@ -24,6 +25,8 @@ param(
     [string]$Resolution = '1440x900',
     [int]$TimeoutS = 90,
     [int]$Parallel = 2,
+    # A deck list file (#185): imported on deck select by clicks and typing, played against each of -Decks.
+    [string]$Import,
     [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -42,7 +45,8 @@ if (-not (Test-Path $launcher)) { throw "VisualCheck launcher not built: $launch
 $out = Join-Path $repo 'artifacts\click-games'
 New-Item -ItemType Directory -Force $out | Out-Null
 
-$games = foreach ($a in $Decks) {
+$list = if ($Import) { (Resolve-Path $Import).Path } else { $null }
+$games = foreach ($a in $(if ($list) { @('imported') } else { $Decks })) {
     foreach ($b in $Decks) {
         if ($a -eq $b -and $Decks.Count -gt 1) { continue }
         foreach ($s in $FirstSeed..($FirstSeed + $Seeds - 1)) { [pscustomobject]@{ Deck = $a; Bot = $b; Seed = $s } }
@@ -56,8 +60,9 @@ $results = $games | ForEach-Object -ThrottleLimit $Parallel -Parallel {
     $name = "$($g.Deck)-vs-$($g.Bot)-s$($g.Seed)".ToLower()
     $log = Join-Path $using:out "$name.log"
     $t = [Diagnostics.Stopwatch]::StartNew()
+    $mine = if ($using:list) { "--import=$($using:list)" } else { "--deck=$($g.Deck)" }
     & $using:launcher hidden -- $using:godot --audio-driver Dummy --path (Join-Path $using:repo 'game') -- `
-        --autoplay "--clicks=$($using:Via)" "--policy=$($using:Policy)" --offline "--seed=$($g.Seed)" "--deck=$($g.Deck)" "--bot=$($g.Bot)" `
+        --autoplay "--clicks=$($using:Via)" "--policy=$($using:Policy)" --offline "--seed=$($g.Seed)" $mine "--bot=$($g.Bot)" `
         "--resolution=$($using:Resolution)" "--timeout-s=$($using:TimeoutS)" "--audit=$(Join-Path $using:out $name)" *> $log
     $code = $LASTEXITCODE
     $lines = Get-Content $log -ErrorAction SilentlyContinue
