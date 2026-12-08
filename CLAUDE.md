@@ -374,7 +374,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   scripted player answers every other "up to" prompt with no target (the first when the seed is even;
   `SimplePromptAnswerer(seed:)`, autoplay passes `--seed`), else the minimum (at least one); the
   via-UI driver counts it as `Targets(no target)` and prints `[via-ui] no target: ...`. Guard:
-  `UpToTargetTests` (FullGame: Yawgmoth's ability with no target draws). Gallery 42n, 42o.
+  `UpToTargetTests` (real engine, placed position: Yawgmoth's ability with no target draws). Gallery 42n, 42o.
 - Picking cards in your own hand (`HandPickController`, `HandPick.Applies`: a PickN/PickOne choice whose
   options are all cards in your hand, e.g. the cleanup discard, CR 514.1, engine #3714) happens on the
   board, not in a modal: picked cards glow brighter and rise, the primary reads "Discard N". Gallery 59.
