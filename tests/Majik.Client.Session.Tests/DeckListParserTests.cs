@@ -64,6 +64,21 @@ public class DeckListParserTests
     }
 
     [Fact]
+    public void Archidekt_ItsSideboardCategoryFlaggedNoDeck_IsTheSideboard_AnotherNoDeckCategoryIsLeftOut()
+    {
+        var list = DeckListParser.Parse("""
+            4x Lightning Bolt (2x2) 117 [Burn]
+            2x Pyroblast (ice) 213 [Sideboard{noDeck}{noPrice}]
+            1x Smash to Smithereens (ala) 117 [Hate,Sideboard{noDeck}{noPrice}]
+            3x Searing Blood (bng) 111 [Ideas{noDeck}]
+            """);
+
+        Lines(list.Main).Should().Equal((4, "Lightning Bolt"));
+        Lines(list.Sideboard).Should().Equal((2, "Pyroblast"), (1, "Smash to Smithereens"));
+        list.Notes.Should().ContainSingle().Which.Should().Contain("Maybeboard").And.Contain("3");
+    }
+
+    [Fact]
     public void Arena_TheAboutBlockNamesTheDeck_AndSectionsAreRead()
     {
         var list = DeckListParser.Parse("""

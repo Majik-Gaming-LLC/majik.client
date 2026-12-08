@@ -31,10 +31,10 @@ public sealed record LocalGameOptions(string PlayerName, string PlayerDeck, stri
 
     /// <summary>A game against the bot with an imported deck (#185). Only a list nothing refuses
     /// can be one (<see cref="PlayableDeck"/>).</summary>
-    public static LocalGameOptions With(PlayableDeck deck, string playerName, string opponentDeck, int seed)
+    public static LocalGameOptions With(PlayableDeck deck, string playerName, string botDeck, int seed)
     {
         ArgumentNullException.ThrowIfNull(deck);
-        return new LocalGameOptions(playerName, ImportedDeck, opponentDeck, seed) { PlayerList = deck };
+        return new LocalGameOptions(playerName, ImportedDeck, botDeck, seed) { PlayerList = deck };
     }
 
     /// <summary>The human's deck as the screens name it.</summary>

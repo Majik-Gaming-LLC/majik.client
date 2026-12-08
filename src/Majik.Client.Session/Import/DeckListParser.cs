@@ -164,16 +164,21 @@ public static partial class DeckListParser
     {
         rest = Label().Replace(rest, " ");
         Section? category = null;
+        var noDeck = false;
         foreach (Match tag in Category().Matches(rest))
         {
             foreach (var part in tag.Groups[1].Value.Split(','))
             {
                 var word = part.Split('{')[0].Trim().ToLowerInvariant();
-                if (word == "maybeboard" || part.Contains("{noDeck}", StringComparison.OrdinalIgnoreCase)) category = Section.Maybeboard;
+                // Archidekt flags its own Sideboard category {noDeck} too ("Sideboard{noDeck}{noPrice}"):
+                // the name says where the card goes; the flag alone leaves a card out.
+                if (word == "maybeboard") category = Section.Maybeboard;
                 else if (word == "sideboard") category ??= Section.Sideboard;
                 else if (word == "commander") category ??= Section.Commander;
+                else if (part.Contains("{noDeck}", StringComparison.OrdinalIgnoreCase)) noDeck = true;
             }
         }
+        if (noDeck) category ??= Section.Maybeboard;
         rest = Category().Replace(rest, " ");
         rest = Finish().Replace(rest, " ").Trim();
         rest = Printing().Replace(rest, "");
