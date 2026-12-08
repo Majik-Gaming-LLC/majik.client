@@ -103,6 +103,12 @@ public sealed class GameHost : IAsyncDisposable
     /// <summary>Seat that plays first: the chosen one, else the seed's coin flip (CR 103.1).</summary>
     internal static int StartingSlot(Seat? chosen, int seed) => chosen is { } seat ? (int)seat : FirstPlayerSlot(seed);
 
+    private static IReadOnlyList<Majik.Core.Cards.ICard> MainDeckFor(Majik.Core.CardData.ICardRepository repo, SeatOptions seat) =>
+        seat.List is { } list ? BuiltInDecks.BuildCards(repo, list.Name, list.Main) : BuiltInDecks.BuildMain(repo, seat.Deck);
+
+    private static IReadOnlyList<Majik.Core.Cards.ICard> SideboardFor(Majik.Core.CardData.ICardRepository repo, SeatOptions seat) =>
+        seat.List is { } list ? BuiltInDecks.BuildCards(repo, list.Name, list.Sideboard) : BuiltInDecks.BuildSideboard(repo, seat.Deck);
+
     /// <summary>Build both decks, create the game and start the engine on a background task.
     /// Returns once the engine task is scheduled; each human seat's first message is its
     /// mulligan prompt (possibly preceded by events).</summary>
@@ -120,6 +126,8 @@ public sealed class GameHost : IAsyncDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(o.Bob.Name);
         if (o.MaxTurns < 1) throw new ArgumentOutOfRangeException(nameof(o), "MaxTurns must be at least 1.");
         if (!Enum.IsDefined(o.BotPolicy)) throw new ArgumentOutOfRangeException(nameof(o), o.BotPolicy, "Unknown bot policy.");
+        if (new[] { o.Alice, o.Bob }.Any(s => s is { Controller: SeatController.Bot, List: not null }))
+            throw new ArgumentException("A bot plays a built-in deck: its deck name is its archetype.", nameof(o));
 
         var repo = CardPool.Value;
         var facade = GameFacade.Create(
@@ -127,15 +135,15 @@ public sealed class GameHost : IAsyncDisposable
             bobName: o.Bob.Name,
             aliceDeck: hooks.AliceDeckCards is { } custom
                 ? BuiltInDecks.BuildCards(repo, "(custom)", custom)
-                : BuiltInDecks.BuildMain(repo, o.Alice.Deck),
+                : MainDeckFor(repo, o.Alice),
             bobDeck: hooks.BobDeckCards is { } customBob
                 ? BuiltInDecks.BuildCards(repo, "(custom)", customBob)
-                : BuiltInDecks.BuildMain(repo, o.Bob.Deck),
+                : MainDeckFor(repo, o.Bob),
             cardRepo: repo);
         if (hooks.AliceDeckCards == null)
-            facade.PopulateSideboard(facade.Alice, BuiltInDecks.BuildSideboard(repo, o.Alice.Deck));
+            facade.PopulateSideboard(facade.Alice, SideboardFor(repo, o.Alice));
         if (hooks.BobDeckCards == null)
-            facade.PopulateSideboard(facade.Bob, BuiltInDecks.BuildSideboard(repo, o.Bob.Deck));
+            facade.PopulateSideboard(facade.Bob, SideboardFor(repo, o.Bob));
 
         var host = new GameHost(facade, o, hooks);
         foreach (var seat in new[] { Seat.Alice, Seat.Bob })

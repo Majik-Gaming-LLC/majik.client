@@ -21,4 +21,25 @@ namespace Majik.Client.Session;
 public sealed record LocalGameOptions(string PlayerName, string PlayerDeck, string OpponentDeck,
                                       int Seed, bool AutoPass = true, int MaxTurns = 200,
                                       BotPolicy BotPolicy = BotPolicy.Heuristic,
-                                      Seat? FirstSeat = null);
+                                      Seat? FirstSeat = null)
+{
+    /// <summary><see cref="PlayerDeck"/> of a game dealt from an imported list (#185).</summary>
+    public const string ImportedDeck = "Imported";
+
+    /// <summary>The imported list the human is dealt; null for a built-in deck.</summary>
+    public PlayableDeck? PlayerList { get; private init; }
+
+    /// <summary>A game against the bot with an imported deck (#185). Only a list nothing refuses
+    /// can be one (<see cref="PlayableDeck"/>).</summary>
+    public static LocalGameOptions With(PlayableDeck deck, string playerName, string opponentDeck, int seed)
+    {
+        ArgumentNullException.ThrowIfNull(deck);
+        return new LocalGameOptions(playerName, ImportedDeck, opponentDeck, seed) { PlayerList = deck };
+    }
+
+    /// <summary>The human's deck as the screens name it.</summary>
+    public string PlayerDeckLabel => PlayerList?.Name ?? BuiltInDecks.Label(PlayerDeck);
+
+    /// <summary>The human's main deck, one entry per copy.</summary>
+    public IReadOnlyList<string> PlayerCardNames => PlayerList?.Main ?? BuiltInDecks.GetCardNames(PlayerDeck);
+}
