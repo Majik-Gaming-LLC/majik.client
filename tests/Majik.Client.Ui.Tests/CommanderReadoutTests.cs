@@ -54,6 +54,29 @@ public sealed class CommanderReadoutTests
         CommanderReadout.IsLethal(Player("{0}", new CommanderDamageView(Isamaru, "Isamaru", 20)), 21).Should().BeFalse();
     }
 
+    // A partner pair (CR 702.124): only one is offered, and the other's note must not take its cost.
+    [Fact]
+    public void APartnersOffer_IsNotTheOtherCommandersCost()
+    {
+        var pair = Player() with
+        {
+            Command =
+            [
+                Make.Card("Isamaru, Hound of Konda", land: false, id: Isamaru),
+                Make.Card("Thrun, the Last Troll", land: false, id: Thrun),
+            ],
+        };
+        var prompt = (PriorityPrompt)PromptClassifier.Classify(Make.Dto(nameof(PassPriorityCommand)) with
+        {
+            LegalActions = new LegalActionsDto([], [Isamaru], [])
+            {
+                CastOptions = [new CastOptionDto("command", Isamaru, CommanderReadout.Zone, "Normal", "{W}", "Cast Isamaru")],
+            },
+        });
+        CommanderReadout.OfferedCost(pair, prompt, Isamaru).Should().Be("{W}");
+        CommanderReadout.OfferedCost(pair, prompt, Thrun).Should().BeNull();
+    }
+
     [Fact]
     public void TheCostShown_IsTheOfferedOptions()
     {

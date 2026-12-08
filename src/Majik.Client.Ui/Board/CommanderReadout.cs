@@ -45,12 +45,15 @@ public static class CommanderReadout
     }
 
     /// <summary>The total cost of casting from the command zone, as the priority prompt's option
-    /// carries it (the tax included, CR 601.2f), when exactly one such cost is offered; else null.</summary>
-    public static string? OfferedCost(PlayerView player, PromptModel? prompt)
+    /// carries it (the tax included, CR 601.2f), when exactly one such cost is offered; else null.
+    /// With <paramref name="cardId"/>, only that commander's options: a partner's cost is not its
+    /// own.</summary>
+    public static string? OfferedCost(PlayerView player, PromptModel? prompt, Guid? cardId = null)
     {
         ArgumentNullException.ThrowIfNull(player);
         if (prompt is not PriorityPrompt p || prompt.PlayerId != player.Id) return null;
         var costs = player.Command
+            .Where(c => cardId == null || c.InstanceId == cardId)
             .SelectMany(c => p.OptionsFor(c.InstanceId))
             .Where(o => o.Zone == Zone)
             .Select(o => o.ManaCost)
