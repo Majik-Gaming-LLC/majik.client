@@ -1807,6 +1807,20 @@ public static class DemoBoards
                 [akromaSpell]),
             P(me, "PassPriorityCommand") with { LegalActions = new LegalActionsDto([], [shock.InstanceId], []) });
 
+        // A partner pair side by side in one command zone, one offered. The other is hovered: its
+        // note has its own tax and no cost.
+        Formats["101b-commander-partners"] = "commander";
+        Hovers["101b-commander-partners"] = thrun.InstanceId;
+        yield return ("101b-commander-partners",
+            Table(Seat(me, "You", 40, [lions], myLands, [isamaru, thrun], [Entry(isamaru, 1), Entry(thrun, 2)]), theirs),
+            P(me, "PassPriorityCommand") with
+            {
+                LegalActions = new LegalActionsDto([], [isamaru.InstanceId], [])
+                {
+                    CastOptions = [new CastOptionDto("command", isamaru.InstanceId, "Command", "Normal", "{2}{W}", "Cast Isamaru, Hound of Konda")],
+                },
+            });
+
         // Commander damage near the line, from two commanders; low life against 40.
         yield return ("102-commander-damage",
             Table(Seat(me, "You", 12, [lions], [akroma, .. myLands], [isamaru], [Entry(isamaru, 3), Entry(akroma, 1)],

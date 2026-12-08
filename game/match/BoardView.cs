@@ -439,7 +439,8 @@ public partial class BoardView : Control
             var box = BoxOf(region);
             if (cards.Count == 0 || box.Width <= 0) continue;
             // A partner pair (CR 702.124) shares the room, side by side.
-            var w = Math.Min(Tokens.PileCard.X, box.Width / cards.Count);
+            // No taller than the room, or the card covers the tax line under it.
+            var w = Math.Min(Math.Min(Tokens.PileCard.X, box.Width / cards.Count), (box.Height - 1) * Tokens.PileCard.X / Tokens.PileCard.Y);
             var h = w * Tokens.PileCard.Y / Tokens.PileCard.X;
             var x = box.X + (box.Width - w * cards.Count) / 2;
             for (var i = 0; i < cards.Count; i++)
