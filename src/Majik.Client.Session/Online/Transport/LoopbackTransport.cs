@@ -55,6 +55,8 @@ public sealed class LoopbackHost : IHostTransport
         }
     }
 
+    public bool TryAdmit(string peerId) => true;
+
     public ValueTask AdmittedAsync(string peerId) => ValueTask.CompletedTask;
 
     public ValueTask RefusedAsync(string peerId) => ValueTask.CompletedTask;

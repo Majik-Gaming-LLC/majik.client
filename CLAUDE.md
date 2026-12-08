@@ -791,6 +791,12 @@ tools/export-windows.ps1                               # needs export templates 
   channel 0, `LimitExceeded` retried next tick; a link opens with a marker on channel 1; a closed or
   interrupted link ends the stream. `EosLobbyBackend` implements `ILobbyBackend` (a search result has
   no member list: its owner is the one known member).
+- Who may affect a lobby (#122) is decided only in `Session/Online/Lobbies/LobbyHostTransport`: a link is
+  let through from a current member, any other waits alone (2 s, at most 16) and is closed; `OnlineHost`
+  starts a game only after `IHostTransport.TryAdmit`, which checks membership again; members have 10 s and
+  5 joins a lobby. A backend judges no membership and never waits on one peer before yielding the next.
+  Add no wait to a backend's accept stream. Guard: `LobbyMembershipTests` (every wire message from a
+  non-member and from a member who left).
 - The game references the project and defines `MAJIK_EOS` only when `EOS_SDK_DIR` is set at build
   time (`game/Majik.Client.Game.csproj`). `autoload/OnlineServices.GetBackendAsync()` signs in on
   first use (cache under `user://eos`) and returns null, with `UnavailableReason` (an `OnlineCopy` line: online play is not available), without `MAJIK_EOS`, without credentials or when sign-in fails; it

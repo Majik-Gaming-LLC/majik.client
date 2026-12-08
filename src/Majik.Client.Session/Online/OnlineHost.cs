@@ -194,10 +194,12 @@ public sealed class OnlineHost : IAsyncDisposable
     private async Task HelloAsync(Connection connection, ChannelReader<WireMessage> inbox, Hello hello, string peerId)
     {
         Refused? refused;
+        var seated = false;
         lock (_lock)
         {
             refused = Handshake.Check(hello, Code, _game != null || _disposed != 0, BuildIdentity.BuildId, BuildIdentity.CardPool, _settings.Decks, _settings.Format);
-            if (refused == null) StartGame(hello);
+            // The transport has the last word, at the moment the game would start (#122).
+            if (refused == null && (seated = Transport.TryAdmit(peerId))) StartGame(hello);
         }
         if (refused != null)
         {
@@ -205,6 +207,11 @@ public sealed class OnlineHost : IAsyncDisposable
                 try { await Task.Delay(WrongCodeDelay, _time, _stop.Token).ConfigureAwait(false); } catch (OperationCanceledException) { }
             await Handshake.RefuseAsync(connection, refused).ConfigureAwait(false);
             await TellTransportAsync(() => Transport.RefusedAsync(peerId)).ConfigureAwait(false);
+            return;
+        }
+        if (!seated)
+        {
+            await connection.CloseAsync(CloseReason.LocalClose, flush: false).ConfigureAwait(false);
             return;
         }
         var (game, forwarder) = (_game!, _forwarder!);
