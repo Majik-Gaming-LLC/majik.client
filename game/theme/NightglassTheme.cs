@@ -216,6 +216,18 @@ public static class NightglassTheme
         t.SetColor("caret_color", "LineEdit", Brass);
         t.SetFontSize("font_size", "LineEdit", 14);
 
+        // Several lines (the deck list paste box, #185): the same field with square corners.
+        var box = Box(ButtonSurface, BrassLine, 1, 14);
+        box.ContentMarginLeft = box.ContentMarginRight = 14;
+        box.ContentMarginTop = box.ContentMarginBottom = 10;
+        t.SetStylebox("normal", "TextEdit", box);
+        t.SetStylebox("read_only", "TextEdit", box);
+        t.SetStylebox("focus", "TextEdit", FocusRing(14));
+        t.SetColor("font_color", "TextEdit", Text);
+        t.SetColor("font_placeholder_color", "TextEdit", TextMuted);
+        t.SetColor("caret_color", "TextEdit", Brass);
+        t.SetFontSize("font_size", "TextEdit", 14);
+
         t.SetStylebox("panel", "PopupMenu", Box(SurfaceStrong, BrassLineStrong, 1, 10));
         t.SetStylebox("hover", "PopupMenu", Box(ButtonSurfaceHover, Gold, 1, 6));
         t.SetColor("font_color", "PopupMenu", Text);

@@ -79,6 +79,15 @@ public static class DeckOffer
         return new DeckStart(player, botDeck, Notice(decks, label), null);
     }
 
+    /// <summary>What Start does with an imported deck (#185). The list was already checked
+    /// (<see cref="PlayableDeck"/>); only the bot's deck is chosen here, an available one or no game.</summary>
+    public static DeckStart StartImported(IReadOnlyList<DeckAvailability> decks, string? bot, bool randomBot, int seed)
+    {
+        ArgumentNullException.ThrowIfNull(decks);
+        if (Available(decks).Count == 0) return new DeckStart(null, null, null, NoneAvailable);
+        return new DeckStart(LocalGameOptions.ImportedDeck, randomBot ? RandomBot(decks, seed) : Choice(decks, bot), null, null);
+    }
+
     /// <summary>What Continue does for an online game: only your own deck is chosen here.</summary>
     public static DeckStart StartOnline(IReadOnlyList<DeckAvailability> decks, string? player)
     {

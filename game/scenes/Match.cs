@@ -852,7 +852,8 @@ public partial class Match : Control
         Rect2 Local(Rect2 r) => new(r.Position - o, r.Size);
         var bottom = _yourLands.GetGlobalRect().End.Y;
         var field = new Rect2(centre.Position.X - o.X, centre.Position.Y - o.Y, centre.Size.X, bottom - centre.Position.Y);
-        _youDeck ??= DeckOf(SessionHost.Instance.Args.Has("gallery") ? null : SessionHost.Instance.Options?.PlayerDeck);
+        _youDeck ??= SessionHost.Instance.Args.Has("gallery") || SessionHost.Instance.Options is not { } options
+            ? null : IdentityOf(options.PlayerCardNames);
         var shown = Shown;
         _arena.SetIdentities(_youDeck ?? VisibleDeck(v.You), DeckOfOther(shown, v) ?? VisibleDeck(shown));
         var attacking = v.You.NonLands.Concat(shown.NonLands)
