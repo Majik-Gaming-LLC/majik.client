@@ -221,8 +221,8 @@ public sealed class LobbyMembershipTests
             await Eventually.True(() => transport.PendingMembersForTest == 1, $"join {i} has its time");
             if (leavesByItself)
             {
-                await hog.LeaveAsync(lobbyId, default); // before the timer, to start it afresh
-                await Task.Delay(20);
+                // Before the timer, to start it afresh. Join notices queue, so each is still counted.
+                await hog.LeaveAsync(lobbyId, default);
             }
             else
             {
