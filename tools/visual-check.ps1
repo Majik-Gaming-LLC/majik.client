@@ -187,8 +187,13 @@ function Invoke-Galleries([string[]]$batch) {
     $jobs = @(foreach ($size in $batch) {
         $argv = @('hidden', '--desktop', "majik-gallery-$size", '--', $godot, '--audio-driver', 'Dummy') + $clock +
             @('--path', $game, '--') + (Get-GalleryArgs $size)
-        Start-Job -Name $size -ArgumentList $tool, $argv, "$art\gallery-$size.log" -ScriptBlock {
-            param($launcher, $argv, $log)
+        # Each run has its own user:// (Godot finds it under APPDATA). The two are the same scenes on
+        # the same fixed clock, so they write files of the same name, and a refused write shows on
+        # screen (the "Saved for a bug report" line of an unanswerable prompt).
+        Start-Job -Name $size -ArgumentList $tool, $argv, "$art\gallery-$size.log", "$art\userdata\$size" -ScriptBlock {
+            param($launcher, $argv, $log, $userData)
+            $env:APPDATA = $userData
+            New-Item -ItemType Directory -Force $userData | Out-Null
             $sw = [Diagnostics.Stopwatch]::StartNew()
             & $launcher @argv *> $log
             @{ Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
@@ -197,7 +202,8 @@ function Invoke-Galleries([string[]]$batch) {
     try {
         foreach ($job in $jobs) {
             $size = $job.Name
-            $result = Receive-Job $job -Wait
+            # Continue: a job that could not start the launcher is reported as its run's failure below.
+            $result = Receive-Job $job -Wait -ErrorAction Continue
             if ($null -eq $result.Code) { Add-Run "gallery $size (did not run)" -1; continue }
             $log = "$art\gallery-$size.log"
             $leaks = @(Select-String -LiteralPath $log -Pattern 'Leaked unsafe reference').Count
