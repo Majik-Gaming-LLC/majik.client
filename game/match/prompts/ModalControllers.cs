@@ -632,7 +632,8 @@ public static class DefectLog
 }
 
 /// <summary>Library search on the zone fan (#166, CR 701.19): the screen's <see cref="FanView"/>
-/// shows the whole library in order; "Take X" (Space) or "Find nothing". Esc does nothing.</summary>
+/// shows the whole library in order; "Take X" (Space), or "Find nothing" where the engine allows it.
+/// Esc does nothing.</summary>
 public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) : PromptController(screen)
 {
     private FanView? _fan;
@@ -687,7 +688,8 @@ public sealed class FanController(MatchScreen screen, LibraryPickPrompt prompt) 
             () => Submit(Intents.LibraryPick(_fan?.Selected)));
         _take.Disabled = chosen == null;
         if (chosen != null) _take.AddChild(new Keycap { Key = "Space" });
-        var buttons = new List<Button> { _take, Button(OptionalChoice.FindNothing, V.Secondary, () => Submit(Intents.LibraryPick(null))) };
+        var buttons = new List<Button> { _take };
+        if (prompt.CanDecline) buttons.Add(Button(OptionalChoice.FindNothing, V.Secondary, () => Submit(Intents.LibraryPick(null))));
         if (OptionalChoice.CancelLabel(prompt) is { } cancel)
             buttons.Add(ModalController.Tagged(Button(cancel, V.Secondary, () => Submit(Intents.CancelCast())), "cancel-cast"));
         _fan.SetButtons(buttons.ToArray());

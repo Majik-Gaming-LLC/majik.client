@@ -260,12 +260,17 @@ public sealed record SurveilPrompt(PromptDto Raw, IReadOnlyList<CardSnapshotDto>
     public override string Text => $"Surveil {Cards.Count}";
 }
 
-/// <summary>Search your library (CR 701.19): pick one of <paramref name="Candidates"/>, or find nothing.</summary>
+/// <summary>Pick one of <paramref name="Candidates"/> from your library (CR 701.19), or nothing where
+/// <see cref="LibraryPickPrompt.CanDecline"/>.</summary>
 /// <param name="Library">The whole library in order (CR 701.19a), for display.</param>
 public sealed record LibraryPickPrompt(PromptDto Raw, string? Label,
     IReadOnlyList<CardSnapshotDto> Candidates, IReadOnlyList<CardSnapshotDto> Library) : PromptModel(Raw)
 {
     public override string Text => string.IsNullOrWhiteSpace(Label) ? "Search your library" : Label;
+
+    /// <summary>The engine accepts a decline (null pick): not where a card must be taken (engine
+    /// #5199, minimum 1; CR 608.2d), unless there is none to take.</summary>
+    public bool CanDecline => Candidates.Count == 0 || Raw.ChoiceView?.Min is not > 0;
 }
 
 /// <summary>Choose from revealed cards; decline is allowed when <paramref name="Optional"/> or nothing is eligible.</summary>

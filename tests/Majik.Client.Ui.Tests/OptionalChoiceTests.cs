@@ -69,6 +69,21 @@ public class OptionalChoiceTests
     /// <c>CancelCastCommand</c>), with the extra kinds it lists.</summary>
     public static TheoryData<string> OptionalKinds => new() { "YesNo", "ChoiceYesNo", "Reveal", "LibraryPick", "ChoiceUpTo", "HandPickUpTo" };
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void ALibraryPick_CanBeDeclined_OnlyWithAMinimumOfZero(int min, bool declinable)
+    {
+        // Engine #5199 (CR 608.2d): a card that must be taken has no "Find nothing".
+        var card = Card("Forest");
+        var prompt = PromptClassifier.Classify(Dto(nameof(ChooseLibraryPickCommand)) with
+        {
+            Candidates = [card], LibraryView = [card], ChoiceView = new ChoiceViewDto("PickOne", min, 1),
+        });
+
+        (OptionalChoice.Decline(prompt) == OptionalChoice.FindNothing).Should().Be(declinable);
+    }
+
     private static PromptModel Optional(string kind, bool cancellable = false)
     {
         var extra = cancellable ? new[] { nameof(CancelCastCommand) } : [];

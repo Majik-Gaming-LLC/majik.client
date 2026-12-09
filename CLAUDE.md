@@ -329,7 +329,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   zones); focus, stepping, selection, copy and "stays open" are `Ui.Interaction.FanPick`, `FanCopy`, `FanContinuity`.
   The magnifier is anchored: the card the pointer focuses is under the pointer. Choosable cards rise and glow
   cyan, the rest dim (all choosable: none rise or dim); the selected one is gold. Click or Enter selects, "Take
-  <name>" / Space confirms, "Find nothing" declines, Esc does nothing (it cancels only a cast the engine lists),
+  <name>" / Space confirms, "Find nothing" declines (only where `LibraryPickPrompt.CanDecline`: engine #5199), Esc does nothing (it cancels only a cast the engine lists),
   wheel and left / right step through every card. The screen owns the fan (`Match.OpenFan`): the next search of
   the same zone and owner (`CardSnapshotDto.Zone` / `OwnerId`) keeps it up, the taken card flying to where it
   went; with no next pick within `Tokens.FanHoldSeconds` it closes (the view model has no prompt between picks).
@@ -880,9 +880,9 @@ Add an entry only with the exact failure text and a repro (none today: since eng
 cast with no choosable mode or no target offers `CancelCastCommand`, and the scripted player takes
 the cast back).
 Active and Thorough also take the first card at every other optional pick (minimum 0, maximum 1)
-whose candidates are all in the `Sideboard` or `Exile` zone (Karn, the Great Creator −2, the Wishes,
-#169; alternating by seed like "up to" targets); every other minimum-0 choice takes nothing. Guard:
-`KarnWishPickTests`.
+whose candidates are all in the `Sideboard`, `Exile`, `Hand` or `Graveyard` zone (Karn, the Great
+Creator −2, the Wishes, #169; "you may" picks, engine #5199; alternating by seed like "up to"
+targets); every other minimum-0 choice takes nothing. Guard: `KarnWishPickTests`.
 `AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
 step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
 `DeckPromptCensusTests`. With an `AnswerUsage` shared across games it tries each way to cast a

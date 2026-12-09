@@ -108,7 +108,7 @@ public static partial class OptionalChoice
             YesNoPrompt or ChoicePrompt { IsYesNo: true } => AnswersOf(prompt)!.Value.No,
             RevealPrompt { CanDecline: true } => TakeNothing,
             // CR 701.19b: a search for a card with a stated quality may find nothing.
-            LibraryPickPrompt => FindNothing,
+            LibraryPickPrompt { CanDecline: true } => FindNothing,
             ChoicePrompt { Min: 0, IsOrderAll: false, IsModes: false } c => None(c),
             _ => null,
         };

@@ -394,9 +394,20 @@ public class SimplePromptAnswererTests
     }
 
     [Theory]
-    [InlineData(1, "Graveyard")]
+    [InlineData("Hand")]
+    [InlineData("Graveyard")]
+    public void OptionalPickFromAHandOrGraveyard_TakesACard_EveryOtherTimeBySeed(string zone)
+    {
+        // Engine #5199: "you may" picks arrive with minimum 0 (CR 608.2d).
+        var prompt = CardPick(0, 1, zone);
+        var odd = new SimplePromptAnswerer(AnswerPolicy.Active, seed: 1);
+
+        Picked(odd, prompt).Should().Equal(prompt.Candidates![0].InstanceId);
+        Picked(odd, prompt).Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(1, "Library")]
-    [InlineData(1, "Hand")]
     [InlineData(1, "Sideboard", "Battlefield")]
     [InlineData(2, "Exile", "Exile")] // "up to two": not this rule
     public void OtherOptionalCardPicks_StillTakeNothing(int max, params string[] zones) =>
