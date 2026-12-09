@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Majik.Client.Ui\Majik.Client.Ui.csproj" />
+    <ProjectReference Include="..\..\tools\VisualCheck\VisualCheck.csproj" />
   </ItemGroup>
 
 </Project>
