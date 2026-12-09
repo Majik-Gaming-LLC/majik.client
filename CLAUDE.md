@@ -836,6 +836,9 @@ still be on the table (one with no implementation has no abilities there). A tes
 such a card uses `[ProvedCardFact("name", "issue")]`, skipped until the engine proves it. `Category=FullGame`
 (not run by CI) is only for tests whose subject is whole games, each with a
 `[Trait("WholeBotGames", "why")]` on the next line. Guard: `WholeBotGameGuardTests`.
+`.github/workflows/whole-game-sweeps.yml` runs them every night (and on manual dispatch) against
+engine `main` (#249). A failed run on `main` opens one tracking issue, or rewrites and reopens it
+(`tools/report-sweeps.ps1`; `-DryRun` prints the body). Add that issue to the board.
 
 Tests never listen on a public interface (#124), and the shipped game has no TCP play at all (#143):
 the TCP transports (`TcpHostTransport`, `TcpGuestTransport`, the address `Invite`) live only in

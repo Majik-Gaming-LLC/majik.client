@@ -67,8 +67,8 @@ jobs:
         working-directory: majik.client
         run: dotnet build Majik.Client.sln --no-restore --configuration Release
 
-      # The full-game suite (Category=FullGame, about 3,800 games) is too slow for a hosted
-      # runner on every PR; run it locally before a release (CLAUDE.md "Tests").
+      # The full-game suite (Category=FullGame, thousands of games with every deck) is left out of
+      # PR runs; whole-game-sweeps.yml runs it every night (CLAUDE.md "Tests").
       - name: Test
         working-directory: majik.client
         run: dotnet test Majik.Client.sln --no-build --configuration Release --filter "Category!=FullGame"
