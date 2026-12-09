@@ -64,7 +64,7 @@ jobs:
         working-directory: majik.client
         run: dotnet build Majik.Client.sln --no-restore --configuration Release
 
-      # The step's limit is under the job's, so a hung sweep still uploads its results and is reported.
+      # The step's limit is under the job's, so a hung sweep still reaches the upload and is reported.
       - name: Test
         working-directory: majik.client
         timeout-minutes: 30
@@ -72,12 +72,13 @@ jobs:
           dotnet test Majik.Client.sln --no-build --configuration Release
           --filter "Category=FullGame" --logger trx --results-directory ../sweep-results
 
-      # A filter that matches nothing passes, which would hide the sweeps again.
+      # A filter that matches nothing passes, which would hide the sweeps again. -LiteralPath because
+      # VSTest names a second results file of the same second ...[1].trx.
       - name: Refuse an empty sweep
         shell: pwsh
         run: |
           $ran = Get-ChildItem sweep-results -Filter *.trx | ForEach-Object {
-            [int]([xml](Get-Content $_.FullName -Raw)).TestRun.ResultSummary.Counters.executed
+            [int]([xml](Get-Content -LiteralPath $_.FullName -Raw)).TestRun.ResultSummary.Counters.executed
           } | Measure-Object -Sum
           if (-not $ran.Sum) { throw 'No whole-game test ran.' }
           "$($ran.Sum) whole-game tests ran."
