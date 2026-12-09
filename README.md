@@ -205,7 +205,7 @@ What each layer catches, and what it does not:
    gallery and the scenario tests cover those).
 3. **Golden images** (`--gallery --golden`, `tools/VisualCheck`): every gallery scene at each
    size against `tests/golden/<size>/`; a pixel counts as changed when a channel differs by
-   more than 24/255, and a scene fails above 0.1% changed. Golden mode is deterministic (painted
+   more than 24/255, and a scene fails above 0.1% changed. A capture with no baseline fails, and so does a baseline of a captured size with no capture (a scene removed, renamed or skipped), except in a `-Scenes` run. Golden mode is deterministic (painted
    frames, no motion, cues frozen, real mouse ignored, a fixed clock, 1440x900 default) and
    refuses `--online`. It catches any visual change, wanted or not; it says nothing about
    whether the new look is right. If the project fonts are absent the default font is used in
@@ -220,7 +220,7 @@ What each layer catches, and what it does not:
 
 **Updating goldens.** Look at the diff images in `artifacts/visual-check/golden/diff/` (or the
 review pack). If every change is intended, run `tools/visual-check.ps1 -UpdateGolden` and commit
-`tests/golden/`. Baselines are about 345 PNGs (about 170 MB) under `tests/golden/<size>/` and `tests/golden/scenarios/`.
+`tests/golden/`. Baselines are about 685 PNGs (about 390 MB) under `tests/golden/<size>/` and `tests/golden/scenarios/`.
 
 **Adding an allowed overlap.** Overlaps the design intends are listed in
 `LayoutAuditRules.AllowedOverlaps` (`src/Majik.Client.Ui/Audit/LayoutAuditRules.cs`), each with

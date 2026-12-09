@@ -11,7 +11,8 @@ namespace Majik.Client.VisualCheck;
 /// <item><c>golden --baseline dir --actual dir --out dir [--update] [--threshold f] [--tolerance n]</c>:
 ///   compare every capture under <c>actual/&lt;size&gt;/</c> with <c>baseline/&lt;size&gt;/</c>; diff
 ///   images and <c>golden.json</c> into <c>out</c>. <c>--update</c> rewrites the baselines (only then
-///   are they touched). Exit 1 when a scene changed beyond the threshold or has no baseline.</item>
+///   are they touched). Exit 1 when a scene changed beyond the threshold, has no baseline, or (unless
+///   <c>--filtered</c>) a baseline of a captured size has no capture.</item>
 /// <item><c>package --artifacts dir [--changed-only] [--timings file]</c>: the review pack for a
 ///   vision reviewer (layer 4) and the merged <c>report.json</c> / <c>report.html</c>. Exit 1 when
 ///   any hard check failed.</item>
@@ -322,23 +323,32 @@ public static class Program
         // Each capture is independent; the results keep the file order.
         var results = Directory.EnumerateFiles(actual, "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
             .AsParallel().AsOrdered().WithDegreeOfParallelism(Workers).Select(Check).ToList();
-        if (!update && !a.Has("filtered") && Directory.Exists(baseline))
-            foreach (var file in Directory.EnumerateFiles(baseline, "*.png", SearchOption.AllDirectories))
+        // A baseline with no capture is a scene that was removed, renamed or skipped (#255). Only the
+        // sizes this run captured are looked at: not the other tier's, and not scenarios/.
+        if (!update && !a.Has("filtered"))
+            foreach (var size in results.Select(r => r.Size).Distinct().ToList())
             {
-                var rel = Path.GetRelativePath(baseline, file);
-                if (!File.Exists(Path.Combine(actual, rel)))
-                    results.Add(new GoldenResult(Path.GetFileNameWithoutExtension(rel), Path.GetDirectoryName(rel) ?? "", "missing", 0, 0, [], null, "", file));
+                var dir = Path.Combine(baseline, size);
+                if (!Directory.Exists(dir)) continue;
+                foreach (var file in Directory.EnumerateFiles(dir, "*.png").Order(StringComparer.Ordinal))
+                    if (!File.Exists(Path.Combine(actual, size, Path.GetFileName(file))))
+                        results.Add(new GoldenResult(Path.GetFileNameWithoutExtension(file), size, "missing", 0, 0, [], null, "", file));
             }
         File.WriteAllText(Path.Combine(output, "golden.json"), JsonSerializer.Serialize(results, Json));
-        var bad = results.Where(r => r.Status is "changed" or "new").ToList();
+        var bad = results.Where(Fails).ToList();
         long bytes = Directory.Exists(baseline) ? Directory.EnumerateFiles(baseline, "*.png", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) : 0;
-        Console.WriteLine($"golden: {results.Count} capture(s); {results.Count(r => r.Status == "same")} same, "
+        Console.WriteLine($"golden: {results.Count(r => r.Status != "missing")} capture(s); {results.Count(r => r.Status == "same")} same, "
             + $"{results.Count(r => r.Status == "changed")} changed, {results.Count(r => r.Status == "new")} without a baseline, "
             + $"{results.Count(r => r.Status == "updated")} updated, {results.Count(r => r.Status == "missing")} baseline(s) not captured; "
             + $"baselines {Directory.EnumerateFiles(baseline, "*.png", SearchOption.AllDirectories).Count()} file(s), {bytes / 1024.0 / 1024.0:0.0} MB");
-        foreach (var r in bad) Console.WriteLine($"  {r.Status}: {r.Size}/{r.Scene} {r.ChangedPercent}% {r.Diff}");
+        foreach (var r in bad) Console.WriteLine($"  {r.Status}: {r.Size}/{r.Scene} {Detail(r)} {r.Diff}");
         return bad.Count == 0 ? 0 : 1;
     }
+
+    private static bool Fails(GoldenResult r) => r.Status is "changed" or "new" or "missing";
+
+    private static string Detail(GoldenResult r) =>
+        r.Status == "missing" ? "(a baseline with no capture; delete it if its scene is gone)" : $"{r.ChangedPercent}%";
 
     // ── Layer 4: review pack and the merged report ──────────────────────
     private static int Package(Args a)
@@ -439,7 +449,7 @@ public static class Program
                 exercised[k] = exercised.GetValueOrDefault(k) + (int)v!;
         var notExercised = AllPromptKinds.Where(k => !exercised.ContainsKey(k)).ToList();
         var viaUiFailures = viaUi.Sum(r => r["Failures"]!.AsArray().Count);
-        var goldenBad = golden.Count(g => g.Status is "changed" or "new");
+        var goldenBad = golden.Count(Fails);
         var scenarioFailed = scenarios?["failed"]?.GetValue<int>() ?? 0;
         var report = new JsonObject
         {
@@ -448,7 +458,7 @@ public static class Program
                 ["audit"] = new JsonObject { ["frames"] = frames.Count, ["hardFindings"] = auditHard },
                 ["golden"] = new JsonObject
                 {
-                    ["captures"] = golden.Count, ["changed"] = golden.Count(g => g.Status == "changed"),
+                    ["captures"] = golden.Count(g => g.Status != "missing"), ["changed"] = golden.Count(g => g.Status == "changed"),
                     ["new"] = golden.Count(g => g.Status == "new"), ["missing"] = golden.Count(g => g.Status == "missing"),
                 },
                 ["viaUi"] = new JsonObject
@@ -472,9 +482,9 @@ public static class Program
                     ["promptKind"] = x["PromptKind"]!.DeepClone(), ["target"] = x["Target"]!.DeepClone(),
                     ["node"] = x["NodePath"]!.DeepClone(), ["detail"] = x["Reason"]!.DeepClone(), ["screenshot"] = x["Screenshot"]?.DeepClone(),
                 })))
-                .Concat(golden.Where(g => g.Status is "changed" or "new").Select(g => (JsonNode)new JsonObject
+                .Concat(golden.Where(Fails).Select(g => (JsonNode)new JsonObject
                 {
-                    ["layer"] = "golden", ["frame"] = $"{g.Size}/{g.Scene}", ["detail"] = $"{g.Status} {g.ChangedPercent}%", ["diff"] = g.Diff,
+                    ["layer"] = "golden", ["frame"] = $"{g.Size}/{g.Scene}", ["detail"] = $"{g.Status} {Detail(g)}", ["diff"] = g.Diff,
                 }))
                 .ToArray()),
         };
@@ -482,7 +492,8 @@ public static class Program
         File.WriteAllText(Path.Combine(art, "report.html"), Html(report, sidecars));
         var failed = auditHard + viaUiFailures + goldenBad + scenarioFailed;
         Console.WriteLine($"audit: {frames.Count} frame(s), {auditHard} hard finding(s)");
-        Console.WriteLine($"golden: {golden.Count} capture(s), {golden.Count(g => g.Status == "changed")} changed, {golden.Count(g => g.Status == "new")} without a baseline");
+        Console.WriteLine($"golden: {golden.Count(g => g.Status != "missing")} capture(s), {golden.Count(g => g.Status == "changed")} changed, "
+            + $"{golden.Count(g => g.Status == "new")} without a baseline, {golden.Count(g => g.Status == "missing")} baseline(s) not captured");
         if (viaUi.Count > 0)
             Console.WriteLine($"via-ui: {viaUi.Count} run(s), {viaUiFailures} failure(s); not exercised: {(notExercised.Count == 0 ? "none" : string.Join(", ", notExercised))}");
         if (scenarios != null) Console.WriteLine($"scenarios: {scenarios["passed"]} passed, {scenarioFailed} failed");
