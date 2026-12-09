@@ -75,4 +75,37 @@ public sealed class AddedAbilitiesInAGameTests
             ["+ Haste — from Swiftfoot Boots", "+ Hexproof — from Swiftfoot Boots"], "the engine names the Boots as the source");
         CardFace.From(after!, CardInfoService.Shared).Added.Should().Equal(lines);
     }
+
+    /// <summary>The other half of the engine's data: an added ability (AbilityDto), not a keyword. Kataki, War's
+    /// Wage gives every artifact an upkeep trigger; Mind Stone prints none. The client names Kataki and does not
+    /// colour Mind Stone's own printed abilities, and Kataki's own row is not added. The engine gives that trigger no
+    /// rules text yet, so the line reads "Triggered ability" (Majik-Gaming/majik#5366).</summary>
+    [Fact]
+    public async Task KatakisGroupGrant_IsABlueTriggeredAbilityOnMindStone_AndNothingIsAddedToKataki()
+    {
+        var wastes = Enumerable.Repeat("Wastes", 60).ToList();
+        var hooks = new SessionTestHooks(
+            ConfigureFacade: f =>
+            {
+                var alice = f.SeatsAsSetUp[Seat.Alice];
+                foreach (var name in new[] { "Kataki, War's Wage", "Mind Stone" })
+                    f.Place(alice, alice.Zones.Library.GetCards().First(c => c.Name == name), ZoneType.Battlefield);
+            },
+            DeckCards: Seat.Cards(["Kataki, War's Wage", "Mind Stone", .. wastes.Take(58)], wastes));
+        await using var session = LocalGameSession.Start(
+            new LocalGameOptions("Scripted human", "Yawg", "Burn", 1, MaxTurns: 2, FirstSeat: Seat.Alice), hooks);
+        var probe = new SessionProbe(session);
+
+        // The opening prompt (the mulligan): before the first upkeep, where Kataki's trigger would make an unpaying
+        // player sacrifice the Mind Stone.
+        var prompt = probe.NextPrompt().Prompt;
+        var view = MatchViewBuilder.Build(session.GetState()!, prompt.PlayerId, PromptClassifier.Classify(prompt));
+        var stone = view.You.Battlefield.Single(c => c.Name == "Mind Stone");
+        var kataki = view.You.Battlefield.Single(c => c.Name == "Kataki, War's Wage");
+
+        AddedText.For(stone).Select(l => l.Display).Should().Equal(
+            ["+ Triggered ability — from Kataki, War's Wage"], "an ability Kataki gives, named by the engine");
+        AddedText.For(kataki).Should().BeEmpty("what a card prints is its own");
+        CardFace.From(stone, CardInfoService.Shared).Added.Should().ContainSingle();
+    }
 }
