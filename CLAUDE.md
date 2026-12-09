@@ -55,6 +55,9 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   pending (the engine raises no new prompt); `SubmitAsync` never throws for a rejection.
 - `GetState()` off the engine thread returns the engine's published snapshot (exact at a prompt).
 - `ConcedeAsync` calls `GameFacade.ConcedeAsync`: `Lost` for the conceder, `Won` for the other seat.
+  When two or more others stay in (CR 800.4) the conceder gets `Lost` at once and the call returns;
+  the facade's task (done only after another player's open prompt is answered) is observed in the
+  background and faults the game only on an engine failure, never on a deadline (#256).
 - Event-handler faults (`GameFacade.OnEventHandlerError`, process-wide static) are routed per
   game through `EngineFaultRouter` to that game's `EndedMessage(Faulted)`.
 

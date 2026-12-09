@@ -45,5 +45,13 @@ public sealed class ConcedeGameGoesOnTests
             prompt = aliceProbe.NextPrompt().Prompt; // throws if the game ended or faulted instead
         }
         aliceProbe.Seen.OfType<EndedMessage>().Should().BeEmpty();
+
+        // Once taken up, Bob has left (CR 800.4a): Alice saw his concession and her view shows it.
+        aliceProbe.Drain();
+        aliceProbe.Seen.OfType<EventMessage>().Where(e => e.Event.Type == "PlayerLostEvent")
+            .Should().ContainSingle()
+            .Which.Event.Payload.Should().Match<System.Text.Json.JsonElement>(p =>
+                p.GetProperty("playerId").GetGuid() == bob.ViewerId && p.GetProperty("reason").GetString() == "Conceded");
+        alice.GetState()!.Players.Single(p => p.Id == bob.ViewerId).HasLost.Should().BeTrue();
     }
 }
