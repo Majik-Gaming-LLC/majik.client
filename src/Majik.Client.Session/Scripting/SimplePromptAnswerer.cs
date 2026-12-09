@@ -51,8 +51,8 @@ public sealed class SimplePromptAnswerer
     /// (Thorough only) is shared across games: each way to cast a card and each ability of a card
     /// is tried least-used first, so a census reaches every one. <paramref name="seed"/> (the game's
     /// seed) decides which "up to" targets prompts are answered with no target: every other one,
-    /// the first with none when the seed is even (#116). Optional picks from outside the game or
-    /// exile alternate the same way, counted on their own (#169).</summary>
+    /// the first with none when the seed is even (#116). Optional one-card picks from outside the
+    /// game, exile, a hand or a graveyard alternate the same way, counted on their own (#169).</summary>
     public SimplePromptAnswerer(AnswerPolicy policy = AnswerPolicy.Passive, AnswerUsage? usage = null, int seed = 0)
     {
         Policy = policy;
@@ -63,7 +63,7 @@ public sealed class SimplePromptAnswerer
 
     // "Up to" targets prompts answered so far, offset by the seed: an even count answers none.
     private int _upToSeen;
-    // The same for optional picks from outside the game or exile.
+    // The same for optional one-card picks.
     private int _optionalPicksSeen;
 
     private readonly AnswerUsage _usage;
@@ -404,11 +404,11 @@ public sealed class SimplePromptAnswerer
         if (prompt.ChoiceOptions is not { } options)
             throw new UnanswerablePromptException(prompt, "choice prompt without ChoiceOptions");
         // "Order" ranks every option; everything else picks the first Min of them, except an optional
-        // pick from outside the game or exile (below).
+        // one-card pick (below).
         var needed = string.Equals(view.Kind, "Order", StringComparison.OrdinalIgnoreCase)
             ? options.Count
             : Math.Max(0, view.Min);
-        if (Policy != AnswerPolicy.Passive && IsOptionalWish(prompt, view, options) && _optionalPicksSeen++ % 2 != 0)
+        if (Policy != AnswerPolicy.Passive && IsOptionalCardPick(prompt, view, options) && _optionalPicksSeen++ % 2 != 0)
             needed = 1;
         if (needed > options.Count)
             throw new UnanswerablePromptException(prompt,
@@ -425,12 +425,14 @@ public sealed class SimplePromptAnswerer
         return new ChoiceCommand(view.Kind, pickable.Take(needed).Select(o => o.Id).ToList());
     }
 
-    // CR 400.11b, 406.3, 608.2d: "you may" take one card from outside the game or from exile (Karn,
-    // the Great Creator −2, the Wishes; engine #4400 sends minimum 0). Taking nothing every time would
-    // leave that path unplayed (#169). Other minimum-0 choices keep taking nothing.
-    private static bool IsOptionalWish(PromptDto prompt, ChoiceViewDto view, IReadOnlyList<ChoiceOptionDto> options) =>
+    // CR 608.2d: "you may" take one card, sent with minimum 0: from outside the game or exile (Karn,
+    // the Great Creator −2, the Wishes; engine #4400), or from a hand or graveyard (Arboreal Grazer,
+    // Grapple with the Past; engine #5199). Taking nothing every time would leave those paths unplayed
+    // (#169). Other minimum-0 choices keep taking nothing.
+    private static bool IsOptionalCardPick(PromptDto prompt, ChoiceViewDto view, IReadOnlyList<ChoiceOptionDto> options) =>
         view is { Min: 0, Max: 1 } && options.Count > 0
-        && options.All(o => prompt.Candidates?.Any(c => c.InstanceId == o.Id && c.Zone is "Sideboard" or "Exile") == true);
+        && options.All(o => prompt.Candidates?.Any(c => c.InstanceId == o.Id
+            && c.Zone is "Sideboard" or "Exile" or "Hand" or "Graveyard") == true);
 
     // CR 601.2d — at least 1 to each target, the rest spread as evenly as possible, first targets first.
     private static ChooseDamageDivisionCommand DamageDivision(PromptDto prompt)

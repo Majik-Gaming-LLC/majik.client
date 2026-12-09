@@ -87,8 +87,7 @@ public static class PromptReach
             TargetsPrompt t => t.CandidateIds.Count == 0 || t.MinTargets == 0 || Homed(t.CandidateIds) > 0,
             ChoicePrompt c => c.IsYesNo || c.Min == 0 || (c.IsOrderAll ? c.Options.Count > 0 : Homed(c.Options.Select(o => o.Id)) >= c.Min),
             RevealPrompt r => r.CanDecline || Homed(r.EligibleIds) > 0,
-            // "Find nothing" is always offered (CR 701.19b).
-            LibraryPickPrompt => true,
+            LibraryPickPrompt l => l.CanDecline || Homed(l.Candidates.Select(c => c.InstanceId)) > 0,
             ModePrompt m => m.Modes.Any(x => x.IsChoosable),
             ChooseXPrompt x => x.Max is not int max || max >= x.Min,
             BottomCardsPrompt b => view.You.Hand.Count >= b.Count,
