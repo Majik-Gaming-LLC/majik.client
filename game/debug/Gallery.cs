@@ -16,6 +16,8 @@ namespace Majik.Client.Game.Debug;
 /// modes, X, damage division, piles, an unanswerable prompt) and a stress board (35 permanents,
 /// 15 cards in hand). Each scene is staged mid-choice, captured, and the app quits with 0.
 /// Nothing here is reachable from a normal launch.
+/// <para>The visual check runs it on a fixed clock with no vsync (#250): the waits here are game
+/// time, much shorter in wall time. Work off the main thread is waited for, never timed.</para>
 /// </summary>
 public partial class Gallery : Node
 {

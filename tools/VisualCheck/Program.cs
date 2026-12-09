@@ -23,6 +23,9 @@ public static class Program
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
+    // PNG work runs on several cores (#250). Capped: each worker holds whole frames in memory.
+    private static readonly int Workers = Math.Min(Environment.ProcessorCount, 8);
+
     public static int Main(string[] args)
     {
         // The child's arguments are passed through untouched.
@@ -41,12 +44,15 @@ public static class Program
                 _ => Usage(),
             };
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or ArgumentException or JsonException)
+        catch (Exception e) when (Cause(e) is IOException or InvalidDataException or ArgumentException or JsonException)
         {
-            Console.Error.WriteLine($"visual-check: {e.Message}");
+            Console.Error.WriteLine($"visual-check: {Cause(e).Message}");
             return 2;
         }
     }
+
+    // A failure on a worker arrives wrapped.
+    private static Exception Cause(Exception e) => e is AggregateException { InnerException: { } inner } ? inner : e;
 
     private static int Usage()
     {
@@ -284,9 +290,8 @@ public static class Program
         var update = a.Has("update");
         var threshold = a.Double("threshold", ImageDiff.DefaultThreshold);
         var tolerance = (int)a.Double("tolerance", ImageDiff.DefaultTolerance);
-        var results = new List<GoldenResult>();
         Directory.CreateDirectory(output);
-        foreach (var file in Directory.EnumerateFiles(actual, "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        GoldenResult Check(string file)
         {
             var rel = Path.GetRelativePath(actual, file);
             var size = Path.GetDirectoryName(rel) ?? "";
@@ -301,14 +306,9 @@ public static class Program
                     // Re-encoded by our codec: the same pixels, one deterministic encoding.
                     Png.Save(Png.Load(file), base_);
                 }
-                results.Add(new GoldenResult(scene, size, changed ? "updated" : "same", 0, 0, [], null, file, base_));
-                continue;
+                return new GoldenResult(scene, size, changed ? "updated" : "same", 0, 0, [], null, file, base_);
             }
-            if (!File.Exists(base_))
-            {
-                results.Add(new GoldenResult(scene, size, "new", 100, 0, [], null, file, null));
-                continue;
-            }
+            if (!File.Exists(base_)) return new GoldenResult(scene, size, "new", 100, 0, [], null, file, null);
             var r = ImageDiff.Compare(Png.Load(base_), Png.Load(file), tolerance);
             string? diff = null;
             if (r.ChangedPixels > 0)
@@ -316,9 +316,12 @@ public static class Program
                 diff = Path.Combine(output, "diff", size, scene + ".png");
                 Png.Save(r.Diff, diff);
             }
-            results.Add(new GoldenResult(scene, size, r.Passes(threshold) ? "same" : "changed", Math.Round(r.ChangedFraction * 100, 4),
-                r.ChangedPixels, r.Regions, diff, file, base_));
+            return new GoldenResult(scene, size, r.Passes(threshold) ? "same" : "changed", Math.Round(r.ChangedFraction * 100, 4),
+                r.ChangedPixels, r.Regions, diff, file, base_);
         }
+        // Each capture is independent; the results keep the file order.
+        var results = Directory.EnumerateFiles(actual, "*.png", SearchOption.AllDirectories).Order(StringComparer.Ordinal)
+            .AsParallel().AsOrdered().WithDegreeOfParallelism(Workers).Select(Check).ToList();
         if (!update && !a.Has("filtered") && Directory.Exists(baseline))
             foreach (var file in Directory.EnumerateFiles(baseline, "*.png", SearchOption.AllDirectories))
             {
@@ -360,7 +363,7 @@ public static class Program
             : null;
 
         // Review frames: every captured frame, with its golden result when it has one.
-        var sheet = new List<(string, RgbaImage)>();
+        var sheet = new List<(string Label, string Image)>();
         var packaged = 0;
         var index = 0;
         var sidecars = new JsonArray();
@@ -385,8 +388,7 @@ public static class Program
             if (File.Exists(image))
             {
                 File.Copy(image, Path.Combine(review, file + ".png"), true);
-                try { sheet.Add(($"{index:000} {name}", Png.Load(image))); }
-                catch (Exception e) when (e is InvalidDataException or NotSupportedException) { /* not a PNG we read: skip its thumbnail */ }
+                sheet.Add(($"{index:000} {name}", image));
             }
             var side = new JsonObject
             {
@@ -416,8 +418,17 @@ public static class Program
             sidecars.Add(side);
             packaged++;
         }
-        for (var i = 0; i < sheet.Count; i += 12)
-            Png.Save(ContactSheet.Build(sheet.Skip(i).Take(12).ToList()), Path.Combine(review, $"contact-sheet-{i / 12 + 1}.png"));
+        Parallel.ForEach(sheet.Chunk(12).Select((frames_, i) => (Frames: frames_, Number: i + 1)),
+            new ParallelOptions { MaxDegreeOfParallelism = Workers }, page =>
+            {
+                var items = new List<(string, RgbaImage)>();
+                foreach (var (label, image) in page.Frames)
+                {
+                    try { items.Add((label, Png.Load(image))); }
+                    catch (Exception e) when (e is InvalidDataException or NotSupportedException) { /* not a PNG we read: skip its thumbnail */ }
+                }
+                if (items.Count > 0) Png.Save(ContactSheet.Build(items), Path.Combine(review, $"contact-sheet-{page.Number}.png"));
+            });
         File.WriteAllText(Path.Combine(review, "rubric.md"), Rubric);
 
         // The merged report.
