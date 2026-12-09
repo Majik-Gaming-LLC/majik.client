@@ -33,7 +33,8 @@ public class TransformedFaceTests
         face.ManaCost.Should().BeEmpty("a back face has no mana cost");
         face.PowerToughness.Should().Be("3/2");
         face.PrintedPowerToughness.Should().BeNull("never the front's 1/1");
-        face.StateNote.Should().Be("Has Flying");
+        face.StateNote.Should().BeNull("Flying is native to the back face: the engine says so, the pool's missing text does not");
+        face.Added.Should().BeEmpty();
         face.Tint.Should().Be(FrameTint.For("U", false));
     }
 

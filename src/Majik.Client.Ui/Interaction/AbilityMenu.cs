@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
+using Majik.Client.Ui.Board;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 
@@ -17,9 +18,15 @@ namespace Majik.Client.Ui.Interaction;
 /// <param name="Tag">For the UI driver: <c>ability:&lt;id&gt;|&lt;colour&gt;</c> for an enabled row (as
 /// before), <c>ability-off:&lt;id&gt;</c> for a greyed one.</param>
 /// <param name="Command">What clicking it sends; null for a greyed row.</param>
+/// <param name="Added">An effect gave the permanent this ability (#267, engine #5351): drawn in the added blue.</param>
+/// <param name="AddedBy">The card whose effect gave it, when the engine says.</param>
 /// <param name="Key">The number key (1-9) that picks it; enabled rows only, in order.</param>
 public sealed record AbilityMenuRow(string Cost, string Text, string? From, bool Enabled, string? Reason, string Tag,
-    GameCommand? Command, int? Key = null, bool IsLoyalty = false, bool IsMana = false);
+    GameCommand? Command, int? Key = null, bool IsLoyalty = false, bool IsMana = false, bool Added = false, string? AddedBy = null)
+{
+    /// <summary>The row's added-ness as the shared line (#267): "+ ... from Agatha's Soul Cauldron"; null for a native row.</summary>
+    public AddedLine? AddedNote => Added ? new AddedLine("Added", AddedBy) : null;
+}
 
 /// <summary>
 /// The menu shown when you click one of your permanents at priority (#114, owner decision
@@ -60,8 +67,10 @@ public static partial class AbilityMenu
         }
 
         var listed = new HashSet<Guid>();
-        var own = card.Abilities.Where(a => a.Id != null && a.Kind is "Activated" or "Loyalty" && a.GrantedFromCardName == null).ToList();
-        var lent = card.Abilities.Where(a => a.Id != null && a.Kind == "Activated" && a.GrantedFromCardName != null).ToList();
+        // Native rows are the printed ones; an ability an effect added is never matched to the printed text
+        // by position (an equipment's "{1}: ..." is not the card's second printed line).
+        var own = card.Abilities.Where(a => a.Id != null && a.Kind is "Activated" or "Loyalty" && a.GrantedFromCardName == null && !a.Added).ToList();
+        var lent = card.Abilities.Where(a => a.Id != null && a.Kind == "Activated" && (a.GrantedFromCardName != null || a.Added)).ToList();
         var ownActivated = own.Where(a => a.Kind == "Activated").Select(a => a.Id!.Value).ToList();
         foreach (var dto in own.Concat(lent))
         {
@@ -71,7 +80,8 @@ public static partial class AbilityMenu
             if (on == null && off == null) continue;
             listed.Add(id);
             var (cost, text) = Describe(card, dto, oracleText, ownActivated, on, offered);
-            rows.Add(Row(dto.Kind == "Loyalty", cost, text, dto.GrantedFromCardName, on, off, id));
+            rows.Add(Row(dto.Kind == "Loyalty", cost, text, dto.GrantedFromCardName, on, off, id) with
+                { Added = dto.Added, AddedBy = dto.Added ? dto.AddedByCardName : null });
         }
         // An offered ability the snapshot does not name (it should): still a row, labelled from the printed text.
         foreach (var on in offered.Where(a => a.Kind != "Mana" && !listed.Contains(a.AbilityId)))
@@ -107,6 +117,12 @@ public static partial class AbilityMenu
     private static (string Cost, string Text) Describe(CardView card, AbilityDto dto, string? oracleText,
         IReadOnlyList<Guid> ownActivated, AbilityRefDto? on, IReadOnlyList<AbilityRefDto> offered)
     {
+        if (dto.Added && dto.GrantedFromCardName == null)
+        {
+            // Added by an effect with no text of its own from the engine: its words, else its kind.
+            var (c, t) = Split(AddedText.AbilityWords(dto));
+            return (ShortCost(c, card.Name), t);
+        }
         if (dto.GrantedFromCardName != null)
         {
             // A lent ability (engine #4350): its own text as this permanent has it (CR 201.5).

@@ -103,7 +103,8 @@ public static class MatchViewBuilder
             // #52 — the engine's verdict and words only; the client judges no card.
             NotPlayable: c.IsPlayable ? null
                 : c.NotPlayableSummary ?? c.NotPlayableReason ?? CardView.RefusedWithoutReason,
-            IsCommander: c.IsCommander);
+            IsCommander: c.IsCommander,
+            KeywordDetails: c.KeywordDetails);
     }
 
     /// <summary>The id sets a prompt highlights.</summary>

@@ -46,6 +46,10 @@ public static class Tokens
     public static readonly Color BotName = Rgb(0xf39a6b);
     public static readonly Color Danger = Rgb(0xffb999);
 
+    /// <summary>Anything on a card that is not native to it (#267): added keywords and abilities. One ink
+    /// (<c>Ui.Board.AddedText.InkRgb</c>, contrast-tested), always with the "+" mark and the granting card's name.</summary>
+    public static readonly Color Added = Rgb(Majik.Client.Ui.Board.AddedText.InkRgb);
+
     /// <summary>"Legal target" under a player's name (mockup #9fe6ff, semibold).</summary>
     public static readonly Color TargetCaption = Rgb(0x9fe6ff);
 
@@ -439,7 +443,7 @@ public static class Tokens
     // The command zone (#187): one text line each under the card for the tax and the cost; the
     // commander mark's disc.
     public const float CommandLine = 17, CommandPip = 13, CommandCostWidth = 56;
-    public const int CommandRadius = 10, CommanderMarkSize = 22, CommandPlateGap = 4;
+    public const int CommandRadius = 10, CommanderMarkSize = 22, AddedMarkSize = 18, CommandPlateGap = 4;
     public const float CommandStretch = 1.2f;
     public const int LeftGap = 14, LeftGapCrowded = 6, LeftFoot = 18; // between the left column's blocks
     public static readonly Color CommandFill = new(0.05f, 0.07f, 0.11f, 0.55f);

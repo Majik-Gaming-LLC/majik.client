@@ -64,9 +64,10 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     /// ability's own panel; its printed text in the enlarged preview). Null when unknown or hidden.</summary>
     public CardFace? Source { get; init; }
 
-    /// <summary>Keyword abilities the permanent has now that its printed text does not give it
-    /// (granted by an effect: <c>CardSnapshotDto.Keywords</c>, engine #3785), e.g. "Flying".</summary>
-    public IReadOnlyList<string> GainedKeywords { get; init; } = [];
+    /// <summary>What the card has that is not native to it (#267, engine #5351): keywords and abilities an
+    /// effect added, each with the card that added it. Drawn in blue after the printed text
+    /// (<see cref="AddedText"/>).</summary>
+    public IReadOnlyList<AddedLine> Added { get; init; } = [];
 
     /// <summary>The engine refuses the card (#52, <see cref="CardView.NotPlayable"/>): what is
     /// missing, in its words. Null for a playable card, and wherever the card is not one to cast or
@@ -84,8 +85,8 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
     public bool IsDoubleFaced { get; init; }
 
     /// <summary>What a preview says under the card beyond the card itself: why the engine refuses it
-    /// (<see cref="RefusedCard.Note"/>), its current P/T when an effect changed it, and the keywords
-    /// it gained; null when nothing.</summary>
+    /// (<see cref="RefusedCard.Note"/>) and its current P/T when an effect changed it; null when nothing.
+    /// What it gained is <see cref="Added"/>, drawn in its own colour.</summary>
     public string? StateNote
     {
         get
@@ -95,24 +96,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             if (RefusedCard.Note(this) is { } refused) parts.Add(refused.TrimEnd('.'));
             if (PrintedPowerToughness is { } printed && PowerToughness is { } now && printed != now)
                 parts.Add($"Now {now} (printed {printed})");
-            if (GainedKeywords.Count > 0) parts.Add("Has " + string.Join(", ", GainedKeywords));
             return parts.Count == 0 ? null : string.Join(". ", parts);
-        }
-    }
-
-    /// <summary>The keywords in <paramref name="keywords"/> the printed text does not mention
-    /// ("Ward 2" counts as mentioned by "Ward {2}"; the check ignores case).</summary>
-    public static IReadOnlyList<string> Gained(IReadOnlyList<string>? keywords, string? printedText)
-    {
-        if (keywords == null || keywords.Count == 0) return [];
-        var text = printedText ?? "";
-        return keywords.Where(k => !text.Contains(Stem(k), StringComparison.OrdinalIgnoreCase)).ToList();
-
-        static string Stem(string keyword)
-        {
-            var cut = keyword.Length;
-            while (cut > 0 && (char.IsDigit(keyword[cut - 1]) || keyword[cut - 1] is ' ' or '{' or '}')) cut--;
-            return cut == 0 ? keyword : keyword[..cut];
         }
     }
 
@@ -153,7 +137,7 @@ public sealed record CardFace(string Name, string ManaCost, string TypeLine, str
             PrintedPowerToughness = Printed(info),
             Loyalty = info?.Loyalty,
             CurrentLoyalty = card.Counters.TryGetValue(LoyaltyCounter, out var loyalty) ? loyalty : null,
-            GainedKeywords = Gained(card.Keywords, info?.OracleText),
+            Added = AddedText.For(card),
             NotPlayable = card.NotPlayable,
             IsCommander = card.IsCommander,
             IsDoubleFaced = info?.IsDoubleFaced == true,

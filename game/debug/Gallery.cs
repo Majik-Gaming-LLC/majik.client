@@ -1308,7 +1308,8 @@ public static class DemoBoards
         var cub = C("Badgermole Cub", "{1}{G}", ["Creature"], 2, 2);
         Guid lentSac = Guid.NewGuid(), lentPro = Guid.NewGuid(), lentPump = Guid.NewGuid(), lentPing = Guid.NewGuid();
         AbilityDto Lent(Guid id, string text, string from) =>
-            new("Activated", $"{text} (from {from})", id, text, text[..text.IndexOf(':', StringComparison.Ordinal)], from, Guid.NewGuid(), cauldronLends.InstanceId);
+            new("Activated", $"{text} (from {from})", id, text, text[..text.IndexOf(':', StringComparison.Ordinal)], from, Guid.NewGuid(), cauldronLends.InstanceId,
+                Added: true, AddedByCardId: cauldronLends.InstanceId, AddedByCardName: cauldronLends.Name);
         var forest = C("Forest", "", ["Land", "Creature"], 2, 2, mana: "G", counters: new() { ["+1/+1"] = 2 }) with
         {
             Abilities =
@@ -1362,6 +1363,26 @@ public static class DemoBoards
                 LegalActions = new LegalActionsDto([], [], [new AbilityRefDto(ballista.InstanceId, ballistaPing, "Activated")], [],
                     [new UnavailableAbilityDto(ballista.InstanceId, ballistaPump, "Activated", "Not enough mana")]),
             });
+        // #267: what an effect added is blue, with a plus and the granting card's name. Hovering the Angel lists
+        // its added lines under the card; the Bears, which also has some, shows the plus mark on the board.
+        var boots = C("Swiftfoot Boots", "{2}", ["Artifact", "Equipment"]);
+        var kataki = C("Kataki, War's Wage", "{W}", ["Legendary", "Creature"], 1, 1);
+        var addedAngel = C("Serra Angel", "{3}{W}{W}", ["Creature"], 4, 4) with
+        {
+            Keywords = ["Flying", "Vigilance", "Haste", "Hexproof"],
+            KeywordDetails =
+            [
+                new KeywordDto("Flying"), new KeywordDto("Vigilance"),
+                new KeywordDto("Haste", true, boots.InstanceId, boots.Name), new KeywordDto("Hexproof", true, boots.InstanceId, boots.Name),
+            ],
+            Abilities = [new AbilityDto("Triggered", "triggered ability", Added: true, AddedByCardId: kataki.InstanceId, AddedByCardName: kataki.Name)],
+        };
+        var addedBears = C("Grizzly Bears", "{1}{G}", ["Creature"], 2, 2) with
+        {
+            Keywords = ["Trample"], KeywordDetails = [new KeywordDto("Trample", true, null, null)],
+        };
+        Hovers["58f-added-in-blue"] = addedAngel.InstanceId;
+        yield return ("58f-added-in-blue", State(myField: [addedAngel, addedBears, boots, kataki, .. myLands]), P(me, "PassPriorityCommand"));
         // A split card (engine #3732): no Normal option, the halves and fuse with the engine's labels.
         var wearTear = C("Wear // Tear", "{1}{R} // {W}", ["Instant"]);
         Clicks["42j-cast-options-split"] = wearTear.InstanceId;
