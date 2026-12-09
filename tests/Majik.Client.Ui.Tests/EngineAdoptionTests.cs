@@ -285,26 +285,17 @@ public class EngineAdoptionTests
         rows[2].Command.Should().Be(new CastSpellCommand(card, [], null, null, "fuse"));
     }
 
-    // #3785: a card snapshot lists its keywords; the preview names the ones its printed text lacks.
     [Fact]
-    public void GainedKeywords_AreThoseThePrintedTextDoesNotMention()
+    public void StateNote_IsTheCurrentPower_AndNeverTheAddedKeywords()
     {
-        CardFace.Gained(["Haste", "Flying"], "Haste\nWhenever Goblin Guide attacks, ...").Should().Equal("Flying");
-        CardFace.Gained(["Ward 2", "First strike"], "Ward {2}\nFirst strike").Should().BeEmpty();
-        CardFace.Gained(null, "Flying").Should().BeEmpty();
-        CardFace.Gained(["Trample"], null).Should().Equal("Trample");
-    }
-
-    [Fact]
-    public void StateNote_JoinsTheCurrentPowerAndTheGainedKeywords()
-    {
+        // What was added is drawn in blue by AddedText; the note keeps only the numbers.
         var face = new CardFace("Goblin Guide", "{R}", "Creature", "Haste", "3/3", null, "Goblin Guide", false)
         {
             PrintedPowerToughness = "2/2",
-            GainedKeywords = ["Flying"],
+            Added = [new AddedLine("Flying", "Swiftfoot Boots")],
         };
-        face.StateNote.Should().Be("Now 3/3 (printed 2/2). Has Flying");
-        (face with { PowerToughness = "2/2", GainedKeywords = [] }).StateNote.Should().BeNull();
+        face.StateNote.Should().Be("Now 3/3 (printed 2/2)");
+        (face with { PowerToughness = "2/2" }).StateNote.Should().BeNull();
     }
 
     // Engine #3813: a split half or an adventure is on the stack as that face.

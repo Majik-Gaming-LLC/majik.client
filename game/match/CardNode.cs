@@ -95,10 +95,11 @@ public partial class CardNode : Control
     private readonly TapMark _tapMark;
     private readonly RefusedMark _refusedMark;
     private readonly CommanderMark _commanderMark;
+    private readonly AddedMark _addedMark;
 
     /// <summary>Audit (#38): the badges drawn on this card now (plaque, counters, tag, pile count, tap mark).</summary>
     public IEnumerable<Control> ShownBadges =>
-        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark, _refusedMark, _commanderMark }.Where(b => b.Visible && b.IsVisibleInTree());
+        new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill, _tapMark, _refusedMark, _commanderMark, _addedMark }.Where(b => b.Visible && b.IsVisibleInTree());
 
     /// <summary>Audit (#38): the name bar's box in the card's own (canonical) coordinates (the top
     /// of the frame, through the bar), or null when the face is not drawn.</summary>
@@ -278,6 +279,8 @@ public partial class CardNode : Control
         AddChild(_refusedMark);
         _commanderMark = new CommanderMark { Visible = false };
         AddChild(_commanderMark);
+        _addedMark = new AddedMark { Visible = false };
+        AddChild(_addedMark);
         foreach (var b in new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
         AddToGroup(FacesGroup);
         HookFace(_face);
@@ -1257,6 +1260,10 @@ public partial class CardNode : Control
                 ? new Vector2(-half.X + Tokens.RefusedMarkInset + (_refusedMark.Visible ? Tokens.RefusedMarkSize : 0), -half.Y + Tokens.RefusedMarkDrop)
                 : new Vector2(-half.X + 2, half.Y - 2),
             inHand ? new Vector2(0.5f, 1) : new Vector2(0.25f, 0.75f), Mathf.Min(k, _zone == BoardZone.Hand ? 1.4f : 2.2f));
+        // #267: something an effect added (a keyword, an ability): a blue plus above the top-left corner. Not on
+        // a hand card (only permanents have added text), the stack, the fan or the preview (which lists it).
+        _addedMark.Visible = Face.Added.Count > 0 && !_preview && _zone is not (BoardZone.Stack or BoardZone.Fan or BoardZone.Command or BoardZone.Hand) && faceShown;
+        Place(_addedMark, new Vector2(-half.X + 2, -half.Y + 2), new Vector2(0, 1), Mathf.Min(k, 1.6f));
         _tapMark.Visible = CompactTile && Card is { Tapped: true } && faceShown;
         // In the bottom-right corner of the art window (a two-line name runs on the left and the cost
         // sits at the top right), at a fixed screen size, smaller only when the window is shorter.

@@ -212,6 +212,9 @@ public enum CardHighlight
 /// <param name="IsRevealed">A hand card known to a player other than its owner (CR 701.20,
 /// <see cref="HandReveal"/>): in another player's hand, one the viewer may see now; in the
 /// viewer's own hand, one another player can see now.</param>
+/// <param name="KeywordDetails">Every keyword of <paramref name="Keywords"/> (then the unproven ones) once more, with
+/// whether it is native or added by an effect and by which card (engine #5351, <see cref="KeywordDto"/>);
+/// null from an engine that predates it.</param>
 /// <param name="NotPlayable">Set when the engine refuses the card (#52: it does not implement it in
 /// full, so it can't be cast or played): what is missing, in the engine's plain words ("Dash is not
 /// supported yet.", <see cref="CardSnapshotDto.NotPlayableSummary"/>). Null for every other card. The
@@ -237,7 +240,8 @@ public sealed record CardView(
     IReadOnlyList<string>? Keywords = null,
     IReadOnlyList<string>? Colors = null,
     string? NotPlayable = null,
-    bool IsCommander = false)
+    bool IsCommander = false,
+    IReadOnlyList<KeywordDto>? KeywordDetails = null)
 {
     /// <summary>The engine refuses this card (#52): it is never offered to cast or play, whatever
     /// the mana or the timing. Not the same as a card that can't be cast right now.</summary>

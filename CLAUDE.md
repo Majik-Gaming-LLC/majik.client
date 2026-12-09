@@ -123,10 +123,19 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   the printed pick words (`ChoicePrompt.ModeWords`: "Choose two", "Choose one or both").
   A mode with `IsChoosable` false is shown disabled with its `UnavailableReason`
   (`ChoicePrompt.Unavailable`); `SimplePromptAnswerer` never picks one.
-- Keywords (engine #3785): `CardView.Keywords` from the snapshot; `CardFace.GainedKeywords` are
-  the ones the printed text does not mention ("Ward 2" matches "Ward {2}"). The preview's note
-  under the card is `CardFace.StateNote`: the current P/T when an effect changed it, then
-  "Has Flying, ..." for gained keywords.
+- Added text (#267, engine #5351): the engine says what is native to a card (printed or copied) and what an
+  effect added (`CardSnapshotDto.KeywordDetails`, `AbilityDto.Added` / `AddedByCardName`; the source is null when
+  hidden from the viewer). `Ui.Board.AddedText.For(CardView)` is the one place that turns it into lines
+  (`AddedLine`: "+ Haste — from Swiftfoot Boots"; the plus is the cue that does not rely on colour); the client
+  guesses nothing from printed text (an older engine without the fields shows nothing added). Every surface
+  draws them in `Tokens.Added` (theme variations `V.Added`, `V.AddedRich`; `AddedText.InkRgb`, contrast-tested on
+  every dark surface it sits on): the hover preview's note under the card (`PreviewPanel`, after the printed
+  text), the ability menu's rows (blue text, "+ from <card>"), and a blue plus mark above a board card's top-left
+  corner (`match/AddedMark`). Only battlefield permanents have added text (the engine reports a card in any
+  other zone as native), so hands, piles, the fan and the log (which prints no keyword or ability text) have
+  nothing to draw. The engine does not yet report abilities or keywords an effect removed, nor rules text for an
+  added triggered or static ability (it says "Triggered ability"). The preview's note is `CardFace.StateNote`:
+  the current P/T when an effect changed it, refusals and legality. Gallery 58c, 58f.
 - `PayManaPrompt` reads `PromptDto.ManaPayment` when present: `Heading` ("Pay {1}{R} for
   Lightning Bolt"), `Remaining` (only as the engine reports it; the client never subtracts),
   `CanAutoPay` and `PaysFor` (stack entry, else source card, to light). Null → the old wording.

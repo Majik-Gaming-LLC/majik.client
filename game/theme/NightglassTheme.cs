@@ -31,6 +31,8 @@ public static class NightglassTheme
         public const string Muted = "MutedLabel";
         public const string Small = "SmallLabel";
         public const string Warning = "WarningLabel";
+        public const string Added = "AddedLabel";
+        public const string AddedRich = "AddedRichText";
         public const string Life = "LifeLabel";
         public const string Badge = "BadgeLabel";
         public const string CardName = "CardNameLabel";
@@ -133,6 +135,9 @@ public static class NightglassTheme
         Label(t, V.Muted, TextFaint, FontBodyMin, null);
         Label(t, V.Small, TextSoft, FontBodyMin, null);
         Label(t, V.Warning, Danger, FontUi, uiBold);
+        Label(t, V.Added, Added, FontBodyMin, null);
+        t.SetTypeVariation(V.AddedRich, "RichTextLabel");
+        t.SetColor("default_color", V.AddedRich, Added);
         Label(t, V.Life, Text, FontLife, numerals);
         Label(t, V.Numeral, Text, FontModalTitle, numerals);
         Label(t, V.NumeralBig, Text, FontTitle, numerals);

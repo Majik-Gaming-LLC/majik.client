@@ -144,6 +144,8 @@ public partial class PreviewPanel : Control
 {
     private readonly CardNode _card = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false, Preview = true };
     private readonly Label _note = Label("", V.Small, HorizontalAlignment.Center, wrap: true);
+    // What the card has that is not native to it (#267): one line each, in the added blue, after the note.
+    private readonly Label _added = Label("", V.Added, HorizontalAlignment.Left, wrap: true);
     private readonly Panel _notePanel = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private Control? _anchor;
     private Rect2 _placedFor;
@@ -162,6 +164,9 @@ public partial class PreviewPanel : Control
         // Clipped, so its minimum height is not a narrow pass's wrap: NoteHeight sizes it to the text.
         _note.ClipText = true;
         _notePanel.AddChild(_note);
+        _added.ClipText = true;
+        _added.MouseFilter = MouseFilterEnum.Ignore;
+        _notePanel.AddChild(_added);
         AddChild(_notePanel);
         Resized += Place;
     }
@@ -226,7 +231,11 @@ public partial class PreviewPanel : Control
         note = Majik.Client.Ui.Board.PreviewNote.For(face, note ?? face.StateNote,
             Autoload.SessionHost.Instance.Options?.Format ?? Majik.Client.Session.MatchFormat.Modern);
         _note.Text = note ?? "";
-        _notePanel.Visible = note != null;
+        _note.Visible = note != null;
+        // Then what an effect added, in blue (#267): the same lines wherever a card shows them.
+        _added.Text = Majik.Client.Ui.Board.AddedText.Block(face.Added);
+        _added.Visible = face.Added.Count > 0;
+        _notePanel.Visible = note != null || face.Added.Count > 0;
         // The frame grows downward to show the whole rules text: as tall as the window holds at
         // the old preview's width (placement then scales the card to fit).
         var room = Size.Y - Majik.Client.Ui.Layout.PreviewPlacement.Margin * 2 - NoteHeight(Tokens.PreviewDocked);
@@ -251,17 +260,29 @@ public partial class PreviewPanel : Control
     // The info panel's box (its margins are the note's padding).
     private StyleBox NoteBox => GetThemeStylebox("panel", V.Info);
 
-    // The note's height at a width: its wrapped text plus the panel's margins.
+    // The panel's height at a width: its wrapped note, then the added lines, plus the panel's margins.
     private float NoteHeight(float width)
     {
-        if (!_notePanel.Visible || _note.Text.Length == 0) return 0;
+        if (!_notePanel.Visible) return 0;
         var box = NoteBox;
         var inner = width - box.GetMinimumSize().X;
-        var font = _note.GetThemeFont("font");
-        var size = _note.GetThemeFontSize("font_size");
-        // The measure leaves out line spacing, and the label may wrap a little earlier: a line of slack.
-        var lines = Mathf.CeilToInt(font.GetMultilineStringSize(_note.Text, HorizontalAlignment.Center, inner, size).Y / font.GetHeight(size)) + 1;
-        return Mathf.Ceil(lines * (font.GetHeight(size) + _note.GetThemeConstant("line_spacing")) + box.GetMinimumSize().Y);
+        var h = box.GetMinimumSize().Y;
+        if (_note.Visible && _note.Text.Length > 0) h += TextHeight(_note, inner);
+        if (_added.Visible && _added.Text.Length > 0) h += TextHeight(_added, inner) + (_note.Visible ? AddedGap : 0);
+        return Mathf.Ceil(h);
+    }
+
+    /// <summary>Between the note and the added lines.</summary>
+    private const float AddedGap = 6;
+
+    // A label's wrapped height at a width; the measure leaves out line spacing and the label may wrap a
+    // little earlier, so a line of slack.
+    private static float TextHeight(Label l, float inner)
+    {
+        var font = l.GetThemeFont("font");
+        var size = l.GetThemeFontSize("font_size");
+        var lines = Mathf.CeilToInt(font.GetMultilineStringSize(l.Text, l.HorizontalAlignment, inner, size).Y / font.GetHeight(size)) + 1;
+        return lines * (font.GetHeight(size) + l.GetThemeConstant("line_spacing"));
     }
 
     public override void _Process(double delta)
@@ -310,13 +331,26 @@ public partial class PreviewPanel : Control
             // The label wraps at the card's width, inside the panel's margins.
             var box = NoteBox;
             var innerWidth = c.Width - box.GetMinimumSize().X;
-            _note.CustomMinimumSize = new Vector2(innerWidth, 0);
-            _note.Position = new Vector2(box.GetMargin(Side.Left), box.GetMargin(Side.Top));
-            _note.Size = new Vector2(innerWidth, 1);
-            // The label's own wrap at this width decides its lines.
-            var inner = new Vector2(innerWidth, _note.GetLineCount() * (_note.GetLineHeight() + _note.GetThemeConstant("line_spacing")));
-            _note.Size = inner;
-            var noteHeight = inner.Y + box.GetMinimumSize().Y;
+            var y = box.GetMargin(Side.Top);
+            if (_note.Visible)
+            {
+                _note.CustomMinimumSize = new Vector2(innerWidth, 0);
+                _note.Position = new Vector2(box.GetMargin(Side.Left), y);
+                _note.Size = new Vector2(innerWidth, 1);
+                // The label's own wrap at this width decides its lines.
+                _note.Size = new Vector2(innerWidth, _note.GetLineCount() * (_note.GetLineHeight() + _note.GetThemeConstant("line_spacing")));
+                y += _note.Size.Y + AddedGap;
+            }
+            if (_added.Visible)
+            {
+                _added.CustomMinimumSize = new Vector2(innerWidth, 0);
+                _added.Position = new Vector2(box.GetMargin(Side.Left), y);
+                _added.Size = new Vector2(innerWidth, 1);
+                _added.Size = new Vector2(innerWidth, _added.GetLineCount() * (_added.GetLineHeight() + _added.GetThemeConstant("line_spacing")));
+                y += _added.Size.Y;
+            }
+            else y -= AddedGap;
+            var noteHeight = y + box.GetMargin(Side.Bottom);
             _notePanel.Position = new Vector2(c.X - origin.X, c.Bottom + gap * c.Width / width - origin.Y);
             _notePanel.Size = new Vector2(c.Width, noteHeight);
         }

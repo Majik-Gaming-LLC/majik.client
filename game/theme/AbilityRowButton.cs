@@ -58,9 +58,12 @@ public partial class AbilityRowButton : Button
             MouseFilter = MouseFilterEnum.Ignore,
             Text = ManaBbcode.Pips(row.Text.Replace("[", "[lb]")),
         };
+        // An ability an effect added (#267) is the shared blue, with the plus mark and the granting card's name.
+        if (row.Added) _text.ThemeTypeVariation = V.AddedRich;
         _body = new VBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
         _body.AddThemeConstantOverride("separation", 2);
         _body.AddChild(_text);
+        if (row.AddedNote is { } added) _notes.Add(Note(added.Tag, V.Added));
         if (row.From != null) _notes.Add(Note("from " + row.From));
         if (!row.Enabled && row.Reason != null) _notes.Add(Note(row.Reason));
         foreach (var n in _notes) _body.AddChild(n);
@@ -74,9 +77,9 @@ public partial class AbilityRowButton : Button
         Resized += Relayout;
     }
 
-    private static Label Note(string text) => new()
+    private static Label Note(string text, string variation = V.Small) => new()
     {
-        ThemeTypeVariation = V.Small,
+        ThemeTypeVariation = variation,
         Text = text,
         AutowrapMode = TextServer.AutowrapMode.WordSmart,
         MouseFilter = MouseFilterEnum.Ignore,
