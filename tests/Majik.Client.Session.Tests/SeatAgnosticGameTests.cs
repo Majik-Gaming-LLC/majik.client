@@ -20,6 +20,7 @@ namespace Majik.Client.Session.Tests;
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", "Sweep: every built-in deck to the end from the second seat and over the wire.")]
 public sealed class SeatAgnosticGameTests(ITestOutputHelper output)
 {
     public static IEnumerable<object[]> Decks() =>

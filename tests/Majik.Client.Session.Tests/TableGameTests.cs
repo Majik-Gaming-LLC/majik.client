@@ -25,7 +25,6 @@ namespace Majik.Client.Session.Tests;
 /// prompt must offer every other player at the table, each on a plate of their own.</para>
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
-[Trait("Category", "FullGame")]
 public sealed class TableGameTests(ITestOutputHelper output)
 {
     private static readonly TimeSpan Silence = TimeSpan.FromSeconds(60);

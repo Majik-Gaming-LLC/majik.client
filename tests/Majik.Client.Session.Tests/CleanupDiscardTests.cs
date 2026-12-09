@@ -1,43 +1,43 @@
+using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
-using Majik.Client.Session.Scripting;
 using Majik.Client.Ui.Interaction;
-using Majik.Core.Api.Commands;
-using Majik.Core.Api.Dtos;
+using Majik.Core.Zones;
 
 namespace Majik.Client.Session.Tests;
 
 /// <summary>
-/// The cleanup discard (CR 514.1, engine #3714) in a real game: a passive scripted human never
-/// plays a land, so its hand is over seven at its own cleanup. The engine asks with a PickN choice
+/// The cleanup discard (CR 514.1, engine #3714) in a real game: the human starts with an eighth card
+/// in hand and passes, so its hand is over seven at its cleanup. The engine asks with a PickN choice
 /// over the hand ("Discard N card(s) (maximum hand size 7)"); the client picks it in the hand
-/// (<see cref="HandPick"/>) and the answer is accepted.
+/// (<see cref="HandPick"/>) and the picked card is discarded.
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
-[Trait("Category", "FullGame")]
 public sealed class CleanupDiscardTests
 {
     [Fact]
     public async Task OverSeven_AtCleanup_IsAPickNOverTheHand_AnsweredInTheHand()
     {
-        var asked = new List<(PromptDto Prompt, ChoiceCommand Command)>();
-        await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", "Prowess", "Burn", 1, MaxTurns: 6),
-            new SimplePromptAnswerer(AnswerPolicy.Passive),
-            (prompt, command) =>
-            {
-                if (prompt.Label?.StartsWith("Discard", StringComparison.Ordinal) == true && command is ChoiceCommand choice) asked.Add((prompt, choice));
-            });
+        await using var game = PlacedGame.Start([("Mountain", ZoneType.Hand)]);
 
-        asked.Should().NotBeEmpty("a passive player's hand is over seven at its first cleanup after drawing");
-        var (p, c) = asked[0];
+        var m = game.Next();
+        while (m.Model is not ChoicePrompt)
+        {
+            await game.SubmitAsync(m.Model is PriorityPrompt ? Intents.Pass() : game.Passive(m));
+            m = game.Next();
+        }
+
+        var p = m.Prompt;
         p.ExpectedKinds.Should().Equal("ChoiceCommand");
-        p.ChoiceView.Should().NotBeNull();
         p.ChoiceView!.Kind.Should().Be("PickN");
-        p.ChoiceView.Min.Should().Be(p.ChoiceView.Max).And.BePositive();
-        p.Label.Should().MatchRegex(@"^Discard \d+ cards? \(maximum hand size 7\)$");
-        var model = PromptClassifier.Classify(p).Should().BeOfType<ChoicePrompt>().Subject;
-        model.Options.Should().HaveCount(p.Candidates!.Count).And.OnlyContain(o => o.Kind == "Card");
-        HandPick.Applies(model, p.Candidates.Select(x => x.InstanceId)).Should().BeTrue();
+        (p.ChoiceView.Min, p.ChoiceView.Max).Should().Be((1, 1));
+        p.Label.Should().Be("Discard 1 card (maximum hand size 7)");
+        var model = (ChoicePrompt)m.Model;
+        model.Options.Should().HaveCount(8).And.OnlyContain(o => o.Kind == "Card");
+        HandPick.Applies(model, m.View.You.Hand.Select(c => c.InstanceId)).Should().BeTrue();
         HandPick.Verb(model).Should().Be("Discard");
-        c.SelectedInstanceIds.Should().HaveCount(p.ChoiceView.Min).And.OnlyHaveUniqueItems();
+        var mountain = m.View.You.Hand.Single(c => c.Name == "Mountain").InstanceId;
+        await game.SubmitAsync(Intents.Choose(model, [mountain]));
+
+        game.Next().View.You.Graveyard.Select(c => c.InstanceId).Should().Equal(mountain);
     }
 }

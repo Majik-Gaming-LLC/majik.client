@@ -10,10 +10,12 @@ namespace Majik.Client.Session.Tests;
 /// resolves is asked of that player's seat, so a seat gets prompts while the opponent holds
 /// priority (Browbeat, Risk Factor, each-player searches, a target's controller searching).
 /// In two-person games over every deck (seed 1), both seats answer every such prompt, every answer
-/// is accepted and the games end.
+/// is accepted and the games end. That such a prompt is asked at all is proved from a placed position
+/// in <see cref="OffTurnPromptTests"/>: which decks reach one is not this sweep's to promise.
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", "Sweep: every deck pairing to the end between two scripted seats.")]
 public sealed class OffPriorityPromptTests(ITestOutputHelper output)
 {
     [Fact]
@@ -44,10 +46,5 @@ public sealed class OffPriorityPromptTests(ITestOutputHelper output)
             la.Ended!.Outcome.Should().NotBe(GameOutcome.Faulted, la.Ended.FaultText);
         }
         foreach (var line in seen.Distinct()) output.WriteLine(line);
-        // Today's decks ask, among others: Sundering Eruption's "may search" of its target's
-        // controller, Devourer of Destiny's yes/no, off-turn targets and scry.
-        seen.Should().Contain(l => l.Contains("ChooseYesNoCommand"), "a yes/no is asked of the seat whose turn it is not");
-        seen.Should().Contain(l => l.Contains("ChooseTargetsCommand"), "off-turn targets are chosen by their seat");
     }
-
 }

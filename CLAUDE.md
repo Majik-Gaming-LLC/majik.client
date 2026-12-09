@@ -82,7 +82,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   (five seats, every life ring a target), 99b (five seats after "Show board"). Guards:
   `SingleOpponentGuardTests` (Session tests: no production name for one opponent and no "first other
   player" outside its listed files, each with a reason and an exact count) and `TableGameTests`
-  (FullGame: real three- and four-seat games on the facade) and `TableSeatTests` (2 to 5 seat
+  (real three- and four-seat games on the facade) and `TableSeatTests` (2 to 5 seat
   Commander games through the session layer).
   Not built yet: the focus following the game, the opponent strip (#191), play at a table (#192).
 - `Match/MatchViewModel` is owned by the thread that constructs it. Call `Pump()` every frame;
@@ -156,7 +156,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   first face's; a back face never prints it, nor a mana cost. The pool has no cost or colours for a
   double-faced card (the snapshot supplies the front's cost and the colours) and no rules text for any
   multi-face card (Majik-Gaming/majik#4528), so a back face's text frame has no rules text until it does. Guard:
-  `TransformedFaceInAGameTests` (FullGame, real engine #4417).
+  `TransformedFaceInAGameTests` (real engine #4417).
 - Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
   deck, seed, strategy)` (#45), the same bot the engine's full-game gate plays; who plays first
   when no one chose is `GameHost.FirstPlayerSlot(seed, seats)`.
@@ -275,7 +275,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   your next turn, even with something to cast, Full control or a phase stop (`PriorityController.YieldNow`). Any prompt that is
   not a priority pass (blockers, targets, choices) is shown and leaves the yield on; the next turn's first priority turns it
   off and is shown. F6 or a click turns it off. Scripted: `--autoplay --clicks --yield` presses F6 once per game from turn 2
-  through `UiInput` (`Yield(F6)` in the exercised list); guard `TurnYieldInAGameTests` (FullGame). Gallery 45k.
+  through `UiInput` (`Yield(F6)` in the exercised list); guard `TurnYieldInAGameTests`. Gallery 45k.
 - Cast options (CR 601.2b, `LegalActionsDto.CastOptions`, `PriorityPrompt.OptionsFor` /
   `CastableFrom`): `Ui.Interaction.CastChoice` reads them; one way casts at once with its id
   (`Intents.Cast(id, optionId)`), several ways open a "How do you cast it?" sheet with the
@@ -312,7 +312,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   modal layer beside the card as drawn (right side first, else left, moved up and clamped on screen),
   never at the mouse; number keys 1-9, Enter / Space, a click; Esc or a click outside closes it. Tab goes
   round the enabled rows. Rows keep the tags `ability:<id>|<colour>` (greyed: `ability-off:<id>`). Gallery
-  58c (lent), 58d (Grist, −5 greyed), 58e (near the edge). Guard: `AbilityMenuInAGameTests` (FullGame).
+  58c (lent), 58d (Grist, −5 greyed), 58e (near the edge). Guard: `AbilityMenuInAGameTests`.
 - Combat options (engine #3702, `Session.Prompts.CombatChecks`, `Ui.Interaction.AttackPlan` /
   `BlockPlan`, words in `CombatCopy`): attacks and blocks come only from `AttackOptions` / `BlockOptions`.
   An attacker that may attack a planeswalker (`DefenderIds`, CR 508.1b) is armed when sent in: click the
@@ -357,8 +357,8 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   and glow cyan and a click toggles the pick exactly as a board click does; the hint names the lit pile
   (`PickHomes.TargetHint`) and the arrow ends at the pile. A candidate's pile is its snapshot's `Zone` and
   `OwnerId`. Priority keeps the gold pile through the same code. Guards:
-  `PickHomesTests` (Ui) and `GraveyardTargetHomeTests` (Session, FullGame: Agatha's Soul Cauldron with
-  its target in the bot's graveyard) and `ExileCastHomeTests` (a Bonecrusher Giant cast from exile after its adventure, CR 715.3d); `PickHomes.Unhomed` must stay empty. The layout audit's
+  `PickHomesTests` (Ui) and `GraveyardTargetHomeTests` (Session: Agatha's Soul Cauldron with
+  its target in the bot's graveyard) and `ExileCastHomeTests` (a card cast from exile with a Junk token's permission); `PickHomes.Unhomed` must stay empty. The layout audit's
   `answerable` counts a lit pile and the fan's choosable cards; the via-UI driver clicks the card in the fan
   (opening the lit pile first if it was put away). Anything it takes from a graveyard or exile is also counted in the exercised list (`Cast(graveyard)`,
   `Targets(graveyard)`, "..., several") and printed as `[via-ui] from a pile: ...`.
@@ -567,7 +567,7 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   - **Short plates** (#190) have no piles: the tax sits beside the hand count. With three or more other players
     the hover hint is dropped and the column's gaps close. The table layout is #191.
   - Gallery 74, 100-104. UI scenarios `CommanderScenarios`: a real game from `Session.Scripting.CommanderPosition`
-    (cast, die, return, cast with the tax, win on 21) played by clicks; guard `CommanderGameTests` (FullGame).
+    (cast, die, return, cast with the tax, win on 21) played by clicks; guard `CommanderGameTests`.
 - Deck import (#185; `Session/Import`, `Ui.Decks.ImportReport`, `ui/ImportDeckModal`): `DeckListParser`
   reads the text (MTGO, Moxfield, Archidekt, Arena layouts; a blank line is the sideboard only in an
   unmarked list of two blocks), `CardNames` finds the pool's name (either face, `A/B`, accents), and
@@ -829,6 +829,14 @@ tools/export-windows.ps1                               # needs export templates 
 
 ## Tests
 
+A test about a situation places it (`PlacedGame`, or `GameFacade.Place` through
+`SessionTestHooks`), answers each prompt by script and runs in CI (#241). Never loop over seeds
+until a bot game happens to reach it. Placing is not casting: a card the engine refuses to cast can
+still be on the table (one with no implementation has no abilities there). A test that must cast
+such a card uses `[ProvedCardFact("name", "issue")]`, skipped until the engine proves it. `Category=FullGame`
+(not run by CI) is only for tests whose subject is whole games, each with a
+`[Trait("WholeBotGames", "why")]` on the next line. Guard: `WholeBotGameGuardTests`.
+
 Tests never listen on a public interface (#124), and the shipped game has no TCP play at all (#143):
 the TCP transports (`TcpHostTransport`, `TcpGuestTransport`, the address `Invite`) live only in
 `tests/Majik.Client.Session.Tests/Online/Tcp/`, next to the in-process `LoopbackTransport`. Every test
@@ -871,7 +879,7 @@ the cast back).
 Active and Thorough also take the first card at every other optional pick (minimum 0, maximum 1)
 whose candidates are all in the `Sideboard` or `Exile` zone (Karn, the Great Creator −2, the Wishes,
 #169; alternating by seed like "up to" targets); every other minimum-0 choice takes nothing. Guard:
-`KarnWishPickTests` (FullGame).
+`KarnWishPickTests`.
 `AnswerPolicy.Thorough` (as Active, and it also activates each non-mana ability offered once per
 step, before the land drop: fetches, sacrifice costs, channel, loyalty) drives
 `DeckPromptCensusTests`. With an `AnswerUsage` shared across games it tries each way to cast a
@@ -895,8 +903,8 @@ lists facts an engine defect keeps out of reach (printed; reaching one fails the
 kinds, options, choices, X chosen against the engine's maximum), a per-card table (`CARD name |
 uses | how | prompts it produced`), each human ability with the prompts it produced (`ABILITY`),
 the bot's casts and its reversed casts per game (`CastReversals`; the full-game suite prints `BOT
-REVERSALS` and `GAME ... Won/Lost/Draw in N turns`). `UndyingLogTests` (Presentation, FullGame)
-plays Yawg through the view model: no move announced twice, no event making two visible log lines,
-and undying returns listed (an unannounced return is reported, not failed).
-`CastCostCheck` (in the census and `TaxedCastCostTests`, a bot deck of Thalia and Trinisphere)
+REVERSALS` and `GAME ... Won/Lost/Draw in N turns`). `UndyingLogTests` (a Young Wolf that
+Yawgmoth sacrifices, through the view model): each move announced once, no event making two visible
+log lines, and the return in the log.
+`CastCostCheck` (in the census and `TaxedCastCostTests`, Thalia and Trinisphere on the other side)
 asserts that a cast option's cost is what the following mana prompt asks (engine #3833, CR 601.2f).

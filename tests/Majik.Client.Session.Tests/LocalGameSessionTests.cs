@@ -303,53 +303,52 @@ public class LocalGameSessionTests
     [Fact]
     public async Task Events_AreViewerMasked_AndSeqIsIncreasing()
     {
-        // The bot's draws (CardDrawnEvent) are hidden cards, which the engine masks per viewer.
-        // AzoriusControl draws a lot. Scan a few seeds for a game that has one.
-        var maskedOpponentEvents = 0;
-        for (var seed = 1; seed <= 5 && maskedOpponentEvents == 0; seed++)
-        {
-            var envelopes = new System.Collections.Concurrent.ConcurrentQueue<EventEnvelope>();
-            Guid opponentId = Guid.Empty;
-            await using var session = LocalGameSession.Start(
-                new LocalGameOptions("Tester", "Burn", "AzoriusControl", seed),
-                new SessionTestHooks(ConfigureFacade: f =>
-                {
-                    opponentId = f.SeatsAsSetUp[Seat.Bob].Id;
-                    f.SubscribeEnvelopes(envelopes.Enqueue);
-                }));
-            var probe = new SessionProbe(session);
-            await PlayPassivelyToEndAsync(session, probe);
-
-            var events = probe.Seen.OfType<EventMessage>().Select(e => e.Event).ToList();
-            events.Should().NotBeEmpty();
-            events.Select(e => e.Seq).Should().BeInAscendingOrder()
-                .And.OnlyHaveUniqueItems()
-                .And.OnlyContain(s => s > 0);
-
-            var delivered = events.ToDictionary(e => e.Seq);
-            foreach (var envelope in envelopes.Where(e => e.PerPlayer != null))
+        // The bot's turn 2 has what the engine masks per viewer: it draws a card (the human goes
+        // first, CR 103.8a) and its only land is a surveil land (CR 701.42a).
+        var envelopes = new System.Collections.Concurrent.ConcurrentQueue<EventEnvelope>();
+        Guid opponentId = Guid.Empty;
+        await using var session = LocalGameSession.Start(
+            new LocalGameOptions("Tester", "Burn", "Burn", 1, MaxTurns: 2, FirstSeat: Seat.Alice),
+            new SessionTestHooks(ConfigureFacade: f =>
             {
-                // The session hands the viewer its own variant, never the full-reveal one.
-                delivered.Should().ContainKey(envelope.Public.Seq);
-                var mine = delivered[envelope.Public.Seq];
-                mine.Payload.GetRawText().Should().Be(envelope.PerPlayer![session.ViewerId].Payload.GetRawText());
+                opponentId = f.SeatsAsSetUp[Seat.Bob].Id;
+                f.SubscribeEnvelopes(envelopes.Enqueue);
+            },
+            DeckCards: Seat.Cards(Enumerable.Repeat("Wastes", 60).ToList(), Enumerable.Repeat("Meticulous Archive", 60).ToList())));
+        var probe = new SessionProbe(session);
+        await PlayPassivelyToEndAsync(session, probe);
 
-                if (Prop(envelope.Public.Payload, "ownerId")?.GetGuid() == opponentId
-                    || Prop(envelope.Public.Payload, "playerId")?.GetGuid() == opponentId)
-                {
-                    // A surveil (CR 701.42a) lists the cards kept on top: the viewer gets the count only.
-                    Prop(mine.Payload, "toTop").Should().BeNull();
-                    // The events about one card mask it with a flag; others drop their card lists.
-                    if (Prop(envelope.Public.Payload, "cardName") == null && Prop(envelope.Public.Payload, "cardId") == null) continue;
-                    Prop(mine.Payload, "cardName").Should().BeNull();
-                    Prop(mine.Payload, "cardId").Should().BeNull();
-                    Prop(mine.Payload, "hidden")!.Value.GetBoolean().Should().BeTrue();
-                    maskedOpponentEvents++;
-                }
-            }
+        var events = probe.Seen.OfType<EventMessage>().Select(e => e.Event).ToList();
+        events.Should().NotBeEmpty();
+        events.Select(e => e.Seq).Should().BeInAscendingOrder()
+            .And.OnlyHaveUniqueItems()
+            .And.OnlyContain(s => s > 0);
+
+        var delivered = events.ToDictionary(e => e.Seq);
+        var maskedDraws = 0;
+        var maskedSurveils = 0;
+        foreach (var envelope in envelopes.Where(e => e.PerPlayer != null))
+        {
+            // The session hands the viewer its own variant, never the full-reveal one.
+            delivered.Should().ContainKey(envelope.Public.Seq);
+            var mine = delivered[envelope.Public.Seq];
+            mine.Payload.GetRawText().Should().Be(envelope.PerPlayer![session.ViewerId].Payload.GetRawText());
+
+            if (Prop(envelope.Public.Payload, "ownerId")?.GetGuid() != opponentId
+                && Prop(envelope.Public.Payload, "playerId")?.GetGuid() != opponentId) continue;
+            // A surveil lists the cards kept on top: the viewer gets the count only.
+            Prop(mine.Payload, "toTop").Should().BeNull();
+            if (envelope.Public.Type.Contains("Surveil", StringComparison.Ordinal)) maskedSurveils++;
+            // The events about one card mask it with a flag; others drop their card lists.
+            if (Prop(envelope.Public.Payload, "cardName") == null && Prop(envelope.Public.Payload, "cardId") == null) continue;
+            Prop(mine.Payload, "cardName").Should().BeNull();
+            Prop(mine.Payload, "cardId").Should().BeNull();
+            Prop(mine.Payload, "hidden")!.Value.GetBoolean().Should().BeTrue();
+            if (envelope.Public.Type == "CardDrawnEvent") maskedDraws++;
         }
 
-        maskedOpponentEvents.Should().BePositive("some game should contain a hidden opponent card move");
+        maskedDraws.Should().BePositive("the bot's draw is a hidden card");
+        maskedSurveils.Should().BePositive("the bot's surveil is of hidden cards");
     }
 
     /// <summary>Keep, pass, no attackers, no blockers, until the game ends.</summary>

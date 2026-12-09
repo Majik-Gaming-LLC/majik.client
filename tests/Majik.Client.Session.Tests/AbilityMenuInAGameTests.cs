@@ -20,7 +20,6 @@ namespace Majik.Client.Session.Tests;
 /// Forest) and activates the Cauldron on each card over two turns, putting its counter on the Forest.
 /// The menu is built from the engine's own snapshot and priority prompt.</summary>
 [Collection(EngineSessionCollection.Name)]
-[Trait("Category", "FullGame")]
 public sealed class AbilityMenuInAGameTests(ITestOutputHelper output)
 {
     private const string Yawgmoth = "Yawgmoth, Thran Physician";

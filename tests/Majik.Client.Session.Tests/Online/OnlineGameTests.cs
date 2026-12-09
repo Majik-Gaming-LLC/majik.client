@@ -5,6 +5,7 @@ namespace Majik.Client.Session.Tests.Online;
 /// <summary>A game with Bob played through the wire is the same game as with Bob local.</summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", "Compares whole games played locally and over the wire.")]
 public sealed class OnlineGameTests
 {
     public static TheoryData<string, string, int> Games() => new()
