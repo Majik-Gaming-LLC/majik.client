@@ -91,60 +91,78 @@ if ((Test-Path $art) -and -not $DesignReview) {
 New-Item -ItemType Directory -Force $art | Out-Null
 $timings = [ordered]@{}
 
+# Every run reports its own exit code here and nowhere else (#247): any non-zero code is a failure.
+# Codes are never compared or combined by size: a Windows crash code is negative (an access
+# violation reads as -1073741819), so the largest of 0 and a crash is 0.
+$runFailures = [System.Collections.Generic.List[string]]::new()
+function Add-Run([string]$run, [int]$code) {
+    Write-Host "   $run exit $code"
+    if ($code -ne 0) { $runFailures.Add("$run exit $code") }
+}
+
 # ── Design review (online, real images): the gallery plus two via-UI playthroughs at both sizes ──
 if ($DesignReview) {
     $dr = Join-Path $art 'design-review'
     if (Test-Path $dr) { Get-ChildItem $dr -Force | Remove-Item -Recurse -Force }
     New-Item -ItemType Directory -Force $dr | Out-Null
     $start = Get-Date
-    if (-not $NoBuild) { dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null }
+    if (-not $NoBuild) {
+        dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null
+        Add-Run 'build' $LASTEXITCODE
+        if ($runFailures.Count -gt 0) { Write-Host 'build failed' -ForegroundColor Red; exit 1 }
+    }
     $plays = @(@('Yawg', 'Burn', 1), @('Burn', 'Yawg', 2))
-    $worst = 0
     foreach ($size in '1920x1080', '1280x720') {
         $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
         Invoke-Godot --path $game '--' @(@('--gallery', '--online', "--resolution=$size", "--shots=$dr\$size\gallery", "--audit=$dr\audit\gallery-$size", "--audit-layer=gallery-$size") + $only) *> "$dr\gallery-$size.log"
-        Write-Host "   gallery $size exit $LASTEXITCODE"
-        $worst = [math]::Max($worst, $LASTEXITCODE)
+        Add-Run "gallery $size" $LASTEXITCODE
         foreach ($p in $plays) {
             $run = "play-$($p[0])-vs-$($p[1])-s$($p[2])".ToLower()
             Invoke-Godot --path $game '--' '--autoplay' '--via-ui=mouse' '--online' '--await-images' "--resolution=$size" "--seed=$($p[2])" `
                 "--deck=$($p[0])" "--bot=$($p[1])" "--live=$dr\$size\$run" '--turns=12' '--timeout-s=120' "--audit=$dr\audit\$run-$size" "--audit-layer=$run-$size" *> "$dr\$run-$size.log"
-            Write-Host "   $run $size exit $LASTEXITCODE"
-            $worst = [math]::Max($worst, $LASTEXITCODE)
+            Add-Run "$run $size" $LASTEXITCODE
         }
     }
     & $tool design-review --dir $dr | Write-Host
-    foreach ($p in $shutdownProblems) { Write-Host "  failed: $p" -ForegroundColor Red }
-    if ($shutdownProblems.Count -gt 0 -and $worst -eq 0) { $worst = 97 }
-    Write-Host ("design review: {0:n0} s, worst exit {1}; folder {2}" -f ((Get-Date) - $start).TotalSeconds, $worst, $dr)
-    exit $worst
+    Add-Run 'contact sheets' $LASTEXITCODE
+    $problems = @($runFailures) + @($shutdownProblems)
+    foreach ($p in $problems) { Write-Host "  failed: $p" -ForegroundColor Red }
+    $verdict = if ($problems.Count -eq 0) { 'PASSED' } else { 'FAILED' }
+    Write-Host ("design review: {0}, {1:n0} s; folder {2}" -f $verdict, ((Get-Date) - $start).TotalSeconds, $dr)
+    exit ([int]($problems.Count -gt 0))
 }
 $failed = [System.Collections.Generic.List[string]]::new()
 
+# A step's body calls Add-Run once for every run it makes; the step fails if any of them failed.
 function Step([string]$name, [scriptblock]$body) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     Write-Host "== $name" -ForegroundColor Cyan
-    $code = & $body
+    $runFailures.Clear()
+    & $body
     $timings[$name] = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-    if ($code -ne 0) { $failed.Add("$name (exit $code)") }
-    Write-Host "   ${name}: $($timings[$name]) s, exit $code"
+    if ($runFailures.Count -gt 0) { $failed.Add("$name ($($runFailures -join ', '))") }
+    Write-Host "   ${name}: $($timings[$name]) s, $(if ($runFailures.Count -gt 0) { 'FAILED' } else { 'ok' })"
 }
 
-function Godot([string[]]$gameArgs, [string]$log) {
+function Godot([string]$run, [string[]]$gameArgs, [string]$log) {
     Invoke-Godot --path $game '--' @gameArgs *> $log
-    return $LASTEXITCODE
+    Add-Run $run $LASTEXITCODE
 }
 
 if (-not $NoBuild) {
-    Step 'build' { dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null; $LASTEXITCODE }
+    Step 'build' {
+        dotnet build (Join-Path $repo 'Majik.Client.sln') --source https://api.nuget.org/v3/index.json -v q -nologo | Out-Null
+        Add-Run 'build' $LASTEXITCODE
+    }
     if ($failed.Count -gt 0) { Write-Host 'build failed' -ForegroundColor Red; exit 1 }
 }
 
 if ($tier -eq 'Full') {
     Step 'ui+presentation tests' {
-        dotnet test (Join-Path $repo 'tests\Majik.Client.Ui.Tests') --no-build -nologo -v q | Out-Null; $a = $LASTEXITCODE
+        dotnet test (Join-Path $repo 'tests\Majik.Client.Ui.Tests') --no-build -nologo -v q | Out-Null
+        Add-Run 'Majik.Client.Ui.Tests' $LASTEXITCODE
         dotnet test (Join-Path $repo 'tests\Majik.Client.Presentation.Tests') --no-build -nologo -v q | Out-Null
-        [math]::Max($a, $LASTEXITCODE)
+        Add-Run 'Majik.Client.Presentation.Tests' $LASTEXITCODE
     }
 }
 
@@ -155,7 +173,7 @@ foreach ($size in $sizes) {
     Step "gallery $size (golden + audit)" {
         $args_ = @('--gallery', '--golden', '--offline', "--resolution=$size",
             "--shots=$art\golden\actual\$size", "--audit=$art\audit\gallery-$size", "--audit-layer=gallery-$size") + $only
-        Godot $args_ "$art\gallery-$size.log"
+        Godot "gallery $size" $args_ "$art\gallery-$size.log"
     }
 }
 Step 'golden compare' {
@@ -163,7 +181,7 @@ Step 'golden compare' {
     if ($UpdateGolden) { $g += '--update' }
     if ($Scenes) { $g += '--filtered' }
     & $tool @g | Tee-Object -FilePath "$art\golden.log" | Write-Host
-    $LASTEXITCODE
+    Add-Run 'golden compare' $LASTEXITCODE
 }
 
 # ── Layer 2: real games answered through the screen ──
@@ -171,30 +189,22 @@ if ($tier -eq 'Full') {
     $pairs = @(@('Yawg', 'Burn'), @('Burn', 'Yawg'), @('Yawg', 'Yawg'))
     foreach ($inp in 'mouse', 'keyboard') {
         Step "via-ui $inp" {
-            $worst = 0
             foreach ($p in $pairs) {
                 foreach ($seed in 1, 2) {
                     $run = "via-ui-$inp-$($p[0])-s$seed".ToLower()
-                    $code = Godot @('--autoplay', "--via-ui=$inp", "--seed=$seed", "--deck=$($p[0])", "--bot=$($p[1])", '--offline',
+                    Godot $run @('--autoplay', "--via-ui=$inp", "--seed=$seed", "--deck=$($p[0])", "--bot=$($p[1])", '--offline',
                         '--timeout-s=60', "--audit=$art\audit\$run", "--audit-layer=$run", '--audit-every') "$art\$run.log"
-                    Write-Host "   $run exit $code"
-                    $worst = [math]::Max($worst, $code)
                 }
             }
-            $worst
         }
     }
     # #39: one mouse playthrough at each of the other sizes (the runs above use the project's 1440x900).
     Step 'via-ui sizes' {
-        $worst = 0
         foreach ($size in '1280x720', '1920x1080', '2560x1440') {
             $run = "via-ui-mouse-yawg-s1-$size"
-            $code = Godot @('--autoplay', '--via-ui=mouse', '--seed=1', '--deck=Yawg', '--bot=Burn', '--offline', "--resolution=$size",
+            Godot $run @('--autoplay', '--via-ui=mouse', '--seed=1', '--deck=Yawg', '--bot=Burn', '--offline', "--resolution=$size",
                 '--timeout-s=60', "--audit=$art\audit\$run", "--audit-layer=$run", '--audit-every') "$art\$run.log"
-            Write-Host "   $run exit $code"
-            $worst = [math]::Max($worst, $code)
         }
-        $worst
     }
 }
 
@@ -210,17 +220,17 @@ if ($tier -eq 'Full' -or $Motion) {
         New-Item -ItemType Directory -Force (Join-Path $mo 'runs') | Out-Null
         $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Yawg', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
         Invoke-Godot --path $game --write-movie "$mo\yawg-vs-burn-s1.avi" --fixed-fps 30 '--' @($game_ + '--turns=3') *> "$mo\movie.log"
-        $a = $LASTEXITCODE
-        $b = 0
+        Add-Run 'movie' $LASTEXITCODE
         foreach ($run in @(@(1, 'Yawg', 'Burn'), @(2, 'Burn', 'Yawg'), @(3, 'Yawg', 'Yawg'))) {
             $d = Join-Path $mo "runs\$($run[1])-vs-$($run[2])-s$($run[0])"
             Invoke-Godot --path $game --fixed-fps 60 '--' --autoplay --via-ui=mouse --offline "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
                 --resolution=1440x900 "--motion=$d" --timeout-s=400 *> "$d.log"
-            $b = [math]::Max($b, $LASTEXITCODE)
+            Add-Run (Split-Path $d -Leaf) $LASTEXITCODE
         }
         & $tool design-review --dir "$mo\stills" | Write-Host
+        Add-Run 'contact sheets' $LASTEXITCODE
         & $tool strips --dir $mo | Write-Host
-        [math]::Max([math]::Max($a, $b), $LASTEXITCODE)
+        Add-Run 'strips' $LASTEXITCODE
     }
 }
 
@@ -234,9 +244,9 @@ if ($tier -eq 'Full' -or $Tests) {
             $env:MAJIK_UI_SCENARIOS = '1'
             $env:MAJIK_UPDATE_GOLDEN = if ($UpdateGolden) { '1' } else { '' }
             dotnet test $scenarioProject --no-build -nologo --filter $f --logger "trx;LogFileName=$art\ui-scenarios.trx" *> "$art\ui-scenarios.log"
-            $code = $LASTEXITCODE
+            Add-Run 'Majik.Client.UiScenarios' $LASTEXITCODE
             & $tool scenarios --trx "$art\ui-scenarios.trx" --out "$art\ui-scenarios" | Write-Host
-            $code
+            Add-Run 'scenario results' $LASTEXITCODE
         }
     }
 }
@@ -247,11 +257,10 @@ Step 'review pack' {
     $p = @('package', '--artifacts', $art, '--timings', "$art\timings.json")
     if ($ChangedOnly) { $p += '--changed-only' }
     & $tool @p | Write-Host
-    $LASTEXITCODE
+    Add-Run 'review pack' $LASTEXITCODE
 }
 
-# A crash's exit code is negative, so a step that keeps the largest of several runs' codes can pass
-# over it: a shutdown problem fails the check on its own.
+# A shutdown problem fails the check on its own: a leftover resource does not change a crash's code.
 $passed = $failed.Count -eq 0 -and $shutdownProblems.Count -eq 0
 Write-Host ''
 Write-Host "visual check ($tier): $(if ($passed) { 'PASSED' } else { 'FAILED' })" -ForegroundColor $(if ($passed) { 'Green' } else { 'Red' })
