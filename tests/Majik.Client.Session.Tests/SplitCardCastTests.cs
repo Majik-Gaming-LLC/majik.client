@@ -1,49 +1,57 @@
+using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
-using Majik.Client.Session.Scripting;
 using Majik.Client.Ui.Interaction;
-using Majik.Core.Api.Commands;
-using Majik.Core.Api.Dtos;
+using Majik.Core.Zones;
 
 namespace Majik.Client.Session.Tests;
 
 /// <summary>
-/// Split cards in a real game (CR 709.3, engine #3732): Fire // Ice is offered as two cast options
-/// of kind <c>SplitHalf</c> ("Cast Fire", "Cast Ice") and no <c>Normal</c> one. The client asks
-/// which (<see cref="CastChoice"/>, rows tagged by option id) and casts by the option's id.
+/// Split cards in a real game (CR 709.3, engine #3732): Wear // Tear is offered as cast options of
+/// kind <c>SplitHalf</c> ("Cast Wear", "Cast Tear") and no <c>Normal</c> one. The client asks which
+/// (<see cref="CastChoice"/>, rows tagged by option id) and casts by the option's id.
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
-[Trait("Category", "FullGame")]
 public sealed class SplitCardCastTests
 {
+    private const string WearTear = "Wear // Tear";
+
     [Fact]
-    public async Task FireIce_IsOfferedByHalf_AndCastByTheOptionsId()
+    public async Task ASplitCard_IsOfferedByHalf_AndCastByTheOptionsId()
     {
-        var offered = new List<(PromptDto Prompt, GameCommand Command)>();
-        foreach (var seed in new[] { 1, 2, 3, 4 })
+        await using var game = PlacedGame.Start(
+            [(WearTear, ZoneType.Hand), ("Mountain", ZoneType.Battlefield), ("Mountain", ZoneType.Battlefield), ("Plains", ZoneType.Battlefield)],
+            [("Agatha's Soul Cauldron", ZoneType.Battlefield), ("Ghostly Prison", ZoneType.Battlefield)]);
+        var cast = false;
+
+        while (true)
         {
-            await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", "Rhinos", "Burn", seed, MaxTurns: 12),
-                new SimplePromptAnswerer(AnswerPolicy.Active),
-                (prompt, command) =>
-                {
-                    if (prompt.LegalActions?.CastOptions?.Any(o => o.Kind == "SplitHalf") == true) offered.Add((prompt, command));
-                });
-            if (offered.Count > 0) break;
+            var m = game.Next();
+            if (cast && m.Model is PriorityPrompt && m.View.Stack.Count == 0) break;
+            var command = game.Passive(m);
+            switch (m.Model)
+            {
+                case PriorityPrompt p when !cast:
+                    var card = m.View.You.Hand.Single(c => c.Name == WearTear).InstanceId;
+                    var options = p.OptionsFor(card);
+                    options.Should().NotContain(o => o.Kind == "Normal", "a split card is cast by half");
+                    options.Where(o => o.Kind == "SplitHalf").Select(o => o.Id).Should().Equal("split-left", "split-right");
+                    options.Where(o => o.Kind == "SplitHalf").Select(o => o.Label).Should()
+                        .SatisfyRespectively(l => l.Should().StartWith("Cast Wear"), l => l.Should().StartWith("Cast Tear"));
+                    CastChoice.For(p, card).Should().BeOfType<CastChoice.Ask>().Which.Options.Select(o => o.Id)
+                        .Should().Equal(options.Select(o => o.Id));
+                    command = Intents.Cast(card, "split-left");
+                    cast = true;
+                    break;
+                case TargetsPrompt:
+                    command = Intents.Targets([m.View.Others.Single().Battlefield.Single(c => c.Name == "Agatha's Soul Cauldron").InstanceId]);
+                    break;
+            }
+            await game.SubmitAsync(command);
         }
 
-        offered.Should().NotBeEmpty("Rhinos plays four Fire // Ice");
-        var (p, _) = offered[0];
-        var halves = p.LegalActions!.CastOptions!.Where(o => o.Kind == "SplitHalf").ToList();
-        var card = halves[0].CardInstanceId;
-        var forCard = p.LegalActions.CastOptions!.Where(o => o.CardInstanceId == card).ToList();
-        forCard.Should().NotContain(o => o.Kind == "Normal", "a split card is cast by half");
-        forCard.Select(o => o.Label).Should().Contain(l => l.StartsWith("Cast Fire", StringComparison.Ordinal) || l.StartsWith("Cast Ice", StringComparison.Ordinal));
-
-        var model = PromptClassifier.Classify(p).Should().BeOfType<PriorityPrompt>().Subject;
-        var choice = CastChoice.For(model, card);
-        if (forCard.Count > 1)
-            choice.Should().BeOfType<CastChoice.Ask>().Which.Options.Select(o => o.Id).Should().Equal(forCard.Select(o => o.Id));
-        // The scripted player cast one half by its id at some point, and the engine took it.
-        offered.Select(x => x.Command).OfType<CastSpellCommand>()
-            .Should().Contain(c => c.CastOptionId == "split-left" || c.CastOptionId == "split-right");
+        var cards = game.Session.GetState()!.Players;
+        cards.SelectMany(p => p.Graveyard.Cards).Select(c => c.Name).Should()
+            .BeEquivalentTo([WearTear, "Agatha's Soul Cauldron"], "Wear destroys the artifact");
+        cards.SelectMany(p => p.Battlefield.Cards).Select(c => c.Name).Should().Contain("Ghostly Prison", "Tear was not cast");
     }
 }

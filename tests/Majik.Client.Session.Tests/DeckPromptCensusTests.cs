@@ -23,6 +23,7 @@ namespace Majik.Client.Session.Tests;
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", "Census: counts over many seeds which prompts and cards whole games of the shipped decks reach.")]
 public sealed class DeckPromptCensusTests(ITestOutputHelper output)
 {
     private const int MainGames = 20;

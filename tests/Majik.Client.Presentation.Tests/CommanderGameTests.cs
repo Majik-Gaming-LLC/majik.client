@@ -16,7 +16,6 @@ namespace Majik.Client.Presentation.Tests;
 /// step of casting the commander, losing it, taking it back (CR 903.9a), casting it again with the
 /// tax (CR 903.8) and winning on 21 commander damage (CR 903.10a).
 /// </summary>
-[Trait("Category", "FullGame")]
 public sealed class CommanderGameTests(ITestOutputHelper output)
 {
     private const string Akroma = CommanderPosition.Commander;

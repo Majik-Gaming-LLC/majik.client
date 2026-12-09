@@ -1,64 +1,66 @@
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
-using Majik.Client.Session.Scripting;
 using Majik.Client.Ui.Interaction;
-using Xunit.Abstractions;
+using Majik.Core.Zones;
 
 namespace Majik.Client.Session.Tests;
 
-/// <summary>#150 with the real engine: F6 is armed at the first priority window from turn 2 on, and the yield
-/// (<see cref="TurnYield"/>, the same decision the screen takes) passes plain priority windows only: every prompt
-/// that is not a priority pass (declare blockers above all) is shown, and the first priority of the human's next
-/// turn ends the yield.</summary>
+/// <summary>#150 with the real engine: F6 is armed at the first priority window of turn 1, and the
+/// yield (<see cref="TurnYield"/>, the same decision the screen takes) passes plain priority windows
+/// only: every prompt that is not a priority pass (declare blockers above all) is shown, and the
+/// first priority of the human's next turn ends the yield. The bot's Juggernaut attacks each combat
+/// (CR 508.1d), so the human is asked to block on the bot's turn.</summary>
 [Collection(EngineSessionCollection.Name)]
-[Trait("Category", "FullGame")]
-public sealed class TurnYieldInAGameTests(ITestOutputHelper output)
+public sealed class TurnYieldInAGameTests
 {
     [Fact]
     public async Task ABlockersPrompt_StillStopsTheYield_AndTheNextTurnEndsIt()
     {
-        var stoppedAtBlockers = 0;
-        var endedAtNextTurn = 0;
-        var passedWindows = 0;
-        for (var seed = 1; seed <= 6 && stoppedAtBlockers == 0; seed++)
+        await using var game = PlacedGame.Start(
+            [("Young Wolf", ZoneType.Battlefield)], [("Juggernaut", ZoneType.Battlefield)], maxTurns: 4);
+        var yield = new TurnYield();
+        var armedTurn = -1;
+        var blockerStops = new List<int>();
+        int? endedAtTurn = null;
+        var passedWindows = new HashSet<int>();
+
+        while (endedAtTurn == null)
         {
-            var yield = new TurnYield();
-            var armedTurn = -1;
-            await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", "Burn", "Yawg", seed, MaxTurns: 14),
-                new SimplePromptAnswerer(AnswerPolicy.Active),
-                answeredWithState: (prompt, _, state) =>
+            var m = game.Next();
+            var command = game.Passive(m);
+            if (armedTurn < 0 && m.Model is PriorityPrompt)
+            {
+                yield.Toggle(m.View);
+                armedTurn = m.View.TurnNumber;
+            }
+            if (yield.On)
+            {
+                var decision = yield.Decide(m.Model, m.View);
+                if (m.Model is not PriorityPrompt)
                 {
-                    var model = PromptClassifier.Classify(prompt);
-                    var view = MatchViewBuilder.Build(state, prompt.PlayerId, model);
-                    if (!yield.On && armedTurn < 0 && model is PriorityPrompt && view.TurnNumber >= 2)
-                    {
-                        yield.Toggle(view);
-                        armedTurn = view.TurnNumber;
-                    }
-                    if (!yield.On) return;
-                    var decision = yield.Decide(model, view);
-                    if (model is not PriorityPrompt)
-                    {
-                        decision.Should().Be(YieldDecision.Stop, $"{model.GetType().Name} is not a plain priority pass");
-                        yield.On.Should().BeTrue("answering a prompt does not cancel the yield");
-                        if (model is BlockersPrompt) stoppedAtBlockers++;
-                    }
-                    else if (decision == YieldDecision.Pass)
-                    {
-                        view.TurnNumber.Should().BeGreaterThanOrEqualTo(armedTurn);
-                        passedWindows++;
-                    }
-                    else
-                    {
-                        view.IsYourTurn.Should().BeTrue();
-                        view.TurnNumber.Should().BeGreaterThan(armedTurn, "the yield ends at your next turn's first priority");
-                        endedAtNextTurn++;
-                    }
-                });
+                    decision.Should().Be(YieldDecision.Stop, $"{m.Model.GetType().Name} is not a plain priority pass");
+                    yield.On.Should().BeTrue("answering a prompt does not cancel the yield");
+                    if (m.Model is BlockersPrompt) blockerStops.Add(m.View.TurnNumber);
+                }
+                else if (decision == YieldDecision.Pass)
+                {
+                    command = Intents.Pass();
+                    passedWindows.Add(m.View.TurnNumber);
+                }
+                else
+                {
+                    decision.Should().Be(YieldDecision.Stop);
+                    m.View.IsYourTurn.Should().BeTrue();
+                    endedAtTurn = m.View.TurnNumber;
+                }
+            }
+            if (endedAtTurn == null) await game.SubmitAsync(command);
         }
 
-        output.WriteLine($"passed windows {passedWindows}, stopped at blockers {stoppedAtBlockers}, ended at next turn {endedAtNextTurn}");
-        passedWindows.Should().BeGreaterThan(0);
-        stoppedAtBlockers.Should().BeGreaterThan(0, "the bot attacks within 6 seeds, and the blockers prompt is shown while the yield is on");
+        armedTurn.Should().Be(1);
+        blockerStops.Should().Equal([2], "the blockers prompt of the bot's turn is shown while the yield is on");
+        passedWindows.Should().BeEquivalentTo([1, 2], "priority was passed on both turns before the next one of yours");
+        endedAtTurn.Should().Be(3, "the yield ends at your next turn's first priority");
+        yield.On.Should().BeFalse();
     }
 }

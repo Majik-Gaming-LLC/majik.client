@@ -15,6 +15,7 @@ namespace Majik.Client.Session.Tests.Online;
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", "Round-trips every DTO that whole games produce.")]
 public sealed class WireFidelityTests(ITestOutputHelper output)
 {
     public static TheoryData<string, string, int> Games() => new()

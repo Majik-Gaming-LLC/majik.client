@@ -53,6 +53,7 @@ public abstract class FullGameTests(ITestOutputHelper output)
 public static class FullGameCases
 {
     public const int Shards = 8;
+    public const string Why = "Sweep: every deck pair and seed to the end, with both answer policies.";
     public const string KnownStuckSkip = "Known engine defect; see KnownStuckGames.cs for this deck/seed.";
 
     private static IEnumerable<(int Index, string Deck, string OpponentDeck, int Seed, AnswerPolicy Policy)> All(params int[] seeds)
@@ -81,6 +82,7 @@ public static class FullGameCases
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard0(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -90,6 +92,7 @@ public sealed class FullGameTests_Shard0(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard1(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -99,6 +102,7 @@ public sealed class FullGameTests_Shard1(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard2(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -108,6 +112,7 @@ public sealed class FullGameTests_Shard2(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard3(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -117,6 +122,7 @@ public sealed class FullGameTests_Shard3(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard4(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -126,6 +132,7 @@ public sealed class FullGameTests_Shard4(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard5(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -135,6 +142,7 @@ public sealed class FullGameTests_Shard5(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard6(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]
@@ -144,6 +152,7 @@ public sealed class FullGameTests_Shard6(ITestOutputHelper output) : FullGameTes
 }
 
 [Trait("Category", "FullGame")]
+[Trait("WholeBotGames", FullGameCases.Why)]
 public sealed class FullGameTests_Shard7(ITestOutputHelper output) : FullGameTests(output)
 {
     [Theory]

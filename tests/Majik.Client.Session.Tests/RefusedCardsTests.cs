@@ -4,13 +4,14 @@ using Majik.Client.Presentation.Prompts;
 using Majik.Client.Session.Scripting;
 using Majik.Client.Ui.Board;
 using Majik.Client.Ui.Decks;
+using Majik.Core.Zones;
 
 namespace Majik.Client.Session.Tests;
 
 /// <summary>#52 with the real engine: the deck check names the refused cards of a deck in plain
-/// words, and in a game a refused card is shown refused from the first prompt to the last.</summary>
+/// words, and in a game a refused card is shown refused.</summary>
 [Collection(EngineSessionCollection.Name)]
-public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper output)
+public sealed class RefusedCardsTests
 {
     [Fact]
     public void TheDeckCheck_NamesWhatEachRefusedCardIsMissing_InPlainWords()
@@ -76,91 +77,58 @@ public sealed class RefusedCardsTests(Xunit.Abstractions.ITestOutputHelper outpu
         }
     }
 
-    /// <summary>A real game with a hand of Ragavan (dash is never offered, so the engine refuses the
-    /// card): at every prompt it is refused in the view, never lit, drawn grey and tagged, and its
-    /// preview says why, while the Mountains beside it are played and never look refused.</summary>
+    /// <summary>A real game with Ragavan in hand (dash is never offered, so the engine refuses the
+    /// card) and {R} untapped: it is refused in the view, never lit, drawn grey and tagged, and its
+    /// preview says why, while the Mountain beside it is offered and never looks refused.</summary>
     [Fact]
-    [Trait("Category", "FullGame")]
-    public async Task InAGame_ARefusedCardInHand_LooksRefusedAtEveryPrompt_AndALandBesideItDoesNot()
+    public async Task InAGame_ARefusedCardInHand_LooksRefused_AndALandBesideItDoesNot()
     {
-        var deck = Enumerable.Repeat("Ragavan, Nimble Pilferer", 30).Concat(Enumerable.Repeat("Mountain", 30)).ToList();
-        var seenRefused = 0;
-        var seenAtPriorityWithMana = 0;
-        var landsLit = 0;
-        await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", "Burn", "Burn", 3, MaxTurns: 8),
-            new SimplePromptAnswerer(AnswerPolicy.Active, seed: 3),
-            answeredWithState: (dto, _, state) =>
-            {
-                var prompt = PromptClassifier.Classify(dto);
-                var you = MatchViewBuilder.Build(state, dto.PlayerId, prompt).You;
-                foreach (var card in you.Hand.Where(c => c.Name == "Ragavan, Nimble Pilferer"))
-                {
-                    seenRefused++;
-                    card.NotPlayable.Should().Be("Dash is not supported yet.");
-                    card.Highlight.Should().NotBe(CardHighlight.Playable, "the engine never offers it");
-                    CardVisuals.Default(card, BoardZone.Hand, prompt).Refused.Should().BeTrue();
-                    RefusedCard.ModalTag(CardFace.From(card, CardInfoService.Shared)).Should().Be(RefusedCard.TagText);
-                    CardFace.From(card, CardInfoService.Shared).StateNote.Should().StartWith("Not playable: Dash is not supported yet");
-                }
-                if (prompt is PriorityPrompt && you.Lands.Any(l => !l.Tapped) && you.Hand.Any(c => c.IsRefused)) seenAtPriorityWithMana++;
-                foreach (var land in you.Hand.Where(c => c.Name == "Mountain"))
-                {
-                    land.IsRefused.Should().BeFalse();
-                    CardVisuals.Default(land, BoardZone.Hand, prompt).Refused.Should().BeFalse();
-                    if (land.Highlight == CardHighlight.Playable) landsLit++;
-                }
-            },
-            hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
+        await using var game = PlacedGame.Start(
+            [("Ragavan, Nimble Pilferer", ZoneType.Hand), ("Mountain", ZoneType.Hand), ("Mountain", ZoneType.Battlefield)]);
+        var m = await FirstMainPriorityAsync(game);
 
-        seenRefused.Should().BePositive("a deck of thirty Ragavans draws one");
-        seenAtPriorityWithMana.Should().BePositive("it stayed refused with {R} available: not a question of mana or timing");
-        landsLit.Should().BePositive("a Mountain beside it was offered as a land play");
+        m.View.You.Lands.Should().Contain(l => !l.Tapped, "{R} is available: not a question of mana or timing");
+        var card = m.View.You.Hand.Single(c => c.Name == "Ragavan, Nimble Pilferer");
+        card.NotPlayable.Should().Be("Dash is not supported yet.");
+        card.Highlight.Should().NotBe(CardHighlight.Playable, "the engine never offers it");
+        CardVisuals.Default(card, BoardZone.Hand, m.Model).Refused.Should().BeTrue();
+        RefusedCard.ModalTag(CardFace.From(card, CardInfoService.Shared)).Should().Be(RefusedCard.TagText);
+        CardFace.From(card, CardInfoService.Shared).StateNote.Should().StartWith("Not playable: Dash is not supported yet");
+        var land = m.View.You.Hand.Single(c => c.Name == "Mountain");
+        land.IsRefused.Should().BeFalse();
+        land.Highlight.Should().Be(CardHighlight.Playable, "the land beside it is offered as a land play");
+        CardVisuals.Default(land, BoardZone.Hand, m.Model).Refused.Should().BeFalse();
     }
 
     /// <summary>CR 712.3 with the real engine: Glasswing Grace // Age-Graced Chapel has an Aura front
     /// (refused) and a land back. The engine's verdict is about the front face, and the client says
-    /// so. Whenever a prompt lights the card it keeps the offered look; otherwise it is drawn refused,
-    /// tagged for its front face. No card of today's pool has a refused front and a back face the
-    /// engine offers (this one's land face is not offered either), so the offered branch is proved
-    /// with hand-made snapshots in <c>RefusedCardTests</c> and <c>MatchViewBuilderTests</c>; when a
-    /// game does offer one, this test checks it looks offered.</summary>
+    /// so. No card of today's pool has a refused front and a back face the engine offers (this one's
+    /// land face is not offered either), so the offered branch is proved with hand-made snapshots in
+    /// <c>RefusedCardTests</c> and <c>MatchViewBuilderTests</c>.</summary>
     [Fact]
-    [Trait("Category", "FullGame")]
     public async Task InAGame_ATwoFacedCardWithARefusedFront_SaysItsFrontFaceIsRefused()
     {
-        const string name = "Glasswing Grace // Age-Graced Chapel";
-        var deck = Enumerable.Repeat(name, 40).Concat(Enumerable.Repeat("Plains", 20)).ToList();
-        var offered = 0;
-        var notOffered = 0;
-        await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", "Burn", "Burn", 5, MaxTurns: 8),
-            new SimplePromptAnswerer(AnswerPolicy.Passive, seed: 5),
-            answeredWithState: (dto, _, state) =>
-            {
-                var prompt = PromptClassifier.Classify(dto);
-                foreach (var card in MatchViewBuilder.Build(state, dto.PlayerId, prompt).You.Hand.Where(c => c.Name.StartsWith("Glasswing Grace", StringComparison.Ordinal)))
-                {
-                    card.NotPlayable.Should().Be("This Aura is not supported yet.");
-                    var face = CardFace.From(card, CardInfoService.Shared);
-                    face.IsDoubleFaced.Should().BeTrue();
-                    face.StateNote.Should().StartWith("Front face not playable: This Aura is not supported yet");
-                    var look = CardVisuals.Default(card, BoardZone.Hand, prompt);
-                    if (card.Highlight == CardHighlight.Playable)
-                    {
-                        offered++;
-                        look.Should().Be(new CardLook(CardGlow.Playable, false), "its back face can be played: it stays usable");
-                    }
-                    // A pick prompt (cards to put on the bottom, a discard) may offer it too: selectable, as any card.
-                    else if (card.Highlight == CardHighlight.None)
-                    {
-                        notOffered++;
-                        look.Refused.Should().BeTrue();
-                        RefusedCard.ModalTag(face).Should().Be(RefusedCard.FrontTagText);
-                    }
-                }
-            },
-            hooks: new SessionTestHooks(DeckCards: Seat.Cards(deck)));
+        await using var game = PlacedGame.Start([("Glasswing Grace // Age-Graced Chapel", ZoneType.Hand)]);
+        var m = await FirstMainPriorityAsync(game);
 
-        notOffered.Should().BePositive("a deck of forty draws one, and it is not offered at every prompt");
-        output.WriteLine($"prompts with the card offered: {offered}; not offered: {notOffered}");
+        var card = m.View.You.Hand.Single(c => c.Name.StartsWith("Glasswing Grace", StringComparison.Ordinal));
+        card.NotPlayable.Should().Be("This Aura is not supported yet.");
+        var face = CardFace.From(card, CardInfoService.Shared);
+        face.IsDoubleFaced.Should().BeTrue();
+        face.StateNote.Should().StartWith("Front face not playable: This Aura is not supported yet");
+        card.Highlight.Should().Be(CardHighlight.None, "neither face is offered");
+        CardVisuals.Default(card, BoardZone.Hand, m.Model).Refused.Should().BeTrue();
+        RefusedCard.ModalTag(face).Should().Be(RefusedCard.FrontTagText);
+    }
+
+    private static async Task<PlacedGame.Moment> FirstMainPriorityAsync(PlacedGame game)
+    {
+        var m = game.Next();
+        while (m.Model is not PriorityPrompt || !(m.View.Phase ?? "").Contains("Main", StringComparison.Ordinal))
+        {
+            await game.SubmitAsync(game.Passive(m));
+            m = game.Next();
+        }
+        return m;
     }
 }

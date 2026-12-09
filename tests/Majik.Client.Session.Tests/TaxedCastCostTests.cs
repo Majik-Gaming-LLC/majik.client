@@ -1,51 +1,62 @@
-using Majik.Client.Session.Scripting;
-using Xunit.Abstractions;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Core.Api.Commands;
+using Majik.Core.Zones;
 
 namespace Majik.Client.Session.Tests;
 
 /// <summary>
 /// Engine #3833 (CR 601.2f): with a tax on the battlefield, a cast option's cost is the true total
-/// and the mana prompt that follows asks exactly that. Neither of the owner's 75s has a taxing
-/// card, so this plays real games against a bot deck of Thalia, Guardian of Thraben (noncreature
-/// spells cost {1} more) and Trinisphere (a spell costs at least {3}); the human casts Lightning
-/// Bolt, Lava Spike and Endurance (its evoke costs no mana, so under Trinisphere it asks for {3}).
+/// and the mana prompt that follows asks exactly that. The bot has Thalia, Guardian of Thraben
+/// (noncreature spells cost {1} more) and Trinisphere (a spell costs at least {3}) on the
+/// battlefield; the human casts Lightning Bolt, Lava Spike and an evoked Endurance (its evoke costs
+/// no mana, so under Thalia and Trinisphere it asks for {3}).
 /// </summary>
 [Collection(EngineSessionCollection.Name)]
-[Trait("Category", "FullGame")]
-public sealed class TaxedCastCostTests(ITestOutputHelper output)
+public sealed class TaxedCastCostTests
 {
-    private static readonly string[] Human =
-    [
-        .. Enumerable.Repeat("Mountain", 12), .. Enumerable.Repeat("Forest", 12),
-        .. Enumerable.Repeat("Lightning Bolt", 12), .. Enumerable.Repeat("Lava Spike", 12), .. Enumerable.Repeat("Endurance", 12),
-    ];
-
-    private static readonly string[] Taxer =
-    [
-        .. Enumerable.Repeat("Plains", 28), .. Enumerable.Repeat("Thalia, Guardian of Thraben", 16), .. Enumerable.Repeat("Trinisphere", 16),
-    ];
-
     [Fact]
     public async Task UnderATax_TheOptionsCost_IsWhatTheManaPromptAsks()
     {
+        await using var game = PlacedGame.Start(
+            [
+                ("Lightning Bolt", ZoneType.Hand), ("Lava Spike", ZoneType.Hand),
+                // The second Endurance is the green card the first one's evoke exiles.
+                ("Endurance", ZoneType.Hand), ("Endurance", ZoneType.Hand),
+                .. Enumerable.Repeat(("Mountain", ZoneType.Battlefield), 9),
+            ],
+            [("Thalia, Guardian of Thraben", ZoneType.Battlefield), ("Trinisphere", ZoneType.Battlefield)]);
         var costs = new CastCostCheck();
-        for (var seed = 1; seed <= 20 && !(costs.Taxed >= 3 && costs.Matches.Keys.Any(k => k.StartsWith("Endurance (Evoke): {3}", StringComparison.Ordinal))); seed++)
+        var toCast = new Queue<(string Card, string Kind)>([("Lightning Bolt", "Normal"), ("Lava Spike", "Normal"), ("Endurance", "Evoke")]);
+
+        while (true)
         {
-            await FullGameRunner.PlayAsync(new LocalGameOptions("Scripted human", "Burn", "Burn", seed, MaxTurns: 12),
-                new SimplePromptAnswerer(AnswerPolicy.Active),
-                answeredWithState: (prompt, command, state) =>
-                {
-                    var names = state.Players.SelectMany(p => new[] { p.Hand, p.Battlefield, p.Graveyard, p.Exile }.SelectMany(z => z.Cards))
-                        .Where(c => c.InstanceId != Guid.Empty).GroupBy(c => c.InstanceId).ToDictionary(g => g.Key, g => g.First().Name);
-                    costs.Saw(prompt, command, state, id => names.GetValueOrDefault(id, "?"));
-                },
-                hooks: new SessionTestHooks(DeckCards: Seat.Cards(Human, Taxer)));
+            var m = game.Next();
+            // A main phase with an empty stack: the only time Lava Spike, a sorcery, can be cast.
+            var resting = m.Model is PriorityPrompt && m.View.Stack.Count == 0 && (m.View.Phase ?? "").Contains("Main", StringComparison.Ordinal);
+            if (resting && toCast.Count == 0) break;
+            var command = game.Passive(m);
+            if (resting && m.Model is PriorityPrompt p)
+            {
+                var (name, kind) = toCast.Dequeue();
+                var card = m.View.You.Hand.First(c => c.Name == name).InstanceId;
+                command = Intents.Cast(card, p.OptionsFor(card).Single(o => o.Kind == kind).Id);
+            }
+            else if (m.Model is TargetsPrompt t && t.CandidateIds.Contains(m.View.Others.Single().Id))
+            {
+                command = Intents.Targets([m.View.Others.Single().Id]);
+            }
+            var names = m.State.Players.SelectMany(s => new[] { s.Hand, s.Battlefield, s.Graveyard, s.Exile }.SelectMany(z => z.Cards))
+                .Where(c => c.InstanceId != Guid.Empty).GroupBy(c => c.InstanceId).ToDictionary(g => g.Key, g => g.First().Name);
+            costs.Saw(m.Prompt, command, m.State, id => names.GetValueOrDefault(id, "?"));
+            await game.SubmitAsync(command);
         }
-        foreach (var (pair, n) in costs.Matches) output.WriteLine($"{n,4}  {pair}");
-        foreach (var m in costs.Mismatches) output.WriteLine($"COST MISMATCH {m}");
+
         costs.Mismatches.Should().BeEmpty("the cost a cast option shows is what its mana prompt asks (engine #3833)");
-        costs.Taxed.Should().BePositive("a game must reach a cast under Thalia or Trinisphere");
-        costs.Matches.Keys.Should().Contain(k => k.StartsWith("Endurance (Evoke): {3}", StringComparison.Ordinal),
-            "a free evoke under Trinisphere asks for {3} (engine #3833)");
+        costs.Matches.Keys.Should().Equal(
+            "Endurance (Evoke): {3} (printed ?)",
+            "Lava Spike: {2}{R} (printed {R})",
+            "Lightning Bolt: {2}{R} (printed {R})");
+        costs.Taxed.Should().Be(2);
     }
 }
