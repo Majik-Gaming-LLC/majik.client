@@ -17,7 +17,7 @@ public sealed class MultiModeSpellTests
 {
     private const string Command = "Kozilek's Command";
 
-    [ProvedCardFact(Command)]
+    [ProvedCardFact(Command, "Majik-Gaming/majik.client#248")]
     public async Task KozileksCommand_IsCastWithTwoModes_AndTheAnswerIsAccepted()
     {
         await using var game = PlacedGame.Start(

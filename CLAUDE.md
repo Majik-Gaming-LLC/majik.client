@@ -827,7 +827,7 @@ A test about a situation places it (`PlacedGame`, or `GameFacade.Place` through
 `SessionTestHooks`), answers each prompt by script and runs in CI (#241). Never loop over seeds
 until a bot game happens to reach it. Placing is not casting: a card the engine refuses to cast can
 still be on the table (one with no implementation has no abilities there). A test that must cast
-such a card uses `[ProvedCardFact("name")]`, skipped until the engine proves it. `Category=FullGame`
+such a card uses `[ProvedCardFact("name", "issue")]`, skipped until the engine proves it. `Category=FullGame`
 (not run by CI) is only for tests whose subject is whole games, each with a
 `[Trait("WholeBotGames", "why")]` on the next line. Guard: `WholeBotGameGuardTests`.
 

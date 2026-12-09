@@ -78,26 +78,41 @@ public sealed class RefusedCardsTests
     }
 
     /// <summary>A real game with Ragavan in hand (dash is never offered, so the engine refuses the
-    /// card) and {R} untapped: it is refused in the view, never lit, drawn grey and tagged, and its
-    /// preview says why, while the Mountain beside it is offered and never looks refused.</summary>
+    /// card): at every prompt of two turns it is refused in the view, never lit, drawn grey and tagged,
+    /// and its preview says why, while the Mountain beside it is offered and never looks refused.</summary>
     [Fact]
-    public async Task InAGame_ARefusedCardInHand_LooksRefused_AndALandBesideItDoesNot()
+    public async Task InAGame_ARefusedCardInHand_LooksRefusedAtEveryPrompt_AndALandBesideItDoesNot()
     {
         await using var game = PlacedGame.Start(
-            [("Ragavan, Nimble Pilferer", ZoneType.Hand), ("Mountain", ZoneType.Hand), ("Mountain", ZoneType.Battlefield)]);
-        var m = await FirstMainPriorityAsync(game);
+            [("Ragavan, Nimble Pilferer", ZoneType.Hand), ("Mountain", ZoneType.Hand), ("Mountain", ZoneType.Battlefield)],
+            maxTurns: 4);
+        var refusedWithMana = 0;
+        var landLit = 0;
 
-        m.View.You.Lands.Should().Contain(l => !l.Tapped, "{R} is available: not a question of mana or timing");
-        var card = m.View.You.Hand.Single(c => c.Name == "Ragavan, Nimble Pilferer");
-        card.NotPlayable.Should().Be("Dash is not supported yet.");
-        card.Highlight.Should().NotBe(CardHighlight.Playable, "the engine never offers it");
-        CardVisuals.Default(card, BoardZone.Hand, m.Model).Refused.Should().BeTrue();
-        RefusedCard.ModalTag(CardFace.From(card, CardInfoService.Shared)).Should().Be(RefusedCard.TagText);
-        CardFace.From(card, CardInfoService.Shared).StateNote.Should().StartWith("Not playable: Dash is not supported yet");
-        var land = m.View.You.Hand.Single(c => c.Name == "Mountain");
-        land.IsRefused.Should().BeFalse();
-        land.Highlight.Should().Be(CardHighlight.Playable, "the land beside it is offered as a land play");
-        CardVisuals.Default(land, BoardZone.Hand, m.Model).Refused.Should().BeFalse();
+        for (var m = game.Next(); m.View.TurnNumber < 3; m = game.Next())
+        {
+            var card = m.View.You.Hand.Single(c => c.Name == "Ragavan, Nimble Pilferer");
+            card.NotPlayable.Should().Be("Dash is not supported yet.");
+            card.Highlight.Should().NotBe(CardHighlight.Playable, "the engine never offers it");
+            // A pick (the cleanup discard) offers it as it offers any card: selectable, not grey.
+            if (m.Model is not ChoicePrompt) CardVisuals.Default(card, BoardZone.Hand, m.Model).Refused.Should().BeTrue();
+            RefusedCard.ModalTag(CardFace.From(card, CardInfoService.Shared)).Should().Be(RefusedCard.TagText);
+            CardFace.From(card, CardInfoService.Shared).StateNote.Should().StartWith("Not playable: Dash is not supported yet");
+            // {R} is available: not a question of mana or timing.
+            if (m.Model is PriorityPrompt && m.View.You.Lands.Any(l => !l.Tapped)) refusedWithMana++;
+            var land = m.View.You.Hand.Single(c => c.Name == "Mountain");
+            land.IsRefused.Should().BeFalse();
+            CardVisuals.Default(land, BoardZone.Hand, m.Model).Refused.Should().BeFalse();
+            if (land.Highlight == CardHighlight.Playable && m.Model is PriorityPrompt) landLit++;
+
+            var command = game.Passive(m);
+            if (m.Model is ChoicePrompt discard)
+                command = Intents.Choose(discard, m.View.You.Hand.Where(c => c.Name == "Wastes").Take(discard.Min).Select(c => c.InstanceId).ToList());
+            await game.SubmitAsync(command);
+        }
+
+        refusedWithMana.Should().BePositive();
+        landLit.Should().BePositive("the land beside it is offered as a land play");
     }
 
     /// <summary>CR 712.3 with the real engine: Glasswing Grace // Age-Graced Chapel has an Aura front

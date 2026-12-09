@@ -34,10 +34,13 @@ public sealed class UndyingLogTests
         PromptModel? answered = null;
         Guid? wolf = null;
         var done = false;
+        var quiet = 0;
 
         while (!done)
         {
-            game.Session.HumanSeat.WaitForMessage(TimeSpan.FromMilliseconds(100));
+            // A hang bound only: a game that stops asking fails here instead of looping for ever.
+            if (!game.Session.HumanSeat.WaitForMessage(TimeSpan.FromMilliseconds(100)))
+                (++quiet).Should().BeLessThan(600, "the game keeps asking until the script is done");
             vm.Pump();
             // LastEvents keeps the last pump's batch until the next change: take each batch once.
             if (!ReferenceEquals(vm.LastEvents, lastBatch)) events.AddRange(lastBatch = vm.LastEvents);

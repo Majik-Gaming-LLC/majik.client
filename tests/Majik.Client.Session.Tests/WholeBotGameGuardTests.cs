@@ -15,6 +15,10 @@ public sealed partial class WholeBotGameGuardTests
     [GeneratedRegex(@"Trait\(\s*""Category""\s*,\s*""FullGame""\s*\)\]\s*\[Trait\(\s*""WholeBotGames""\s*,\s*(""[^""]{20,}""|[A-Za-z_][\w.]*)\s*\)\]")]
     private static partial Regex LeftOutWithAReason();
 
+    /// <summary>A category written as anything but a literal, which could hide <c>FullGame</c>.</summary>
+    [GeneratedRegex(@"Trait\(\s*""Category""\s*,(?!\s*"")")]
+    private static partial Regex ComputedCategory();
+
     /// <summary>A loop with its whole body: braced (inner blocks included) or one statement.</summary>
     [GeneratedRegex(@"(\b(for|foreach|while)\s*\(.*\)|\bdo)\s*\{(?>[^{}]+|(?<open>\{)|(?<-open>\}))*(?(open)(?!))\}|\b(for|foreach)\s*\(.*\)\s*[^{};\s][^{};]*;")]
     private static partial Regex Loop();
@@ -25,7 +29,8 @@ public sealed partial class WholeBotGameGuardTests
     private static bool PlaysGamesOverSeeds(string source) => Loop().Matches(source)
         .Any(loop => loop.Value.Contains("seed", StringComparison.OrdinalIgnoreCase) && GameStart().IsMatch(loop.Value));
 
-    private static bool AllLeftOutTestsSayWhy(string source) => LeftOutOfCi().Count(source) == LeftOutWithAReason().Count(source);
+    private static bool AllLeftOutTestsSayWhy(string source) =>
+        !ComputedCategory().IsMatch(source) && LeftOutOfCi().Count(source) == LeftOutWithAReason().Count(source);
 
     [Fact]
     public void ATestLeftOutOfCi_SaysWhyItNeedsWholeBotGames() =>
@@ -55,6 +60,7 @@ public sealed partial class WholeBotGameGuardTests
     [InlineData("[Trait(\"Category\", \"FullGame\")]\npublic sealed class SomeTests", false)]
     [InlineData("[Trait(\"Category\", \"FullGame\")]\n[Trait(\"WholeBotGames\", \"\")]\npublic sealed class SomeTests", false)]
     [InlineData("[Trait(\"Category\", \"FullGame\")]\n    [Trait(\"WholeBotGames\", \"Sweep: every deck pair to the end.\")]", true)]
+    [InlineData("[Trait(\"Category\", Categories.Slow)]\npublic sealed class SomeTests", false)]
     public void TheGuardAsksForAReason(string source, bool says) => AllLeftOutTestsSayWhy(source).Should().Be(says);
 
     private static List<string> TestSources()
