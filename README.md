@@ -105,7 +105,9 @@ The `FullGame` category (`FullGameTests`) plays a scripted-human game for every 
 built-in decks with seeds 1, 2 and 3, under an active and a passive policy (3,174 games, about 80 s
 on a 16-thread machine). `DeckPromptCensusTests` plays the Yawgmoth and Burn decks, main deck and
 sideboard, until every card has been cast or played, and checks that every prompt the engine raises
-has a screen (never `UnknownPrompt`). The UI scenario tests skip unless `MAJIK_UI_SCENARIOS=1`
+has a screen (never `UnknownPrompt`). CI leaves the category out; the "Whole-game sweeps" workflow
+runs it every night against engine `main` and reports a failure in one issue. The UI scenario tests
+skip unless `MAJIK_UI_SCENARIOS=1`
 (see "Visual check").
 
 ## Run the game

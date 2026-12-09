@@ -1,0 +1,120 @@
+name: Whole-game sweeps
+
+# CI leaves out Category=FullGame (ci.yml). This runs it every night against engine main (#249); a
+# failure opens, or rewrites, one tracking issue (tools/report-sweeps.ps1).
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+  # A change to the sweep run is tried on its pull request. Only runs on main write the issue.
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/whole-game-sweeps.yml
+      - tools/report-sweeps.ps1
+
+concurrency:
+  group: whole-game-sweeps-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  sweeps:
+    name: sweeps
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      engine: ${{ steps.engine.outputs.sha }}
+    steps:
+      # Client and engine side by side, as in ci.yml's build-test.
+      - uses: actions/checkout@v7
+        with:
+          path: majik.client
+      - uses: actions/checkout@v7
+        with:
+          repository: Majik-Gaming/majik
+          ref: main
+          path: majik.core
+
+      - name: Engine commit
+        id: engine
+        run: echo "sha=$(git -C majik.core rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.tool_cache }}/dotnet
+        with:
+          global-json-file: majik.client/global.json
+
+      - name: NuGet cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-client-${{ runner.os }}-${{ hashFiles('majik.client/**/*.csproj', 'majik.client/Directory.Packages.props', 'majik.core/**/*.csproj', 'majik.core/Directory.Packages.props') }}
+          restore-keys: nuget-client-${{ runner.os }}-
+
+      - name: Restore
+        working-directory: majik.client
+        run: dotnet restore Majik.Client.sln --source https://api.nuget.org/v3/index.json
+
+      - name: Build
+        working-directory: majik.client
+        run: dotnet build Majik.Client.sln --no-restore --configuration Release
+
+      # The step's limit is under the job's, so a hung sweep still reaches the upload and is reported.
+      - name: Test
+        working-directory: majik.client
+        timeout-minutes: 30
+        run: >
+          dotnet test Majik.Client.sln --no-build --configuration Release
+          --filter "Category=FullGame" --logger trx --results-directory ../sweep-results
+
+      # A filter that matches nothing passes, which would hide the sweeps again. -LiteralPath because
+      # VSTest names a second results file of the same second ...[1].trx.
+      - name: Refuse an empty sweep
+        shell: pwsh
+        run: |
+          $ran = Get-ChildItem sweep-results -Filter *.trx | ForEach-Object {
+            [int]([xml](Get-Content -LiteralPath $_.FullName -Raw)).TestRun.ResultSummary.Counters.executed
+          } | Measure-Object -Sum
+          if (-not $ran.Sum) { throw 'No whole-game test ran.' }
+          "$($ran.Sum) whole-game tests ran."
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: sweep-results
+          path: sweep-results/*.trx
+          retention-days: 14
+
+  report:
+    name: report
+    needs: sweeps
+    # != success also covers the job's own time limit; a run cancelled by hand reports nothing.
+    if: ${{ !cancelled() && needs.sweeps.result != 'success' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      # No results when the restore or build failed.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: sweep-results
+          path: ${{ runner.temp }}/sweep-results
+      - name: Open or update the tracking issue
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ENGINE_SHA: ${{ needs.sweeps.outputs.engine }}
+        run: >
+          ./tools/report-sweeps.ps1 -Results "$env:RUNNER_TEMP/sweep-results"
+          -RunUrl $env:RUN_URL -EngineSha $env:ENGINE_SHA
