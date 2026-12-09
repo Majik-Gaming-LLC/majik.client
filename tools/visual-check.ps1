@@ -5,7 +5,7 @@
   Tiers:
     -Quick (default)  layout audit over the gallery + golden-image compare at 1920x1080 (the design
                       size) and 1280x720 (the tightest), #39.
-                      Run after a UI change. Target: under about two minutes.
+                      Run after a UI change. Target: under three minutes without the build.
     -Full             everything: build + Ui/Presentation tests, gallery golden + audit at all four
                       sizes (1280x720, 1440x900, 1920x1080, 2560x1440), via-UI
                       playthroughs (3 deck pairs x seeds 1-2, mouse and keyboard) with the audit at
@@ -64,15 +64,19 @@ function Invoke-Godot {
         if (-not (Test-Path $launcher)) { dotnet build (Join-Path $repo 'tools\VisualCheck') -v q -nologo | Out-Null }
         & $launcher hidden -- $godot --audio-driver Dummy @args 2>&1 | ForEach-Object $watch # no sound either
     }
-    $code = $LASTEXITCODE
     $what = ($args | Where-Object { "$_" -match '^--(gallery|autoplay|resolution=|seed=|deck=)' }) -join ' '
-    if ($run.done -and $code -ne 0) {
+    $global:LASTEXITCODE = Resolve-Shutdown $what $run.leaks $run.done $LASTEXITCODE
+}
+# The verdict on a finished run's shutdown: its exit code, or 97 when only a leftover resource spoilt it.
+function Resolve-Shutdown([string]$what, [int]$leaks, [bool]$done, [int]$code) {
+    if ($done -and $code -ne 0) {
         $shutdownProblems.Add("shutdown ($what): the run finished its work (done: exit 0) and then died with exit $code")
     }
-    if ($run.leaks -gt 0) {
-        $shutdownProblems.Add("shutdown ($what): $($run.leaks) Godot resource(s) left for a finalizer ('Leaked unsafe reference' in the log)")
-        if ($code -eq 0) { $global:LASTEXITCODE = 97 }
+    if ($leaks -gt 0) {
+        $shutdownProblems.Add("shutdown ($what): $leaks Godot resource(s) left for a finalizer ('Leaked unsafe reference' in the log)")
+        if ($code -eq 0) { return 97 }
     }
+    $code
 }
 $art = Join-Path $repo 'artifacts\visual-check'
 $golden = Join-Path $repo 'tests\golden'
@@ -169,11 +173,50 @@ if ($tier -eq 'Full') {
 # ── Layers 1 + 3: the gallery, golden mode, audited: Quick at 1920x1080 and 1280x720, Full at all four (#39) ──
 $only = if ($Scenes) { @("--only=$Scenes") } else { @() }
 $sizes = if ($tier -eq 'Full') { @('1280x720', '1440x900', '1920x1080', '2560x1440') } else { @('1920x1080', '1280x720') }
-foreach ($size in $sizes) {
-    Step "gallery $size (golden + audit)" {
-        $args_ = @('--gallery', '--golden', '--offline', "--resolution=$size",
-            "--shots=$art\golden\actual\$size", "--audit=$art\audit\gallery-$size", "--audit-layer=gallery-$size") + $only
-        Godot "gallery $size" $args_ "$art\gallery-$size.log"
+# The gallery is most of the check (#250), so:
+#  - every frame is a fixed 1/60 s of game time, drawn with no vsync: a scene settles for the same
+#    game time on any machine, in as little wall time as the machine can draw it;
+#  - two sizes run at once, each on its own hidden desktop (one at a time with -Visible).
+$clock = @('--fixed-fps', '60', '--disable-vsync')
+function Get-GalleryArgs([string]$size) {
+    @('--gallery', '--golden', '--offline', "--resolution=$size",
+        "--shots=$art\golden\actual\$size", "--audit=$art\audit\gallery-$size", "--audit-layer=gallery-$size") + $only
+}
+function Invoke-Galleries([string[]]$batch) {
+    if (-not (Test-Path $tool)) { dotnet build (Join-Path $repo 'tools\VisualCheck') -v q -nologo | Out-Null }
+    $jobs = @(foreach ($size in $batch) {
+        $argv = @('hidden', '--desktop', "majik-gallery-$size", '--', $godot, '--audio-driver', 'Dummy') + $clock +
+            @('--path', $game, '--') + (Get-GalleryArgs $size)
+        Start-Job -Name $size -ArgumentList $tool, $argv, "$art\gallery-$size.log" -ScriptBlock {
+            param($launcher, $argv, $log)
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            & $launcher @argv *> $log
+            @{ Code = $LASTEXITCODE; Seconds = $sw.Elapsed.TotalSeconds }
+        }
+    })
+    try {
+        foreach ($job in $jobs) {
+            $size = $job.Name
+            $result = Receive-Job $job -Wait
+            if ($null -eq $result.Code) { Add-Run "gallery $size (did not run)" -1; continue }
+            $log = "$art\gallery-$size.log"
+            $leaks = @(Select-String -LiteralPath $log -Pattern 'Leaked unsafe reference').Count
+            $done = [bool](Select-String -LiteralPath $log -Pattern '^\[gallery\].*done: exit 0' -Quiet)
+            Add-Run "gallery $size" (Resolve-Shutdown "--gallery --resolution=$size" $leaks $done $result.Code)
+            $timings["gallery $size"] = [math]::Round($result.Seconds, 1)
+        }
+    }
+    finally { $jobs | Remove-Job -Force }
+}
+Step 'galleries (golden + audit)' {
+    if ($Visible) {
+        foreach ($size in $sizes) {
+            Invoke-Godot @clock --path $game '--' @(Get-GalleryArgs $size) *> "$art\gallery-$size.log"
+            Add-Run "gallery $size" $LASTEXITCODE
+        }
+    }
+    else {
+        for ($i = 0; $i -lt $sizes.Count; $i += 2) { Invoke-Galleries ($sizes | Select-Object -Skip $i -First 2) }
     }
 }
 Step 'golden compare' {

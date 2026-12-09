@@ -168,7 +168,7 @@ runs under `dotnet test Majik.Client.sln` (the UI scenario tests skip unless
 
 | When | Command | Time (16 threads) |
 | --- | --- | --- |
-| After a UI change | `tools/visual-check.ps1` (= `-Quick`): layout audit over the gallery + golden compare at 1920x1080 and 1280x720 | about 1.5 min |
+| After a UI change | `tools/visual-check.ps1` (= `-Quick`): layout audit over the gallery + golden compare at 1920x1080 and 1280x720, every scene at both | about 3 min, plus the build |
 | A few scenes only | `tools/visual-check.ps1 -Scenes 33` (gallery scenes whose name contains it) | under 1 min |
 | Before a milestone, after a larger feature | `tools/visual-check.ps1 -Full`: the gallery at all four sizes (1280x720, 1440x900, 1920x1080, 2560x1440); also builds and runs the Ui/Presentation tests, plays 3 deck pairs x seeds 1-2 by mouse and by keyboard through the screen (audited at every prompt), runs the UI scenario tests, and writes the review pack | see the run times below |
 | Some scenario tests | `tools/visual-check.ps1 -Tests "FullyQualifiedName~BoardScenarios"` | |

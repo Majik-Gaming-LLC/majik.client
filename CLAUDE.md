@@ -699,6 +699,10 @@ Majik.Core.Api / Majik.Core / Majik.Bot   from ../majik.core
   `-Scenes`, `-Tests`, `-UpdateGolden`, `-ChangedOnly`). `tools/VisualCheck fidelity` builds
   mockup / build side-by-sides. Run Quick after a UI change, Full before a milestone. It is
   not in `dotnet test` and not a CI gate. Output: `artifacts/visual-check/` (gitignored).
+- Quick captures every gallery scene at both its sizes, in under 3 minutes without the build (#250).
+  The gallery runs with `--fixed-fps 60 --disable-vsync`, two sizes at once: a scene's waits are
+  game time and pass much faster than wall time, so a scene that needs work off the main thread must
+  wait for that work to finish (as the deck-select scenes do), never for a number of seconds.
 - Layers: `debug/LayoutAudit.cs` + `Ui.Audit.LayoutAuditRules` (allowed overlaps are listed
   there with reasons: add one there, with a test, never suppress in Godot code). Rules from real
   games: no arrow crosses the previewed card, no battlefield card under the hidden hand, no cut
