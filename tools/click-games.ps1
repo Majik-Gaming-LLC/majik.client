@@ -14,6 +14,7 @@
   tools/click-games.ps1                                   # Yawg vs Burn, both seats, seeds 1-5
   tools/click-games.ps1 -Decks Yawg,Burn,Prowess -Seeds 3 -Parallel 3
   tools/click-games.ps1 -Import tools/sample-decks/burn-moxfield.txt   # your seat plays the pasted list
+  tools/click-games.ps1 -Decks AureliaAggro,TasigurValue -Format commander -Seeds 1   # the Commander decks
 #>
 param(
     [string[]]$Decks = @('Yawg', 'Burn'),
@@ -27,6 +28,9 @@ param(
     [int]$Parallel = 2,
     # A deck list file (#185): imported on deck select by clicks and typing, played against each of -Decks.
     [string]$Import,
+    # The game's format id, chosen on deck select by clicks (#183, Autoplay --format): `commander` for the
+    # Commander decks. Empty: the screen's own default (Modern).
+    [string]$Format,
     [switch]$NoBuild
 )
 $ErrorActionPreference = 'Stop'
@@ -61,8 +65,9 @@ $results = $games | ForEach-Object -ThrottleLimit $Parallel -Parallel {
     $log = Join-Path $using:out "$name.log"
     $t = [Diagnostics.Stopwatch]::StartNew()
     $mine = if ($using:list) { "--import=$($using:list)" } else { "--deck=$($g.Deck)" }
+    $fmt = if ($using:Format) { @("--format=$($using:Format)") } else { @() }
     & $using:launcher hidden -- $using:godot --audio-driver Dummy --path (Join-Path $using:repo 'game') -- `
-        --autoplay "--clicks=$($using:Via)" "--policy=$($using:Policy)" --offline "--seed=$($g.Seed)" $mine "--bot=$($g.Bot)" `
+        --autoplay "--clicks=$($using:Via)" "--policy=$($using:Policy)" --offline "--seed=$($g.Seed)" $mine "--bot=$($g.Bot)" @fmt `
         "--resolution=$($using:Resolution)" "--timeout-s=$($using:TimeoutS)" "--audit=$(Join-Path $using:out $name)" *> $log
     $code = $LASTEXITCODE
     $lines = Get-Content $log -ErrorAction SilentlyContinue
