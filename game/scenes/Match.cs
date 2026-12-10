@@ -601,8 +601,13 @@ public partial class Match : Control
             _controller.Refresh();
         }
         if (IsBrowsing) ShowBrowse(Fan!);
-        Cue(Vm.LastEvents);
-        ShowDamage(Vm.LastEvents);
+        if (!ReferenceEquals(Vm.LastEvents, _shownEvents))
+        {
+            _shownEvents = Vm.LastEvents;
+            Cue(_shownEvents);
+            ShowDamage(_shownEvents);
+            ShowCardMotion(_shownEvents);
+        }
         Redraw();
         Reveal.Sync();
         if (Vm.Ended != null && _endedFor < 0)
@@ -651,6 +656,42 @@ public partial class Match : Control
 
     private Control? _flash;
     private Control _cueLayer = null!;
+    private IReadOnlyList<Majik.Core.Api.Dtos.EventDto>? _shownEvents;
+
+    private void ShowCardMotion(IReadOnlyList<Majik.Core.Api.Dtos.EventDto> events)
+    {
+        var cues = CardMotionCues.From(events, Settings.ReduceMotion);
+        if (cues.Count == 0) return;
+        var drawn = new HashSet<(CardMotionKind, Control)>();
+        foreach (var cue in cues)
+        {
+            // Read the board before the new snapshot is laid out. A hidden or off-table card
+            // uses its destination pile (or the compact seat's life ring). No face is inferred.
+            Control? target = cue.Card is Guid id ? Board.NodeOf(id) : null;
+            if (target is not CardNode { } source || !source.IsVisibleInTree() || !MatchesZone(source.Zone, cue.From))
+            {
+                var plate = cue.Player is Guid player ? PlateOf(player) : null;
+                if (plate == null) continue;
+                target = cue.Kind switch
+                {
+                    CardMotionKind.ToGraveyard => plate.GraveButton,
+                    CardMotionKind.Exile => plate.ExileButton,
+                    _ => plate.LifeRing,
+                };
+                if (!target.IsVisibleInTree()) target = plate.LifeRing;
+            }
+            if (target.IsVisibleInTree() && drawn.Add((cue.Kind, target)))
+                Motion.CardAfterimage(_cueLayer, target, cue.Kind, cue.Player == Vm.View.ViewerId);
+        }
+    }
+
+    private static bool MatchesZone(BoardZone zone, string from) => zone switch
+    {
+        BoardZone.Battlefield => from == "Battlefield",
+        BoardZone.Hand or BoardZone.ShownHand => from == "Hand",
+        BoardZone.Command => from == "Command",
+        _ => false,
+    };
 
     /// <summary>The damage cue (#22): the hit card or life sphere flashes and the amount floats up
     /// from it (one per target per batch, simultaneous hits summed). Never takes input; under

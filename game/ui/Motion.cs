@@ -1,6 +1,8 @@
 using Godot;
 using Majik.Client.Game.Autoload;
 using Majik.Client.Game.Theme;
+using Majik.Client.Game.Table;
+using Majik.Client.Presentation.Match;
 
 namespace Majik.Client.Game.Ui;
 
@@ -9,6 +11,36 @@ namespace Majik.Client.Game.Ui;
 public static class Motion
 {
     public static bool Reduced => SessionHost.Instance?.Settings.ReduceMotion ?? false;
+
+    /// <summary>Only the afterimage moves. The board can replace or retarget its card immediately.</summary>
+    public static void CardAfterimage(Control layer, Control target, CardMotionKind kind, bool towardsTop)
+    {
+        var (mark, ink, offset, endScale) = kind switch
+        {
+            CardMotionKind.Attack => ("attack", Tokens.Ember,
+                (towardsTop ? Vector2.Up : Vector2.Down) * Tokens.AttackReach, Vector2.One),
+            CardMotionKind.ToGraveyard => ("death", Tokens.GraveyardCueInk, Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
+            CardMotionKind.Exile => ("exile", Tokens.ExileCueInk, Vector2.Zero, Tokens.ExileCueScale),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
+        var transform = layer.GetGlobalTransform().AffineInverse() * target.GetGlobalTransform();
+        var size = target.Size * transform.Scale.Abs();
+        var echo = new Panel
+        {
+            Size = size, PivotOffset = size / 2, Rotation = transform.Rotation, ClipContents = true,
+            Position = transform * (target.Size / 2) - size / 2, MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        echo.AddThemeStyleboxOverride("panel", NightglassTheme.Box(ink with { A = 0.20f }, ink, Tokens.RingWidth,
+            Mathf.RoundToInt(size.X * Tokens.CardCornerFraction)));
+        if (target is CardNode card) card.PaintAfterimage(echo);
+        layer.AddChild(echo);
+        Debug.MotionTrace.Mark(mark, echo);
+        var tween = echo.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+        tween.TweenProperty(echo, "position", echo.Position + offset, Tokens.CardCueSeconds);
+        tween.TweenProperty(echo, "scale", endScale, Tokens.CardCueSeconds);
+        tween.TweenProperty(echo, "modulate:a", 0f, Tokens.CardCueSeconds).SetEase(Tween.EaseType.In);
+        tween.Chain().TweenCallback(Callable.From(echo.QueueFree));
+    }
 
     /// <summary>Scale-and-fade in: <paramref name="panel"/> grows from <see cref="Tokens.ModalStartScale"/>
     /// about its centre while it and <paramref name="also"/> fade in.</summary>

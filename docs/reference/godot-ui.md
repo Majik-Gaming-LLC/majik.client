@@ -102,7 +102,11 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
   automation skip it at once); damage flashes the hit card or life sphere and floats the amount
   up (`Presentation.Match.DamageCues`, simultaneous hits summed); at game end the board dims and
   the final blow shows for `EndHoldSeconds`, then the result fades in. Motion kinds for the strips:
-  damage, modal-open, modal-close, game-end, game-over.
+  damage, modal-open, modal-close, game-end, game-over. Each declared attacker also sends an
+  ember afterimage toward the combat line. A battlefield-to-graveyard afterimage sinks and
+  contracts, and a move into exile folds to a violet line. Cards in one event batch animate
+  together for 240 ms. An unseen source pulses its destination pile or compact player plate.
+  These input-transparent cues share the damage layer and the attack, death and exile strip marks.
 - Keyboard: Space = primary action, Esc = cancel / close, L = hide / show the log; Tab or an arrow with nothing focused
   focuses the first actionable card, then Tab / Shift+Tab / arrows move focus (pale ring, the
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,
