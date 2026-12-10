@@ -496,9 +496,11 @@ public partial class BoardView : Control
         // A permanent spell resolving (CR 608.3): its stack node goes and its card enters as a new
         // node; the new node starts where the stack card was, so the card visibly moves down.
         var wantedKeys = wants.Select(w => w.Key).ToHashSet();
-        var resolving = _nodes.Values.Where(n => n.Zone == BoardZone.Stack && !n.Leaving && !wantedKeys.Contains(n.Key)
-                && n.SourceCardId is Guid src && wants.Any(w => w.Key == src && w.Zone == BoardZone.Battlefield))
-            .ToDictionary(n => n.SourceCardId!.Value);
+        // Several stack entries can share one source (CR 113.2c, 405): the first stands for the card.
+        var resolving = StackSources.FirstBySource(
+            _nodes.Values.Where(n => n.Zone == BoardZone.Stack && !n.Leaving && !wantedKeys.Contains(n.Key)
+                && n.SourceCardId is Guid src && wants.Any(w => w.Key == src && w.Zone == BoardZone.Battlefield)),
+            n => n.SourceCardId);
         var keep = new HashSet<Guid>();
         foreach (var w in wants)
         {
