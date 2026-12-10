@@ -70,20 +70,52 @@ public sealed class HostForwarderTests
         await forwarder.DisposeAsync();
     }
 
-    [Fact]
-    public async Task GuestConcede_EndsGame_GuestLost_HostWon()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task GuestConcedesAtAPrompt_GuestGetsLossAndLeaves(int seats)
     {
-        await using var host = TwoSeatGame.StartHost("Burn", "Yawg", 4);
-        var (forwarder, guest, _) = TwoSeatGame.Remote(host, TimeProvider.System);
-        await Eventually.True(() => guest.GetState() != null);
+        List<SeatOptions> table = [new("Alice", "Burn"), new("Bob", "Yawg")];
+        if (seats == 3) table.Add(new SeatOptions("Bot", "Burn", SeatController.Bot));
+        var clock = new FakeTimeProvider();
+        await using var host = GameHost.Start(new GameHostOptions(table, Seed: 4, FirstSeat: Seat.Bob),
+            new SessionTestHooks(Time: clock));
+        var (link, remote, _) = TwoSeatGame.Remote(host, clock);
+        await using var forwarder = link;
+        await using var guest = remote;
+        await Eventually.True(() =>
+        {
+            while (guest.TryDequeue(out var message))
+                if (message is PromptMessage) return true;
+            return false;
+        });
+
         await guest.ConcedeAsync();
-        var aliceEnd = await EndOf(host.SessionFor(Seat.Alice));
         var bobEnd = await EndOf(guest);
-        aliceEnd.Outcome.Should().Be(GameOutcome.Won);
         bobEnd.Outcome.Should().Be(GameOutcome.Lost);
-        await forwarder.Completion.WaitAsync(TimeSpan.FromSeconds(5));
-        await guest.DisposeAsync();
-        await forwarder.DisposeAsync();
+        bobEnd.FaultText.Should().BeNull();
+        await forwarder.EndSettled.WaitAsync(SessionProbe.DefaultTimeout);
+        await forwarder.Completion.WaitAsync(SessionProbe.DefaultTimeout);
+        guest.State.Should().Be(ConnectionState.Ended);
+        forwarder.State.Should().Be(ConnectionState.Ended);
+        (await guest.SubmitAsync(new MulliganCommand(Keep: true))).Accepted.Should().BeFalse();
+
+        var alice = host.SessionFor(Seat.Alice);
+        var probe = new SessionProbe(alice);
+        if (seats == 2)
+        {
+            probe.WaitFor<EndedMessage>().Outcome.Should().Be(GameOutcome.Won);
+        }
+        else
+        {
+            var prompt = probe.NextPrompt();
+            (await alice.SubmitAsync(new SimplePromptAnswerer().Answer(prompt.Prompt, alice.GetState()!)))
+                .Accepted.Should().BeTrue();
+            probe.NextPrompt(); // The host still receives prompts after the guest's link closes.
+        }
+        probe.Seen.OfType<EventMessage>().Where(e => e.Event.Type == "PlayerLostEvent")
+            .Should().ContainSingle().Which.Event.Payload.GetProperty("playerId").GetGuid().Should().Be(guest.ViewerId);
+        alice.GetState()!.Players.Single(p => p.Id == guest.ViewerId).HasLost.Should().BeTrue();
     }
 
     [Fact]

@@ -55,6 +55,7 @@ public sealed class GameHost : IAsyncDisposable
     private readonly object _submitGate = new();  // one facade submit at a time
     private readonly TimeProvider _time;       // the bounded waits for the engine (a fake clock in tests)
     private int _disposed;
+    private bool _finishingLastHumanConcession;
     private Task _engineTask = Task.CompletedTask;
 
     private GameHost(GameFacade facade, GameHostOptions options, SessionTestHooks hooks)
@@ -229,8 +230,12 @@ public sealed class GameHost : IAsyncDisposable
         foreach (var s in _subscriptions) s.Dispose();
         _subscriptions.Clear();
 
-        if (await StopEngineAsync().ConfigureAwait(false))
+        // The result screen disposes the session as soon as it sees the loss. Give the engine
+        // time to apply that concession and reach OnPlayerLost before cancelling it ourselves.
+        if ((Volatile.Read(ref _finishingLastHumanConcession) && await WaitForEngineAsync().ConfigureAwait(false))
+            || await StopEngineAsync().ConfigureAwait(false))
         {
+            _facade.EventBus.Unsubscribe<PlayerLostEvent>(OnPlayerLost);
             _facade.Dispose();
             _cts.Dispose();
         }
@@ -271,46 +276,57 @@ public sealed class GameHost : IAsyncDisposable
     /// the host stops any remaining bot play because nobody is left to watch.</para></summary>
     internal async Task ConcedeAsync(Guid playerId)
     {
-        if (Volatile.Read(ref _disposed) != 0 || SessionOf(playerId) is not { } conceder) return;
-        var players = _facade.SeatsAsSetUp;
-        if (players[conceder.Seat].HasLost) return;
-
-        var othersStayIn = players.Count(p => p.Id != playerId && !p.HasLost);
-        var concede = _facade.ConcedeAsync(playerId);
-        // The game goes on when two or more others stay in (CR 800.4): the facade's task then
-        // completes only once the conceder has left, at the next state check, which is after any
-        // other player's open prompt is answered (GameFacade.ConcedeAsync, #256).
-        if (othersStayIn > 1)
+        Task concede;
+        lock (_submitGate)
         {
-            conceder.Leave();
-            _ = ObserveConcessionAsync(concede, playerId);
-            return;
+            if (Volatile.Read(ref _disposed) != 0 || SessionOf(playerId) is not { } conceder
+                || conceder.HasEnded) return;
+            var players = _facade.SeatsAsSetUp;
+            if (players[conceder.Seat].HasLost) return;
+
+            var lastHuman = _sessions.All(s => s == null || s == conceder || s.HasEnded || players[s.Seat].HasLost);
+            var othersStayIn = players.Count(p => p.Id != playerId && !p.HasLost);
+            concede = _facade.ConcedeAsync(playerId);
+            var standing = _facade.Standing;
+            var conceded = standing.Rows.Any(row => row.Player.Id == playerId && row.Left == LeaveReason.Conceded);
+
+            // With two or more other players, the engine applies the departure at a state check.
+            // Another player's open prompt can delay that check without faulting the game (#256).
+            if (conceded ? standing.Winner == null : othersStayIn > 1)
+            {
+                if (conceded || !concede.IsCompleted)
+                {
+                    if (lastHuman) Volatile.Write(ref _finishingLastHumanConcession, true);
+                    conceder.Leave();
+                }
+                _ = ObserveConcessionAsync(concede, playerId);
+                return;
+            }
+
+            // The facade records a game-ending concession synchronously. Show the last person's
+            // result while the engine finishes unwinding (a bot may still be mid-decision).
+            if (lastHuman && conceded && standing.Winner is { } winner)
+            {
+                Volatile.Write(ref _finishingLastHumanConcession, true);
+                conceder.End(winner.Id, null);
+            }
         }
 
-        // The facade records a game-ending concession synchronously. Show the last person's
-        // result while the engine finishes unwinding (a bot may still be mid-decision).
-        var standing = _facade.Standing;
-        if (standing.Winner is { } winner && SessionOf(winner.Id) == null
-            && standing.Rows.Any(row => row.Player.Id == playerId && row.Left == LeaveReason.Conceded))
+        try
         {
-            conceder.End(winner.Id, null);
+            await concede.WaitAsync(EngineStopTimeout, _time).ConfigureAwait(false);
         }
-
-        if (await Task.WhenAny(concede, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false) != concede)
+        catch (TimeoutException) when (!concede.IsCompleted)
         {
             Fault($"The engine did not finish player {playerId}'s concession within {EngineStopTimeout.TotalSeconds:F0}s.");
             return;
-        }
-        try
-        {
-            await concede.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             Fault($"The engine failed while conceding: {ex}");
             return;
         }
-        await Task.WhenAny(_engineTask, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false);
+        await WaitForEngineAsync().ConfigureAwait(false);
     }
 
     // A concession in a game that goes on has no deadline: it completes when the engine takes it up.
@@ -424,10 +440,22 @@ public sealed class GameHost : IAsyncDisposable
         catch (ObjectDisposedException) { }
     }
 
-    private async Task<bool> StopEngineAsync()
+    private Task<bool> StopEngineAsync()
     {
         RequestStop();
-        var finished = await Task.WhenAny(_engineTask, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false);
-        return finished == _engineTask;
+        return WaitForEngineAsync();
+    }
+
+    private async Task<bool> WaitForEngineAsync()
+    {
+        try
+        {
+            await _engineTask.WaitAsync(EngineStopTimeout, _time).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 }

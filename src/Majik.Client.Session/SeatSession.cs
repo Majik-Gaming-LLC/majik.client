@@ -34,6 +34,8 @@ internal sealed class SeatSession : IGameSession
 
     internal bool IsDetached => Volatile.Read(ref _disposed) != 0;
 
+    internal bool HasEnded { get { lock (_gate) return _ended; } }
+
     /// <inheritdoc />
     /// <remarks>The engine publishes an immutable snapshot before every prompt and at game end;
     /// read off the engine's thread, this returns that snapshot (so at a prompt it is exact).

@@ -30,7 +30,8 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
   the conceder sees their loss immediately and the engine continues for the people still seated.
   Another player's open prompt may delay the engine's departure processing (#256).
 - The last person to concede sees their loss immediately. The host stops any remaining bot play
-  after the engine applies the concession, because nobody is left to watch.
+  after the engine applies the concession, because nobody is left to watch. Disposal from the
+  result screen gives the engine time to apply the departure before requesting a stop itself.
 - Event-handler faults (`GameFacade.OnEventHandlerError`, process-wide static) are routed per
   game through `EngineFaultRouter` to that game's `EndedMessage(Faulted)`.
 - Bot seats are built in one place, `GameHost.CreateBot`: the engine's `BotSeat.Create(player,
