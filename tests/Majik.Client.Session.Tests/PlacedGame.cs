@@ -4,6 +4,8 @@ using Majik.Client.Session.Scripting;
 using Majik.Core.Api;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
+using Majik.Core.CardData;
+using Majik.Core.Cards;
 using Majik.Core.Zones;
 
 namespace Majik.Client.Session.Tests;
@@ -82,6 +84,14 @@ internal sealed class PlacedGame : IAsyncDisposable
     {
         var player = facade.SeatsAsSetUp[seat];
         foreach (var (name, zone) in cards)
-            facade.Place(player, player.Zones.Library.GetCards().First(c => c.Name == name), zone);
+        {
+            // Seeded print definitions use the pool card's Oracle id as their key.
+            var printKey = EmbeddedCardRepository.Shared.GetByName(name)?.OracleId;
+            var card = player.Zones.Library.GetCards().First(c =>
+                printKey != null && c is Card { PrintedDefinition: { } print }
+                    ? print.DefinitionKey == printKey
+                    : c.Name == name);
+            facade.Place(player, card, zone);
+        }
     }
 }
