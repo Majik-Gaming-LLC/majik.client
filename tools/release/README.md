@@ -39,7 +39,7 @@ in a repository, an issue or a pull request).
 
 ## Weekly checklist
 
-The weekday is Thursday (owner may change it). The main session does the steps; the owner confirms
+The weekday is Monday (owner, 2026-12-10). The main session does the steps; the owner confirms
 the ones marked owner.
 
 1. **Version bump.** One small pull request, as `#146` was: `chore: version 0.2.0.N for v0.2.0-alpha.(N+1)`,
