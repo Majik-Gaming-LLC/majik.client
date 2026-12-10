@@ -322,9 +322,16 @@ public class LocalGameSessionTests
             .And.OnlyContain(s => s > 0);
 
         var delivered = events.ToDictionary(e => e.Seq);
+        var landPlay = envelopes.Single(e =>
+            e.Public.Type == "CardMovedEvent"
+            && Prop(e.Public.Payload, "ownerId")?.GetGuid() == opponentId
+            && Prop(e.Public.Payload, "from")?.GetString() == "Hand"
+            && Prop(e.Public.Payload, "to")?.GetString() == "Battlefield");
+        AssertLandPlayVisibility(landPlay, delivered[landPlay.Public.Seq], session.ViewerId, opponentId);
+
         var maskedDraws = 0;
         var maskedSurveils = 0;
-        foreach (var envelope in envelopes.Where(e => e.PerPlayer != null))
+        foreach (var envelope in envelopes.Where(e => e.PerPlayer != null && e.Public.Seq != landPlay.Public.Seq))
         {
             // The session hands the viewer its own variant, never the full-reveal one.
             delivered.Should().ContainKey(envelope.Public.Seq);
@@ -356,6 +363,39 @@ public class LocalGameSessionTests
 
         maskedDraws.Should().BePositive("the bot's draw is a hidden card");
         maskedSurveils.Should().BePositive("the bot's surveil is of hidden cards");
+    }
+
+    private static void AssertLandPlayVisibility(EventEnvelope landPlay, EventDto delivered, Guid viewerId, Guid ownerId)
+    {
+        // CR 305.1 and 400.2: the land is public on arrival. CR 402.3: its hand endpoint is private.
+        const string landName = "Meticulous Archive";
+        var viewed = delivered.Payload;
+        Prop(viewed, "cardName")!.Value.GetString().Should().Be(landName);
+        var publicLandId = Prop(viewed, "cardId")!.Value.GetGuid();
+        publicLandId.Should().NotBeEmpty();
+        Prop(viewed, "departure").Should().BeNull();
+
+        // Engine main before face projection sends a single payload without endpoint snapshots.
+        if (typeof(CardMovedPayload).GetProperty("Arrival") is null)
+        {
+            viewed.GetRawText().Should().Be(landPlay.Public.Payload.GetRawText());
+            return;
+        }
+
+        var views = landPlay.PerPlayer!;
+        viewed.GetRawText().Should().Be(views[viewerId].Payload.GetRawText());
+        var viewerArrival = Prop(viewed, "arrival")!.Value;
+        var ownerArrival = Prop(views[ownerId].Payload, "arrival")!.Value;
+        var ownerDeparture = Prop(views[ownerId].Payload, "departure")!.Value;
+        foreach (var arrival in new[] { viewerArrival, ownerArrival })
+        {
+            Prop(arrival, "zone")!.Value.GetString().Should().Be("Battlefield");
+            Prop(arrival, "name")!.Value.GetString().Should().Be(landName);
+            Prop(arrival, "instanceId")!.Value.GetGuid().Should().Be(publicLandId);
+        }
+        Prop(ownerDeparture, "zone")!.Value.GetString().Should().Be("Hand");
+        Prop(ownerDeparture, "name")!.Value.GetString().Should().Be(landName);
+        Prop(ownerDeparture, "instanceId")!.Value.GetGuid().Should().NotBeEmpty();
     }
 
     /// <summary>Keep, pass, no attackers, no blockers, until the game ends.</summary>
