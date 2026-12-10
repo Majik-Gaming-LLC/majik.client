@@ -83,7 +83,7 @@ public sealed class LocalGameSession : IGameSession
         _seat.SubmitAsync(command, ct);
 
     /// <inheritdoc />
-    /// <remarks>Engine concede (CR 104.3a): the human loses, the bot wins.</remarks>
+    /// <remarks>Engine concede (CR 104.3a): the human loses. A sole remaining bot wins (CR 104.2a).</remarks>
     public Task ConcedeAsync() => _seat.ConcedeAsync();
 
     /// <inheritdoc />

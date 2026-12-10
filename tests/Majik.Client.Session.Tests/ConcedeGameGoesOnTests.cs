@@ -1,17 +1,71 @@
 using Majik.Client.Session.Scripting;
+using Majik.Core.Events;
+using Majik.Core.Game;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Majik.Client.Session.Tests;
 
-/// <summary>#256: a concession in a game that goes on (3 or more seats, CR 800.4) is held up by
-/// another player's open prompt (GameFacade.ConcedeAsync), which is that player's wait and not the
-/// engine's fault. Real engine game, fake clock: no wall-clock wait.</summary>
+/// <summary>Real engine games covering concessions at tables with bots and people (CR 104.3a, 800.4a).</summary>
 [Collection(EngineSessionCollection.Name)]
 public sealed class ConcedeGameGoesOnTests
 {
     private static GameHostOptions ThreeSeatsTwoHumans() => new(
         [new SeatOptions("Ann", "Burn"), new SeatOptions("Ben", "Prowess"), new SeatOptions("Bot", "Burn", SeatController.Bot)],
         Seed: 1, FirstSeat: Seat.Alice);
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(3, 1)]
+    [InlineData(4, 2)]
+    public async Task LastHumanConcedes_ReportsLossBeforeTheEngineStops(int seats, int humans)
+    {
+        var table = Enumerable.Range(0, seats)
+            .Select(seat => new SeatOptions($"Player {seat + 1}", "Burn",
+                seat < humans ? SeatController.Human : SeatController.Bot)).ToArray();
+        var lastHuman = humans - 1;
+        var clock = new FakeTimeProvider();
+        var timeout = SessionProbe.DefaultTimeout;
+        using var releaseEngine = new ManualResetEventSlim();
+        var left = new TaskCompletionSource<PlayerLostEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = GameHost.Start(new GameHostOptions(table, Seed: 1, FirstSeat: lastHuman),
+            new SessionTestHooks(Time: clock, ConfigureFacade: facade =>
+                facade.EventBus.Subscribe<PlayerLostEvent>(e =>
+                {
+                    if (e.Player.Id != facade.SeatsAsSetUp[lastHuman].Id) return;
+                    left.TrySetResult(e);
+                    releaseEngine.Wait(timeout);
+                })));
+
+        var conceder = host.SessionFor(lastHuman);
+        var probe = new SessionProbe(conceder);
+        probe.NextPrompt();
+        for (var seat = 0; seat < lastHuman; seat++) await host.SessionFor(seat).ConcedeAsync();
+
+        var concession = conceder.ConcedeAsync();
+        try
+        {
+            var ended = probe.WaitFor<EndedMessage>();
+            ended.Outcome.Should().Be(GameOutcome.Lost);
+            ended.FaultText.Should().BeNull();
+            ended.WinnerId.Should().Be(seats - humans == 1 ? host.PlayerId(humans) : null);
+
+            var departure = await left.Task.WaitAsync(timeout);
+            departure.Reason.Should().Be(LeaveReason.Conceded);
+            host.EngineTask.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            releaseEngine.Set();
+        }
+
+        await concession.WaitAsync(timeout);
+        await host.EngineTask.WaitAsync(timeout);
+        var players = conceder.GetState()!.Players;
+        players.Where(p => p.HasLost).Select(p => p.Id)
+            .Should().BeEquivalentTo(Enumerable.Range(0, humans).Select(host.PlayerId));
+        probe.Drain();
+        probe.Seen.OfType<EndedMessage>().Should().ContainSingle();
+    }
 
     [Fact]
     public async Task ThreeSeats_OneHumanConcedesWhileTheOthersPromptIsOpen_NothingFaultsAndTheGameGoesOn()

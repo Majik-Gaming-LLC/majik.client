@@ -142,24 +142,23 @@ public class GameHostTests
     [Fact]
     public async Task TwoHumanSeats_Concede_LosesForTheConcederAndWinsForTheOther()
     {
-        await using var host = GameHost.Start(TwoHumans());
+        await using var host = GameHost.Start(TwoHumans() with { FirstSeat = Seat.Alice });
         var alice = host.SessionFor(Seat.Alice);
         var bob = host.SessionFor(Seat.Bob);
-        var sw = Stopwatch.StartNew();
-        while (!HasPrompt(alice) && !HasPrompt(bob))
-        {
-            sw.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
-            await Task.Delay(5);
-        }
+        var aliceProbe = new SessionProbe(alice);
+        aliceProbe.NextPrompt();
 
         await bob.ConcedeAsync();
 
         var bobEnd = new SessionProbe(bob).WaitFor<EndedMessage>(timeout: TimeSpan.FromSeconds(10));
-        var aliceEnd = new SessionProbe(alice).WaitFor<EndedMessage>(timeout: TimeSpan.FromSeconds(10));
+        var aliceEnd = aliceProbe.WaitFor<EndedMessage>(timeout: TimeSpan.FromSeconds(10));
         bobEnd.Outcome.Should().Be(GameOutcome.Lost);
         aliceEnd.Outcome.Should().Be(GameOutcome.Won);
         aliceEnd.WinnerId.Should().Be(alice.ViewerId);
         bobEnd.WinnerId.Should().Be(alice.ViewerId);
+        aliceProbe.Seen.OfType<EventMessage>().Where(e => e.Event.Type == "PlayerLostEvent")
+            .Should().ContainSingle().Which.Event.Payload.GetProperty("playerId").GetGuid().Should().Be(bob.ViewerId);
+        alice.GetState()!.Players.Single(p => p.Id == bob.ViewerId).HasLost.Should().BeTrue();
     }
 
     private static bool HasPrompt(IGameSession session)
