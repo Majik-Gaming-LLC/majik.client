@@ -928,6 +928,22 @@ public partial class CardNode : Control
 
     private bool Baked => _bakeVp != null;
 
+    /// <summary>Reuse the already painted face for a short-lived, input-transparent afterimage.
+    /// A card that has not painted yet uses the cue's silhouette alone.</summary>
+    public void PaintAfterimage(Control silhouette)
+    {
+        if (!_quad.Visible || _quad.Texture == null) return;
+        var ratio = silhouette.Size / Body;
+        silhouette.AddChild(new TextureRect
+        {
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Texture = _quad.Texture, Material = _quad.Material,
+            Position = _quad.Position * ratio, Size = _quad.Size * ratio,
+            MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true,
+        });
+    }
+
     /// <summary>Debug (<c>--no-bake</c>): draw every face live (the before picture for anti-aliasing checks).</summary>
     public static bool BakeOff { get; set; }
 

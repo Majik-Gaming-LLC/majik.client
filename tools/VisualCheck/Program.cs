@@ -142,6 +142,7 @@ public static class Program
         ["attack"] = ("attacker declared", true),
         ["damage"] = ("damage", false),
         ["death"] = ("death: battlefield to graveyard", true),
+        ["exile"] = ("move to exile", true),
         ["arrow"] = ("target arrow appears", false),
         ["modal-open"] = ("modal opens", false),
         ["modal-close"] = ("modal closes", false),

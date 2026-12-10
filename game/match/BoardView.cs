@@ -582,7 +582,6 @@ public partial class BoardView : Control
                 var entered = node.SourceCardId is Guid src && _nodes.TryGetValue(src, out var e) && e.Zone == BoardZone.Battlefield ? e : null;
                 Debug.MotionTrace.Mark(entered != null ? "resolve" : "stack-leave", entered ?? node, node.Face.Name);
             }
-            else if (node.Zone == BoardZone.Battlefield) Debug.MotionTrace.Mark("death", node, node.Card?.Name ?? "");
             node.LeaveTo(Destination(key, view) ?? (node.SourceCardId is Guid card ? Destination(card, view) : null));
         }
 
@@ -620,8 +619,6 @@ public partial class BoardView : Control
         }
     }
 
-    private readonly HashSet<Guid> _attackingShown = new();
-
     // Debug motion marks (MotionTrace): what this update starts for an existing node.
     private void Trace(CardNode node, Want w)
     {
@@ -630,12 +627,6 @@ public partial class BoardView : Control
         if (node.Zone is BoardZone.Hand or BoardZone.Command && w.Zone == BoardZone.Stack) Debug.MotionTrace.Mark("cast", node, name);
         else if (node.Zone == BoardZone.Stack && w.Zone == BoardZone.Battlefield) Debug.MotionTrace.Mark("resolve", node, name);
         if (node.Card is { Tapped: false } && w.Card is { Tapped: true }) Debug.MotionTrace.Mark("tap", node, name);
-        if (w.Card != null && w.Zone == BoardZone.Battlefield)
-        {
-            var attacking = CombatCopy.MarksAttacker(_overlay.Tag(w.Card, w.Zone).Text);
-            if (attacking && _attackingShown.Add(w.Key)) Debug.MotionTrace.Mark("attack", node, name);
-            else if (!attacking) _attackingShown.Remove(w.Key);
-        }
     }
 
     private static IReadOnlyList<LandGroup> LandOrSingle(IReadOnlyList<CardView> cards, bool group) =>

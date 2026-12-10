@@ -612,7 +612,7 @@ internal sealed class GameLog(Guid viewerId, Func<Guid, string?> nameOf, Func<Gu
     internal static bool Bool(JsonElement p, string name) =>
         Prop(p, name) is { ValueKind: JsonValueKind.True };
 
-    private static IEnumerable<JsonElement> Items(JsonElement p, string name) =>
+    internal static IEnumerable<JsonElement> Items(JsonElement p, string name) =>
         Prop(p, name) is { ValueKind: JsonValueKind.Array } a ? a.EnumerateArray() : [];
 
     private static IEnumerable<string> Strings(JsonElement p, string name) =>

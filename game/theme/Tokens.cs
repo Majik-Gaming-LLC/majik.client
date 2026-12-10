@@ -489,6 +489,10 @@ public static class Tokens
     /// number rises <see cref="HitRise"/> px, then fades.</summary>
     public const double HitFlashSeconds = 0.22, HitRiseSeconds = 0.25, HitFadeSeconds = 0.2;
     public const float HitRise = 36;
+    public const double CardCueSeconds = 0.24;
+    public const float AttackReach = 30, GraveyardDrop = 18;
+    public static readonly Vector2 GraveyardCueScale = new(0.75f, 0.45f), ExileCueScale = new(0.04f, 1.05f);
+    public static readonly Color GraveyardCueInk = Rgb(0xc4b8ac), ExileCueInk = Rgb(0xd5b1ff);
     public static readonly Color HitFlash = new(1f, 0.42f, 0.28f, 0.6f);
     public const int DamageNumberSize = 30, DamageNumberOutline = 6;
     public static readonly Color DamageNumberInk = Rgb(0xffd2b8);
