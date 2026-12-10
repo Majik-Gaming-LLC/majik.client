@@ -338,8 +338,18 @@ public class LocalGameSessionTests
             if (envelope.Public.Type.Contains("Surveil", StringComparison.Ordinal)) maskedSurveils++;
             // The events about one card mask it with a flag; others drop their card lists.
             if (Prop(envelope.Public.Payload, "cardName") == null && Prop(envelope.Public.Payload, "cardId") == null) continue;
-            Prop(mine.Payload, "cardName").Should().BeNull();
-            Prop(mine.Payload, "cardId").Should().BeNull();
+            if (envelope.Public.Type == "CardRevealedEvent")
+            {
+                // A private look (the surveil's, CR 701.25a) keeps its documented placeholder
+                // (CardRevealedPayload): an empty id and "(hidden)", never the card.
+                Prop(mine.Payload, "cardName")!.Value.GetString().Should().Be("(hidden)");
+                Prop(mine.Payload, "cardId")!.Value.GetGuid().Should().Be(Guid.Empty);
+            }
+            else
+            {
+                Prop(mine.Payload, "cardName").Should().BeNull();
+                Prop(mine.Payload, "cardId").Should().BeNull();
+            }
             Prop(mine.Payload, "hidden")!.Value.GetBoolean().Should().BeTrue();
             if (envelope.Public.Type == "CardDrawnEvent") maskedDraws++;
         }
