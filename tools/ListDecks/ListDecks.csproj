@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The decks a player can pick, as JSON, for the weekly alpha report (tools/release/weekly-alpha.ps1).
+       Reads the same lists deck select does (BuiltInDecks); nothing is decided here. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Majik.Client.ListDecks</RootNamespace>
+    <AssemblyName>Majik.Client.ListDecks</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Majik.Client.Session\Majik.Client.Session.csproj" />
+  </ItemGroup>
+
+</Project>
