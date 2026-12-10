@@ -8,6 +8,10 @@ tools/release/weekly-alpha.ps1                    # all gates, then the report a
 tools/release/weekly-alpha.ps1 -Gate click-games  # re-run one gate after a fix (no publish command: not every gate ran)
 ```
 
+A full run takes about 25 minutes on the owner's PC (build under 1 minute, tests about 1, sweep under 1,
+click-games 10 to 20 depending on `-Seeds`, default 5, visual check about 2); each gate's time is in the report.
+`-Seeds N` and `-CommanderSeeds N` set the seeds the click-driven games play.
+
 It needs the sibling engine checkout (`../majik.core`, detached at `origin/main`), Godot
 (`tools/get-godot.ps1`) and a clean client checkout at `origin/main`. `-Rehearsal` lets the preflight
 pass on a branch or a dirty tree to try the script itself; its report says it is not a release candidate.
