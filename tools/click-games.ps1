@@ -65,7 +65,7 @@ $results = $games | ForEach-Object -ThrottleLimit $Parallel -Parallel {
     $log = Join-Path $using:out "$name.log"
     $t = [Diagnostics.Stopwatch]::StartNew()
     $mine = if ($using:list) { "--import=$($using:list)" } else { "--deck=$($g.Deck)" }
-    $fmt = if ($using:Format) { @("--format=$($using:Format)") } else { @() }
+    $fmt = @(if ($using:Format) { "--format=$($using:Format)" })
     & $using:launcher hidden -- $using:godot --audio-driver Dummy --path (Join-Path $using:repo 'game') -- `
         --autoplay "--clicks=$($using:Via)" "--policy=$($using:Policy)" --offline "--seed=$($g.Seed)" $mine "--bot=$($g.Bot)" @fmt `
         "--resolution=$($using:Resolution)" "--timeout-s=$($using:TimeoutS)" "--audit=$(Join-Path $using:out $name)" *> $log
