@@ -55,6 +55,7 @@ public sealed class GameHost : IAsyncDisposable
     private readonly object _submitGate = new();  // one facade submit at a time
     private readonly TimeProvider _time;       // the bounded waits for the engine (a fake clock in tests)
     private int _disposed;
+    private bool _finishingLastHumanConcession;
     private Task _engineTask = Task.CompletedTask;
 
     private GameHost(GameFacade facade, GameHostOptions options, SessionTestHooks hooks)
@@ -229,8 +230,12 @@ public sealed class GameHost : IAsyncDisposable
         foreach (var s in _subscriptions) s.Dispose();
         _subscriptions.Clear();
 
-        if (await StopEngineAsync().ConfigureAwait(false))
+        // The result screen disposes the session as soon as it sees the loss. Give the engine
+        // time to apply that concession and reach OnPlayerLost before cancelling it ourselves.
+        if ((Volatile.Read(ref _finishingLastHumanConcession) && await WaitForEngineAsync().ConfigureAwait(false))
+            || await StopEngineAsync().ConfigureAwait(false))
         {
+            _facade.EventBus.Unsubscribe<PlayerLostEvent>(OnPlayerLost);
             _facade.Dispose();
             _cts.Dispose();
         }
@@ -264,54 +269,64 @@ public sealed class GameHost : IAsyncDisposable
         return SubmitResult.Ok;
     }
 
-    /// <summary>CR 104.3a — <paramref name="playerId"/> concedes through the engine: they lose,
-    /// the last player left wins, a <c>PlayerLostEvent</c> is published and the engine runs to its end,
-    /// which every session then reports. Waits (bounded) for the engine to finish.
-    /// <para>When two or more others stay in, the game goes on: the conceder's session reports its
-    /// loss at once and the call returns without waiting for the engine, and a concession another
-    /// player's open prompt holds up is never faulted (#256).</para>
-    /// <para>When two or more others would play on and none of them is a person, only the conceder's
-    /// loss is reported and the game is stopped: the engine cannot yet continue without a player
-    /// (CR 800.4, engine #4778), and nobody is left to watch it.</para></summary>
+    /// <summary>CR 104.3a — <paramref name="playerId"/> concedes through the engine and loses.
+    /// A sole remaining player wins (CR 104.2a). With more players, the engine applies the departure
+    /// (CR 800.4a) and play continues for the people still seated.
+    /// <para>The last person gets their loss immediately. Once the engine applies their concession,
+    /// the host stops any remaining bot play because nobody is left to watch.</para></summary>
     internal async Task ConcedeAsync(Guid playerId)
     {
-        if (Volatile.Read(ref _disposed) != 0) return;
-        if (SessionOf(playerId) is { } conceder && _sessions.All(s => s == null || s == conceder)
-            && _facade.SeatsAsSetUp.Count(p => p.Id != playerId && !p.HasLost) > 1)
+        Task concede;
+        lock (_submitGate)
         {
-            conceder.Leave();
-            RequestStop();
-            await Task.WhenAny(_engineTask, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false);
-            return;
+            if (Volatile.Read(ref _disposed) != 0 || SessionOf(playerId) is not { } conceder
+                || conceder.HasEnded) return;
+            var players = _facade.SeatsAsSetUp;
+            if (players[conceder.Seat].HasLost) return;
+
+            var lastHuman = _sessions.All(s => s == null || s == conceder || s.HasEnded || players[s.Seat].HasLost);
+            var othersStayIn = players.Count(p => p.Id != playerId && !p.HasLost);
+            concede = _facade.ConcedeAsync(playerId);
+            var standing = _facade.Standing;
+            var conceded = standing.Rows.Any(row => row.Player.Id == playerId && row.Left == LeaveReason.Conceded);
+
+            // With two or more other players, the engine applies the departure at a state check.
+            // Another player's open prompt can delay that check without faulting the game (#256).
+            if (conceded ? standing.Winner == null : othersStayIn > 1)
+            {
+                if (conceded || !concede.IsCompleted)
+                {
+                    if (lastHuman) Volatile.Write(ref _finishingLastHumanConcession, true);
+                    conceder.Leave();
+                }
+                _ = ObserveConcessionAsync(concede, playerId);
+                return;
+            }
+
+            // The facade records a game-ending concession synchronously. Show the last person's
+            // result while the engine finishes unwinding (a bot may still be mid-decision).
+            if (lastHuman && conceded && standing.Winner is { } winner)
+            {
+                Volatile.Write(ref _finishingLastHumanConcession, true);
+                conceder.End(winner.Id, null);
+            }
         }
-        // The game goes on when two or more others stay in (CR 800.4): the facade's task then
-        // completes only once the conceder has left, at the next state check, which is after any
-        // other player's open prompt is answered (GameFacade.ConcedeAsync). That wait is theirs,
-        // not the engine's fault, and the engine keeps running, so neither wait below applies.
-        if (SessionOf(playerId) is { } leaving
-            && _facade.SeatsAsSetUp.Count(p => p.Id != playerId && !p.HasLost) > 1)
+
+        try
         {
-            var leaves = _facade.ConcedeAsync(playerId);
-            leaving.Leave(); // their seat is closed and the loss is theirs now (CR 104.3a)
-            _ = ObserveConcessionAsync(leaves, playerId);
-            return;
+            await concede.WaitAsync(EngineStopTimeout, _time).ConfigureAwait(false);
         }
-        var concede = _facade.ConcedeAsync(playerId);
-        if (await Task.WhenAny(concede, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false) != concede)
+        catch (TimeoutException) when (!concede.IsCompleted)
         {
             Fault($"The engine did not finish player {playerId}'s concession within {EngineStopTimeout.TotalSeconds:F0}s.");
             return;
-        }
-        try
-        {
-            await concede.ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             Fault($"The engine failed while conceding: {ex}");
             return;
         }
-        await Task.WhenAny(_engineTask, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false);
+        await WaitForEngineAsync().ConfigureAwait(false);
     }
 
     // A concession in a game that goes on has no deadline: it completes when the engine takes it up.
@@ -333,6 +348,15 @@ public sealed class GameHost : IAsyncDisposable
     {
         _subscriptions.Add(_facade.SubscribePrompts(OnPrompt));
         _subscriptions.Add(_facade.SubscribeEnvelopes(OnEnvelope));
+        _facade.EventBus.Subscribe<PlayerLostEvent>(OnPlayerLost);
+    }
+
+    // The engine has applied CR 800.4a. Stop a bot-only continuation because nobody is left to watch.
+    private void OnPlayerLost(PlayerLostEvent lost)
+    {
+        if (lost.Reason != LeaveReason.Conceded) return;
+        var remaining = _facade.SeatsAsSetUp.Where(p => !p.HasLost).ToArray();
+        if (remaining.Length > 1 && remaining.All(p => SessionOf(p.Id) == null)) RequestStop();
     }
 
     private SeatSession? SessionOf(Guid playerId) =>
@@ -416,10 +440,22 @@ public sealed class GameHost : IAsyncDisposable
         catch (ObjectDisposedException) { }
     }
 
-    private async Task<bool> StopEngineAsync()
+    private Task<bool> StopEngineAsync()
     {
         RequestStop();
-        var finished = await Task.WhenAny(_engineTask, Task.Delay(EngineStopTimeout, _time)).ConfigureAwait(false);
-        return finished == _engineTask;
+        return WaitForEngineAsync();
+    }
+
+    private async Task<bool> WaitForEngineAsync()
+    {
+        try
+        {
+            await _engineTask.WaitAsync(EngineStopTimeout, _time).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
     }
 }

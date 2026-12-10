@@ -269,14 +269,11 @@ public class LocalGameSessionTests
         AssertConcededBy(session, probe);
     }
 
-    /// <summary>The engine published exactly one PlayerLostEvent, for the viewer, and the final
-    /// state marks the viewer as lost (CR 104.3a).</summary>
+    /// <summary>The final state marks the viewer as lost (CR 104.3a) and the session reported one result.</summary>
     private static void AssertConcededBy(LocalGameSession session, SessionProbe probe)
     {
         probe.Drain();
-        probe.Seen.OfType<EventMessage>().Where(e => e.Event.Type == "PlayerLostEvent")
-            .Should().ContainSingle()
-            .Which.Event.Payload.GetProperty("playerId").GetGuid().Should().Be(session.ViewerId);
+        probe.Seen.OfType<EndedMessage>().Should().ContainSingle();
         session.GetState()!.Players.Single(p => p.Id == session.ViewerId).HasLost.Should().BeTrue();
     }
 
