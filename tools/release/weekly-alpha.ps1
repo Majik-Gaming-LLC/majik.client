@@ -159,7 +159,7 @@ $gates = @(
             $s = Read-TestSummary $r.Lines
             if ($r.Code -ne 0) { return @{ Passed = $false; Summary = "dotnet test exit $($r.Code)$(if ($s) { ", $($s.Failed) failed of $($s.Total)" })" } }
             if (-not $s -or $s.Passed -eq 0) { return @{ Passed = $false; Summary = 'the sweep ran no test (a filter that matches nothing passes, so this is a failure)' } }
-            @{ Passed = $true; Summary = "$($s.Passed) games passed, $($s.Skipped) skipped (known engine defects)"; Details = @("Majik.Client.Session.Tests --filter Category=FullGame: $($s.Passed) passed, $($s.Skipped) skipped") }
+            @{ Passed = $true; Summary = "$($s.Passed) tests passed, $($s.Skipped) skipped (known engine defects)"; Details = @("Majik.Client.Session.Tests --filter Category=FullGame: $($s.Passed) passed, $($s.Skipped) skipped") }
         } }
     @{ Name = 'click-games'; Title = 'tools/click-games.ps1: games answered only by on-screen controls, for each pickable deck and an imported list'; Rerun = (& $rerun 'click-games'); Run = {
             $decks = Get-PlayableDecks
@@ -180,6 +180,7 @@ $gates = @(
                 $details += "$($run.Label): $(@($parsed.Games | Where-Object Passed).Count) of $(@($parsed.Games).Count) games passed"
                 if ($r.Code -ne 0) {
                     $bad = @($parsed.Games | Where-Object { -not $_.Passed } | ForEach-Object { "$($_.Name) ($($_.Text))" })
+                    $details += @($parsed.Games | Where-Object { -not $_.Passed } | ForEach-Object { "game log: artifacts/click-games/$($_.Name).log (in the checkout, ignored by git)" })
                     return @{ Passed = $false; Summary = "$($run.Label): click-games exit $($r.Code)$(if ($bad) { ': ' + ($bad -join '; ') })"; Details = $details; Data = (Read-ClickGamesOutput $all) }
                 }
             }

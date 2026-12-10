@@ -115,7 +115,8 @@ function Invoke-WeeklyAlphaGates([object[]]$Gates, [string[]]$Only = @(), [strin
             $r.Summary = [string]$out.Summary
             if ($out.Details) { $r.Details = @($out.Details) }
             $r.Data = $out.Data
-            & $Say ("   {0}: {1} in {2} s{3}" -f $g.Name, $r.Status, $r.Seconds, $(if ($r.Summary) { " ($($r.Summary))" }))
+            $shown = if ($r.Summary.Length -gt 300) { $r.Summary.Substring(0, 300) + '...' } else { $r.Summary }
+            & $Say ("   {0}: {1} in {2} s{3}" -f $g.Name, $r.Status, $r.Seconds, $(if ($shown) { " ($shown)" }))
             if (-not $out.Passed) { $stopped = $g.Name }
         }
         $results.Add($r)
@@ -163,7 +164,8 @@ function Format-WeeklyAlphaReport($Context, $Results, [string[]]$Only = @()) {
     & $line '| Gate | Result | Seconds | What it ran |'
     & $line '| --- | --- | ---: | --- |'
     foreach ($r in $Results) {
-        $s = if ($r.Summary) { "$($r.Status) ($($r.Summary))" } else { $r.Status }
+        $short = if ($r.Summary.Length -gt 160) { $r.Summary.Substring(0, 160) + '...' } else { $r.Summary }
+        $s = if ($short) { ("$($r.Status) ($short)") -replace '\|', '/' } else { $r.Status }
         & $line "| $($r.Name) | $s | $($r.Seconds) | $($r.Title) |"
     }
     & $line
@@ -177,7 +179,11 @@ function Format-WeeklyAlphaReport($Context, $Results, [string[]]$Only = @()) {
         $f = $failed[0]
         & $line '## Failure'
         & $line
-        & $line "Gate **$($f.Name)** failed: $($f.Summary)"
+        & $line "Gate **$($f.Name)** failed:"
+        & $line
+        & $line '```'
+        & $line $f.Summary
+        & $line '```'
         & $line
         & $line "Re-run it: ``$($f.Rerun)``"
         if ($Context.LogDir -and (Test-Path (Join-Path $Context.LogDir "$($f.Name).log"))) { & $line "Log: ``logs/$($f.Name).log`` in the output folder." }
