@@ -1,0 +1,105 @@
+# Deck select, deck import, formats and Commander
+
+The deck-select screen, imported decks, formats and legality, and the Commander parts of the match screen.
+
+Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `CLAUDE.md`.
+
+- Deck select (#19, `scenes/DeckSelect`): `DeckTile`s (three key cards fanned, as images when
+  cached / online and painted frames otherwise, never bundled art; colour pips; archetype; a line
+  on how it plays; card count; `CurveStrip`), search plus chips All / Aggro / Midrange / Control /
+  Combo (`Ui.Decks.DeckFilter`: chip and search combine; search also matches the description and
+  key cards). Counts, pips and curve come from the deck list (`Ui.Decks.DeckSummary`: pips are the
+  plain coloured symbols of the spells' costs, a hybrid or Phyrexian symbol only when nothing
+  else names a colour; curve buckets 0-5 and 6+). Archetype, description and key cards are the
+  hand-written table `Presentation.Decks.DeckProfiles` (one per built-in deck, every key card in
+  its list: `DeckProfilesTests`). The bot's deck: the same tiles in a modal, plus "Random opponent"
+  (picked from the seed at Start). Who goes first: Coin flip / Me / Bot (at a table Random / Me /
+  Bot 1...) → `LocalGameOptions.FirstSeat` (`GameHost.StartingSlot`; null = the seed's draw, CR 103.1).
+  Commander (#188): the lists are the engine's `BotCommanderDeckCatalog` (`BuiltInDecks.CommanderNames`
+  / `AllCommanderNames`, for you and the bots; you may import your own, #186), and the panel's title row
+  chooses 2 to 5 players (`MatchFormat.SeatCounts`; other formats offer two). At a table one deck is
+  every bot's, or "A mix of decks" (`DeckOffer.BotDecks`: the available decks in turn, from one the
+  seed picks). Choices are kept per kind of list (`SessionHost.ChosenDeck`). Gallery 89o-89s. Tab ring: search, chips, visible
+  tiles, panel buttons, Start; Space starts (not while typing), Esc closes a modal or goes back.
+  Gallery 81-84; any `ModalShell` counts as a modal for the layout audit.
+  Decks that are not available (#205, engine #4886: a card is refused until every printed line is
+  proved in a real game): the screen lists every built-in deck with what the engine says is left of
+  it (`BuiltInDecks.Availabilities` over `AllNames`, the engine's `AllArchetypes` and `BotDeckAvailability`;
+  `BuiltInDecks.Names`, the engine's `Archetypes`, is only the decks a game is dealt, and the online host
+  refuses any other; the client counts nothing
+  and hides no deck by name). `Ui.Decks.DeckOffer` is the one place that says what is offered: a deck
+  the engine marks not available is a disabled tile after the available ones (key cards dimmed, "Not
+  available yet: 25 of 60 cards are playable", the cards it waits on in the tooltip, no Tab stop) in
+  both pickers; a remembered choice that is not available falls back (`DeckOffer.Choice`); the random
+  bot deck is one of the available ones; `DeckOffer.Start` deals only available decks. With one deck
+  available both seats play it and the line above Start says so; with none Start is off and the line
+  says why. `--autoplay --deck=X` / `--bot=X` naming a deck that is not available is exit 8 (no quiet
+  swap); with neither, the screen's own choice plays. The gallery scripts availability per scene
+  (`DeckSelect.ScriptedAvailability`: 81-84 every deck, 87 one holding refused cards, 88-88e some, one and none; the refused cards of #52 are scripted with it), so its pictures
+  do not change as cards are proved. The client never sets `GameOptions.UnprovedCardsArePlayable`
+  (`DeckAvailabilityTests`).
+- Commander on the match screen (#187; `Ui.Board.CommanderReadout`, `match/CommandSlot`, `match/CommanderMark`):
+  all of it is drawn per player from `PlayerView.Command` / `Commanders` / `CommanderDamage`, and every number
+  and cost is the engine's (the client adds no tax and knows no 21: `MatchView.LethalCommanderDamage`).
+  - **Command zone.** In a Commander game the plate's piles are command, grave, exile; the library count is a
+    line beside the life ring. The commander is a `BoardView` node (`BoardZone.Command`) on the slot, so it is
+    hovered, focused, clicked and animated like a hand card; the preview clears the whole left column. Under it
+    "Tax N" ("Tax 2 / 0" for a pair) and, while the prompt offers the cast (`CastOption.Zone` "Command"), the
+    option's total cost as pips.
+  - **Mark.** `CardSnapshotDto.IsCommander`: a crown on the card in a hand, on the battlefield, the stack, a
+    pile and the fan; the preview note says "Commander".
+  - **Damage** (CR 903.10a). Under the plate's piles, per commander, the most first (two, then "N more"); a short
+    plate shows only the highest. The log's loss line and the game-over screen (`EndingKind.CommanderDamage`,
+    `CommanderLoss`) name the commander.
+  - **The CR 903.9 question** is a yes / no; `OptionalChoice` answers it "To the command zone" or where the card
+    goes instead (the engine's own labels win).
+  - **Short plates** (#190) have no piles: the tax sits beside the hand count. With three or more other players
+    the hover hint is dropped and the column's gaps close. The table layout is #191.
+  - Gallery 74, 100-104. UI scenarios `CommanderScenarios`: a real game from `Session.Scripting.CommanderPosition`
+    (cast, die, return, cast with the tax, win on 21) played by clicks; guard `CommanderGameTests`.
+- Deck import (#185; `Session/Import`, `Ui.Decks.ImportReport`, `ui/ImportDeckModal`): `DeckListParser`
+  reads the text (MTGO, Moxfield, Archidekt, Arena layouts; a blank line is the sideboard only in an
+  unmarked list of two blocks), `CardNames` finds the pool's name (either face, `A/B`, accents), and
+  `DeckImport.Check` asks the engine: `DeckCheck.Problems` (in the chosen format, #183) and
+  `DeckSupport.Unsupported` for the plain words. Only a list nothing refuses, sideboard included,
+  becomes a `PlayableDeck` (internal constructor): that type is the only way an imported list reaches
+  `GameHost`, because a refused card put onto the battlefield by an effect is not checked again. Never
+  add another way to build one, and judge no card in the client. Refused cards with the same reason are
+  one group with a count. Against the bot only; the deck is held in memory. Gallery 89-89c.
+- Commander decks (#186; `DeckImport.Check(text, format, commanders)`, `Ui.Decks.CommanderCopy`,
+  `ui/CommanderPicker`, `ui/CommanderDeckModal`): a deck has a format (`DeckImportResult.Format`); a list
+  with a commander section is a Commander deck whatever was chosen. Commanders come from the list's
+  section, else (Magic Online) from one or two single legendary non-companion cards in the sideboard of a
+  deck with room for them, else the player clicks them (at most two; a third replaces the oldest). A
+  section of more than two cards marks none. The player's marks are dropped when the pasted text says
+  something else of its commander (`DeckImport.MarksStand`). Every
+  mark and every edit of the pasted text runs the engine's `DeckCheck.Problems` again, off the main
+  thread; all its messages are shown, each naming its card. The client offers legendary cards (and
+  whatever `DeckValidator.CanBeCommander` accepts) and judges none: the engine says what is legal. A
+  Commander deck is held legal or not (`CanKeep`, `SessionHost.ImportedCommander`) so it can be marked
+  and read; it is not a `PlayableDeck` unless nothing refuses it. A `PlayableDeck` carries its
+  commanders into the game (#188): choosing the imported deck chooses its format, and in any other
+  format Start says so (`DeckOffer.StartImportedCommander`). Against bots only: the online format
+  list leaves Commander out and `OnlineHost` refuses it. Gallery 89k-89n; UI scenarios `DeckScenarios`.
+- Formats (#183; `Session/MatchFormat`, `Session/DeckLegality`): `MatchFormat.All` is the engine's
+  `GameFormat` list, Modern unless changed (`MatchFormat.Online`: the ones without a commander);
+  screens never use the engine's enum. Legality and its words are the engine's (`DeckValidator`, the deck half of
+  `DeckCheck`; `FormatTests` pins the two equal): `GameHost.Start` checks every seat's deck and
+  sideboard and throws `IllegalDeckException` (all reasons) before the facade is built; cards
+  the engine cannot play are not a matter of format and keep their own marks (#52). Every built-in list
+  is legal in Modern (`FormatTests`), and no built-in or imported deck skips the check. Only the test
+  seam `SessionTestHooks.DeckCards` (by seat index) deals an unchecked scripted list (e.g. 36
+  copies of one card) in place of a seat's deck. Online: the host's format goes to the guest in `Welcome` (protocol 2), the
+  guest's deck is checked with its `Hello` (`RefusalReason.IllegalDeck`) and the host's before a lobby
+  opens. Deck select: "Format: X" opens the list; an illegal deck is marked with the reason
+  (`DeckAvailability.Illegal`, `DeckOffer`), can be chosen to read every reason in "View deck list",
+  and starts no game; the bot never gets one. Under `Tokens.DeckPanelShort` the panel's curve gives
+  way to the line above Start; set it once per refresh (hiding it again after leaves the column stale). Where a card's text shows, the preview note adds "Banned
+  / Restricted / Not legal in X" (`Ui.Board.PreviewNote`). Gallery 61f, 89d-89g. `--autoplay
+  --format=<id>` chooses the format by clicks, `--seats=N` the number of players.
+  Online (#219) deck select comes before host or join, so its choice is only the hosting format
+  ("Hosting format: X", `OnlineCopy.FormatWhenHosting`) and blocks nothing there
+  (`DeckOffer.StartOnline`, `CountOnline`): hosting checks your deck, the host checks a joiner's. A
+  joined game names the host's format on the loading screen and as the log's first line
+  (`SessionHost.IsJoinedGame`, `MatchViewModel.Note`). Gallery 89h-89j. The lobby does not carry the
+  format (#217; `release/PRIVACY.txt` lists what a lobby holds).

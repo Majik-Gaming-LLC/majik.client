@@ -1,0 +1,143 @@
+# Prompts: classifying, showing and answering them
+
+One section per kind of prompt. The classifier and the answer builders are in `Presentation` and `Ui.Interaction`; the Godot controllers only turn clicks into `Intents` calls.
+
+Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `CLAUDE.md`.
+
+## Classification
+
+- `Prompts/PromptClassifier.Classify(PromptDto)` → one `PromptModel` record per prompt kind;
+  a prompt it cannot read (or a required view missing) becomes `UnknownPrompt`.
+- Several modes (CR 700.2) arrive as a `ChoicePrompt` with `Modes` (`IsModes`); its text is
+  the printed pick words (`ChoicePrompt.ModeWords`: "Choose two", "Choose one or both").
+  A mode with `IsChoosable` false is shown disabled with its `UnavailableReason`
+  (`ChoicePrompt.Unavailable`); `SimplePromptAnswerer` never picks one.
+
+## Priority and passing
+
+- Priority words (`Ui.Interaction.PriorityCopy`) are literal: "Bot's X will resolve if you
+  pass" with "Pass"; "Resolve" only when the top object is yours; "Pass" on an empty stack
+  (the prompt does not say what passing leads to). A modal prompt leaves the status area at
+  "Answer the question"; the question is only in the modal.
+- Client pass preference: `AutoPass` passes a priority window whose only actions are mana
+  abilities unless Full control or a phase stop (bot's turn) says otherwise. It decides no
+  legality. Priority comes back to the caster after a cast (CR 117.3c, engine 66cabd6f): the
+  same rule applies, so with nothing else to cast or activate the client passes for you (a cast
+  never needs a second click); with something castable it stops on "Resolve"; Full control
+  always stops.
+  F6 yield (#150, `Ui.Interaction.TurnYield`, `Match.Yield` / `ToggleYield`, per match, never saved): F6 or the "Yield · F6"
+  button next to Full control (it reads "Yielding" while on) passes every plain priority window until the first priority of
+  your next turn, even with something to cast, Full control or a phase stop (`PriorityController.YieldNow`). Any prompt that is
+  not a priority pass (blockers, targets, choices) is shown and leaves the yield on; the next turn's first priority turns it
+  off and is shown. F6 or a click turns it off. Scripted: `--autoplay --clicks --yield` presses F6 once per game from turn 2
+  through `UiInput` (`Yield(F6)` in the exercised list); guard `TurnYieldInAGameTests`. Gallery 45k.
+
+## Casting
+
+- Casting prompts (CR 601.2): when the engine lists `CancelCastCommand` (`PromptModel.CanCancelCast`:
+  targets, modes, X, a cost choice, payment) the board shows "Cancel" in the cluster and a
+  modal adds a "Cancel cast" button; Esc cancels (at targets Esc first clears a pick). A cast the
+  engine reverses comes back as the same priority prompt with `PromptDto.Notice` (CR 732.1),
+  shown once where a refusal shows ("Taken back: ...", `RejectionText.Notice`).
+- Cast options (CR 601.2b, `LegalActionsDto.CastOptions`, `PriorityPrompt.OptionsFor` /
+  `CastableFrom`): `Ui.Interaction.CastChoice` reads them; one way casts at once with its id
+  (`Intents.Cast(id, optionId)`), several ways open a "How do you cast it?" sheet with the
+  engine's labels in its order (`CastChoice.RowText` adds the cost when the label has none, and the
+  true total, engine #3833, beside a label naming a different printed cost: "... {R}  (total {1}{R})";
+  rows tagged `cast:<option id>`; Cancel / Esc closes it). Cards castable from your graveyard or
+  exile light that pile (`V.ZoneLit`, gold, with a count disc) and the hint line names it; the pile joins
+  the Tab ring and, opened in the zone fan, lights those cards gold and casts on click / Enter. A two-faced card's
+  back face is one more option (kind `BackFace`, id `back-face`, "Play Soporific Springs (land)",
+  engine #3643; gallery 42i). A spell cast
+  from a pile starts its stack node at the pile (`BoardView`, from the last laid-out view); a
+  cancelled one flies back there and a flashback spell leaving the stack flies to exile, both by
+  `Destination`. Gallery 42e-42h.
+- Card actions (engine #3716, `Ui.Interaction.CardActions`): clicking a card in your hand or a pile lists
+  what the priority prompt offers for it, in this order: play it as a land (`land`), each cast option
+  (`cast:<id>`), each listed non-mana ability (`ability:<id>|`; cycling, channel, graveyard abilities). One
+  row acts at once; several open the sheet ("How do you cast it?" when every row is a cast, else "What do
+  you do with it?"). Only listed abilities count (engine #3740: `ExpectedKinds` may name
+  `ActivateAbilityCommand` with nothing listed). A browsed pile's hint says "use" instead of "cast" when its
+  cards have abilities. Ability rows are labelled by `AbilityText` from the printed text for the card's
+  zone (the snapshot names activated abilities by type, Majik-Gaming/majik#3764); a readable description wins.
+  Unknown cast option kinds (split halves, fuse, adventure, engine #3732) show the engine's label.
+  Gallery 58, 58b, 42j.
+- Ability menu (#114, owner decision 2026-12-04; `Ui.Interaction.AbilityMenu`, `Ui.Layout.MenuPlacement`,
+  `match/AbilityMenuPanel`, `theme/AbilityRowButton`): clicking one of your permanents at priority lists one
+  row per action: the mana colours offered (as before), then every activated and loyalty ability in printed
+  order, then the abilities lent by other cards (Agatha's Soul Cauldron, engine #4350) with "from <card>".
+  Each row has its cost in a fixed column (pips, a loyalty shield, short words: "Remove a +1/+1 counter"),
+  the ability's whole text, and its number key. Abilities the engine does not offer are greyed and can't be
+  picked, with the engine's reason (`PriorityPrompt.Unavailable`, engine `LegalActionsDto.UnavailableAbilities`,
+  Majik-Gaming/majik#4362; "Can't activate now" when it gives none; an older engine with no list shows only
+  offered rows). Identical rows get "(copy N)". One offered row and nothing greyed, or a single mana row,
+  acts on the click (`AbilityMenu.ActsAtOnce`); greyed rows alone still open the menu. The menu sits on the
+  modal layer beside the card as drawn (right side first, else left, moved up and clamped on screen),
+  never at the mouse; number keys 1-9, Enter / Space, a click; Esc or a click outside closes it. Tab goes
+  round the enabled rows. Rows keep the tags `ability:<id>|<colour>` (greyed: `ability-off:<id>`). Gallery
+  58c (lent), 58d (Grist, −5 greyed), 58e (near the edge). Guard: `AbilityMenuInAGameTests`.
+
+## Paying mana and X
+
+- `PayManaPrompt` reads `PromptDto.ManaPayment` when present: `Heading` ("Pay {1}{R} for
+  Lightning Bolt"), `Remaining` (only as the engine reports it; the client never subtracts),
+  `CanAutoPay` and `PaysFor` (stack entry, else source card, to light). Null → the old wording.
+  Every mana prompt lights your untapped permanents with a mana ability (`ProducedManaColors`;
+  the prompt lists no sources) as Selectable, so they are clickable and in the Tab ring. With
+  `CanAutoPay` false (a Treasure-only cost, an attack tax, escalate) there is never a one-click
+  or automatic pay, even with the AutoPayMana setting. The hint says why in the engine's terms only
+  (`ManaPick.NoAutoPayHint`; the prompt carries no reason, so "Paying this needs a source you would
+  lose or restricted mana: choose the sources", naming no source): pick sources, then "Pay with N chosen",
+  or Cancel / Esc (gallery 43d). While picking, Enter or Space on a focused lit source picks it
+  (Space elsewhere pays), and the info line lists what each chosen source can make against the
+  engine's cost (`Ui.Interaction.ManaPick`: "Chosen 2: Forest {G}, Treasure {W}/{U}/{B}/{R}/{G} ·
+  cost {1}{G}"; no client judgement of what pays; gallery 43e).
+- Phyrexian mana (CR 107.4f, engine #4042): auto-pay never spends life. A mana prompt with
+  `ManaPayment.PhyrexianPips` always stops (even with AutoPayMana) and shows one toggle per pip
+  (`Ui.Interaction.PhyrexianChoice`: "Black: 2 life" / "Black: mana", starting on life when the
+  engine says it cannot pay automatically) and "Paying 4 life (you have 17)"; Pay sends the life
+  pips by index with auto-pay (or the chosen sources) for the rest (`Intents.AutoPayMana(lifePips)`),
+  disabled when the life total is short (CR 119.4). The scripted player pays a cost of Phyrexian
+  pips only with life while that leaves life to spare, else takes the cast back. Gallery 43f.
+- The X chooser's words come from the spell being cast (`Ui.Interaction.XCopy`): a "pay X life"
+  spell (Toxic Deluge, CR 119.4) reads "X is the life you pay for Toxic Deluge" and "You have N
+  life."; otherwise the engine's mana bound (gallery 39b).
+
+## Combat, targets and card picks
+
+- Combat options (engine #3702, `Session.Prompts.CombatChecks`, `Ui.Interaction.AttackPlan` /
+  `BlockPlan`, words in `CombatCopy`): attacks and blocks come only from `AttackOptions` / `BlockOptions`.
+  An attacker that may attack a planeswalker (`DefenderIds`, CR 508.1b) is armed when sent in: click the
+  planeswalker (cyan) or the plate; it attacks the player by default. Must-attack creatures are tagged
+  "Must attack", attackers by their block rule ("2+ blockers", "Must be blocked"). The primary stays
+  disabled, with the reason first in the info lines, until the declaration obeys every restriction and
+  `RequirementsToObey` (CR 508.1d, 509.1c). The scripted player declares the nearest legal attack and block
+  (`CombatChecks.LegalAttack` / `LegalBlock`). An older engine without the fields checks nothing.
+  Gallery 56, 56b, 57, 57b.
+- Target counts (#116, engine #4356 `PromptDto.TargetsView`): `TargetsPrompt.MinTargets` / `MaxTargets` /
+  `Step`; `TargetPick` confirms at any count from the minimum to the maximum (capped at the candidates
+  offered; 1..any without a view), and a pick beyond the maximum drops the oldest (one target: a new
+  pick replaces it). With nothing chosen and a minimum of 0 the primary reads "No target" (one "up to
+  one" target) or "Choose none" (CR 115.1b; #115's wording, never Cancel). The heading states the
+  requirement from the label ("Choose up to one target creature"; a label naming its source keeps it
+  first: "Yawgmoth, Thran Physician: choose up to one target creature"), else the view's count words, and
+  "Target 1 of 2 · " with several requirements. `PromptReach` counts "No target" as an action. The
+  scripted player answers every other "up to" prompt with no target (the first when the seed is even;
+  `SimplePromptAnswerer(seed:)`, autoplay passes `--seed`), else the minimum (at least one); the
+  via-UI driver counts it as `Targets(no target)` and prints `[via-ui] no target: ...`. Guard:
+  `UpToTargetTests` (real engine, placed position: Yawgmoth's ability with no target draws). Gallery 42n, 42o.
+- Picking cards in your own hand (`HandPickController`, `HandPick.Applies`: a PickN/PickOne choice whose
+  options are all cards in your hand, e.g. the cleanup discard, CR 514.1, engine #3714) happens on the
+  board, not in a modal: picked cards glow brighter and rise, the primary reads "Discard N". Gallery 59.
+
+## Optional choices
+
+- Optional choices (#115, `Ui.Interaction.OptionalChoice`): a declining answer is never Cancel. A yes / no
+  answers in the question's own words ("Sacrifice a creature" / "Don't sacrifice"; the engine's labels win;
+  a question that is not an action keeps Yes / No); an "up to" choice confirms "Choose none" / "Discard
+  none"; searches and reveals decline with "Find nothing" / "Take nothing". While a spell or ability
+  resolves (`MatchViewModel.Resolving`, `Match/Resolution`: followed through `StackObjectAddedEvent` and
+  `AllPlayersPassedEvent`, because the engine takes the object off the stack before it resolves and may
+  auto-pass for you; re-read from the snapshot only at a prompt) a modal says so: "Resolving · Grist, the
+  Hunger Tide" and "Your Grist, the Hunger Tide ability is resolving. It can't be taken back now." Cancel /
+  Esc only with `CancelCastCommand` (`OptionalChoice.CancelLabel`). Gallery 41c.
