@@ -205,9 +205,10 @@ public sealed class MatchViewModel
         ArgumentNullException.ThrowIfNull(command);
         var answering = CurrentPrompt;
         IsSubmitting = true;
-        // A window passed before it was ever presented (auto-pass, F6) asks for no attention.
-        if (command is PassPriorityCommand)
-            _pendingCues = _pendingCues.Where(cue => cue.Kind != CardMotionKind.Attention).ToArray();
+        // Answered before the screen took the cues: the client did it itself (auto-pass, F6,
+        // automatic payment), so the prompt was never shown and asks for no attention.
+        var unseen = _pendingCues.Any(cue => cue.Kind == CardMotionKind.Attention);
+        if (unseen) _pendingCues = _pendingCues.Where(cue => cue.Kind != CardMotionKind.Attention).ToArray();
         Submitted?.Invoke(command);
         SubmitResult result;
         try
@@ -228,7 +229,7 @@ public sealed class MatchViewModel
                 if (ReferenceEquals(CurrentPrompt, answering))
                 {
                     CurrentPrompt = null;
-                    _cardCues.Answered(command is PassPriorityCommand);
+                    _cardCues.Answered(rearm: unseen || command is PassPriorityCommand);
                 }
                 Rebuild();
             }

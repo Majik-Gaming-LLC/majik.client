@@ -109,8 +109,8 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
   `TurnStartedEvent` of the viewer, extra turns too) rings the turn line on your plate; **a prompt
   that needs me** rings the modal, else the action cluster; the **match result** dims the board.
   A prompt counts once per interaction: it must offer something besides passing, and rearms when
-  you pass or priority goes elsewhere. Redraws, follow-on choices, refused answers and windows the
-  client passes itself are silent. The result (`GameOver`, a panel over the final board) works from
+  you pass or priority goes elsewhere. Redraws, follow-on choices, refused answers and prompts the
+  client answers itself (auto-pass, F6, automatic payment) are silent. The result (`GameOver`, a panel over the final board) works from
   its first frame, with the final blow in it; it takes the whole sound of its update. Reduce Motion
   drops the rings and the dim's fade and keeps the sounds.
 - The match takes each group from `CardMotionCues` once. A batch of public shuffles separates the

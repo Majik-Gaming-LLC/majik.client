@@ -125,6 +125,25 @@ public class TurnPromptResultCueTests
     }
 
     [Fact]
+    public void AChoiceTheClientAnswersItselfIsSilentAndDoesNotCoverTheNextOne()
+    {
+        var seat = new Seat(Me);
+        var auto = true;
+        // Automatic payment: like auto-pass, the screen answers before it takes the cues.
+        seat.Vm.Changed += () =>
+        {
+            if (!auto || seat.Vm.CurrentPrompt == null) return;
+            auto = false;
+            seat.Answer(Intents.AutoPayMana());
+        };
+        seat.Session.Prompt(YesNo(Me));
+        seat.Pump().Should().BeEmpty("nothing was ever shown");
+
+        seat.Session.Prompt(YesNo(Me));
+        Kinds(seat.Pump()).Should().Equal(CardMotionKind.Attention);
+    }
+
+    [Fact]
     public void ARefusedAnswerDoesNotAskForAttentionAgain()
     {
         var seat = new Seat(Me);

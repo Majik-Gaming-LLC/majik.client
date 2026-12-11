@@ -1,6 +1,6 @@
 namespace Majik.Client.Presentation.Match;
 
-public enum OverlayProperty { Motion, AttackSeat, Graveyard, Exile, Shuffle, Damage, Attention }
+public enum OverlayProperty { Motion, AttackSeat, Graveyard, Exile, Shuffle, Damage, Turn, Attention }
 public enum OverlayRank { Texture = 1, Action, Combat, Departure, Attention }
 public readonly record struct OverlayTarget(Guid Id, OverlayProperty Property);
 public readonly record struct OverlayLease(int Slot, long Generation);

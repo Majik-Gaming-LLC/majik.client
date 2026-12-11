@@ -27,11 +27,12 @@ public sealed class CardMotionCues
     }
 
     // A submitted choice can clear the prompt before its next step arrives. Keep that
-    // interaction through the gap. A pass hands control away.
-    public void Answered(bool pass)
+    // interaction through the gap, unless it ends here: a pass hands control away, and a
+    // prompt that was never shown opened nothing.
+    public void Answered(bool rearm)
     {
-        _continuing = !pass;
-        if (pass) _inInteraction = false;
+        _continuing = !rearm;
+        if (rearm) _inInteraction = false;
     }
 
     public IReadOnlyList<CardMotionCue> Consume(IReadOnlyList<EventDto> events) => Consume(events, out _);

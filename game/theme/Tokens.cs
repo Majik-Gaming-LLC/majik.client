@@ -14,9 +14,6 @@ public static class Tokens
     public static readonly Color TableMid = Rgb(0x143246);
     public static readonly Color TableOuter = Rgb(0x0a1826);
     public static readonly Color TableEdge = Rgb(0x05090f);
-    public static readonly Color VictoryCentre = Rgb(0x7a5a1c); // mockup End: a warm amber glow behind the result
-    public static readonly Color DefeatCentre = Rgb(0x1d3a5a);
-    public static readonly Color DrawCentre = Rgb(0x3a3f46);
     /// <summary>The result word and the final-blow card's ring (#20): warm for a win, cool blue for a
     /// loss, grey for a draw (mockup End: "a loss uses the same layout in cool blue").</summary>
     public static readonly Color VictoryInk = Rgb(0xffe2aa);
@@ -497,7 +494,7 @@ public static class Tokens
     public const int DamageNumberSize = 30, DamageNumberOutline = 6;
     public static readonly Color DamageNumberInk = Rgb(0xffd2b8);
     public static readonly Color DamageNumberOutlineInk = new(0.24f, 0.04f, 0.01f, 0.9f);
-    /// <summary>Game over: the board dims, the final blow shows, the result screen follows the hold.</summary>
+    /// <summary>The result's accent: the board dims behind the panel.</summary>
     public const double ResultFadeSeconds = 0.25;
     // The ring around the turn indicator and around a prompt that needs you (client#291).
     public const double TurnAccentSeconds = 0.2, PromptAccentSeconds = 0.18;

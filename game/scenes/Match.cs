@@ -405,7 +405,12 @@ public partial class Match : Control
     {
         if (Result is { } result)
         {
-            if (!result.IsAncestorOf(focused)) result.FocusPrimary();
+            // The log opens over the result and holds the keyboard like any modal.
+            if (result.GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion()) is { } log)
+            {
+                if (!log.IsAncestorOf(focused)) log.FocusWrap(forward: !Godot.Input.IsKeyPressed(Key.Shift));
+            }
+            else if (!result.IsAncestorOf(focused)) result.FocusPrimary();
             return;
         }
         if (ModalLayer.GetChildren().OfType<ModalShell>().LastOrDefault(m => m.Visible && !m.IsQueuedForDeletion()) is not { } modal)
@@ -825,10 +830,12 @@ public partial class Match : Control
             switch (cue.Kind)
             {
                 case CardMotionKind.Turn:
-                    return Accent(cue, "turn", OverlayRank.Combat, YourPlate.TurnAnchor, Tokens.Gold, Tokens.TurnAccentSeconds);
+                    // Its own property: the next prompt retires the prompt's ring, not this one.
+                    return Accent(cue, "turn", OverlayProperty.Turn, OverlayRank.Combat, YourPlate.TurnAnchor,
+                        Tokens.Gold, Tokens.TurnAccentSeconds);
                 case CardMotionKind.Attention:
                     // The prompt is its modal when it has one, else the action cluster.
-                    return Accent(cue, "attention", OverlayRank.Attention,
+                    return Accent(cue, "attention", OverlayProperty.Attention, OverlayRank.Attention,
                         ModalShells().LastOrDefault()?.Frame ?? Cluster, Tokens.Cyan, Tokens.PromptAccentSeconds);
                 case CardMotionKind.Result:
                     return Result?.Accent() == true;
@@ -867,10 +874,11 @@ public partial class Match : Control
         }
     }
 
-    private bool Accent(CardMotionCue cue, string mark, OverlayRank rank, Control target, Color ink, double seconds)
+    private bool Accent(CardMotionCue cue, string mark, OverlayProperty property, OverlayRank rank, Control target,
+        Color ink, double seconds)
     {
         if (!target.IsVisibleInTree()
-            || _cardOverlays.Accent(new(Vm.View.ViewerId, OverlayProperty.Attention), rank, target, ink, seconds) is not { } subject)
+            || _cardOverlays.Accent(new(Vm.View.ViewerId, property), rank, target, ink, seconds) is not { } subject)
             return false;
         Debug.MotionTrace.Mark(mark, subject, $"{cue.Onset} · {cue.Identity.Origin} {cue.Identity.Number}");
         return true;
@@ -1291,7 +1299,17 @@ public partial class Match : Control
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (Result != null || e is not InputEventKey { Pressed: true } key) return;
+        if (e is not InputEventKey { Pressed: true } key) return;
+        if (Result is { } result)
+        {
+            // The board takes no more keys. Closing the log leaves nothing focused: back to the result.
+            if (key.Keycode is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down && GetViewport().GuiGetFocusOwner() == null)
+            {
+                result.FocusPrimary();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         // Keyboard focus: with nothing focused, Tab or an arrow key lands on the first card you
         // can act on (else the first card in hand); from there Godot's focus moves (Tab in
         // order, arrows to the nearest card in that direction) and Enter acts on the card.

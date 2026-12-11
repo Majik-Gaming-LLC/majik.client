@@ -69,6 +69,15 @@ public partial class CueBenchmark(bool effects) : Node
             if (Host.Args.Has("board-update-check"))
             {
                 await VerifyBoardUpdates(match, session, state, wipe, priority, choice, attack, moves);
+                // That check closed its match; the local cues get a fresh one.
+                var next = new PlacedSession(me, _commands);
+                next.Show(state, priority);
+                Host.Attach(next, new LocalGameOptions("Seat 1", BuiltInDecks.CommanderNames[0], BuiltInDecks.CommanderNames[1], 1)
+                    { Format = MatchFormat.Commander });
+                await Frames(50);
+                match = _match = GetTree().CurrentScene as Match ?? throw new InvalidOperationException("Match did not reopen.");
+                await VerifyTurnAndPromptRings(match, next, state, priority, choice);
+                await VerifyResultKeyboard(match);
                 Host.Quit(0);
                 return;
             }
@@ -226,6 +235,56 @@ public partial class CueBenchmark(bool effects) : Node
 
     // Run with --board-update-check and --cue-benchmark=on or =off. Limits count
     // work on the real scene and renderer, independently of this machine's speed.
+    /// <summary>#291: the ring on my turn line is not the prompt's, so the next prompt (an
+    /// automatic pass brings one at once) leaves it to finish.</summary>
+    private async Task VerifyTurnAndPromptRings(Match match, PlacedSession session, GameStateDto state,
+        PromptDto priority, PromptDto choice)
+    {
+        // Control passes away, so the next choice asks for attention again.
+        session.Show(state, priority with { }, Event("PriorityReceivedEvent", new { playerId = _seats[1] }));
+        await Frames(60);
+        Require(match.ActiveCueSlots == 0, "A cue outlived its tween.");
+        Engine.TimeScale = 0.01;
+        session.Show(state, priority with { }, Event("TurnStartedEvent", new { playerId = _seats[0], turn = 2 }));
+        await Frames(2);
+        Require(match.ActiveCueSlots == (effects ? 1 : 0), $"My turn did not ring (active {match.ActiveCueSlots}, attention {match.PromptAccentShown}).");
+        session.Show(state, choice with { });
+        await Frames(2);
+        Require(match.ActiveCueSlots == (effects ? 2 : 0) && match.PromptAccentShown == effects,
+            $"The next prompt cut off the turn ring (active {match.ActiveCueSlots}).");
+        Engine.TimeScale = 1;
+        GD.Print("[board-update-check] turn and prompt rings ok");
+    }
+
+    /// <summary>#291: the result and the log over it keep the keyboard; nothing behind takes it.
+    /// Ends the match, so it runs last.</summary>
+    private async Task VerifyResultKeyboard(Match match)
+    {
+        match.OpenResult(new MatchResult(new EndedMessage(GameOutcome.Lost, _seats[1], null), match.Vm.View, [],
+            Host.Options!, null, null));
+        await Frames(3);
+        var result = match.Result!;
+        bool FocusIn(Control part) => GetViewport().GuiGetFocusOwner() is { } owner && part.IsAncestorOf(owner);
+        Require(FocusIn(result), "The result opened without keyboard focus.");
+        result.FindChildren("*", nameof(Button), true, false).OfType<Button>()
+            .Single(button => button.Text == "Review the game log").GrabFocus();
+        UiInput.Key(Key.Enter);
+        await Frames(20);
+        var log = result.GetChildren().OfType<LogModal>().Single();
+        for (var press = 0; press < 6; press++)
+        {
+            UiInput.Key(Key.Tab, shift: press >= 3);
+            await Frames(2);
+            Require(FocusIn(log), $"Tab left the log for what is behind it (press {press + 1}).");
+        }
+        UiInput.Key(Key.Escape);
+        await Frames(20);
+        UiInput.Key(Key.Tab);
+        await Frames(2);
+        Require(FocusIn(result), "Closing the log left the keyboard nowhere.");
+        GD.Print("[board-update-check] result keyboard ok");
+    }
+
     private async Task VerifyBoardUpdates(Match match, PlacedSession session, GameStateDto state, GameStateDto wipe,
         PromptDto priority, PromptDto choice, object attack, object[] moves)
     {
