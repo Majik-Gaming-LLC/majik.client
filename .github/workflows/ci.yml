@@ -27,6 +27,10 @@ jobs:
           path: majik.client
       # Epic Online Services credentials never go in this public repo (Epic Developer Agreement
       # 3.3.2): fail on a credentials file, the class generated from one, or a ClientSecret key.
+      - name: Verify the shuffle recording
+        working-directory: majik.client
+        run: python3 tools/audio/prepare-riffle.py --check
+
       - name: Refuse committed credentials
         working-directory: majik.client
         run: |
