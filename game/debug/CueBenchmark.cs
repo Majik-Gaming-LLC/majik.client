@@ -47,7 +47,7 @@ public partial class CueBenchmark(bool effects) : Node
                 LegalActions: new([], [], []));
             var choice = new PromptDto(_game, me, [nameof(ChooseYesNoCommand)],
                 YesNoView: new("Keep this choice?"));
-            var attackers = state.Players[0].Battlefield.Cards.Take(12).Select(c => new { attackerId = c.InstanceId }).ToArray();
+            var attackers = state.Players.Single(it => it.Id == me).Battlefield.Cards.Take(12).Select(c => new { attackerId = c.InstanceId }).ToArray();
             object attack = new { attackingPlayerId = me, attackers };
             var moves = state.Players.SelectMany(seat => seat.Battlefield.Cards.Select(card => (object)new
             {
@@ -70,13 +70,13 @@ public partial class CueBenchmark(bool effects) : Node
                 // Exercise replacement while the real tween is still active even if frame pacing varies.
                 Engine.TimeScale = 0.01;
                 // A real painted attack is invalidated before a different cue leases the freed slot.
-                var first = state.Players[0].Battlefield.Cards[0];
+                var first = state.Players.Single(it => it.Id == me).Battlefield.Cards[0];
                 session.Show(state, priority, Event("AttackersDeclaredEvent", new { attackingPlayerId = me, attackers = attackers.Take(1) }));
                 await Frames(2);
                 Require(match.ActiveCueSlots == 1 && match.PaintedCueSlots == 1, "The visible attacker did not paint its overlay.");
                 var masked = first with { Name = "(face down)", IsFaceDown = true };
-                var seat = state.Players[0] with { Battlefield = new([masked, .. state.Players[0].Battlefield.Cards.Skip(1)]) };
-                session.Show(state with { Players = [seat, .. state.Players.Skip(1)] }, priority,
+                var seat = state.Players.Single(it => it.Id == me) with { Battlefield = new([masked, .. state.Players.Single(it => it.Id == me).Battlefield.Cards.Skip(1)]) };
+                session.Show(state with { Players = [seat, .. state.Players.Where(it => it.Id != me)] }, priority,
                     Event("LibraryShuffledEvent", new { playerId = me }));
                 await Frames(2);
                 Require(match.ActiveCueSlots == 1 && match.PaintedCueSlots == 0,
@@ -112,11 +112,11 @@ public partial class CueBenchmark(bool effects) : Node
                 Require(match.ActiveCueSlots == 0, "A seat kept its lunge after its attackers left.");
                 var discard = first with { InstanceId = Guid.NewGuid(), Zone = "Hand" };
                 var tucked = discard with { InstanceId = Guid.NewGuid() };
-                var withHand = state.Players[0] with { Hand = new([discard, tucked]) };
+                var withHand = state.Players.Single(it => it.Id == me) with { Hand = new([discard, tucked]) };
                 var trigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Permanent trigger") { SourceCardId = first.InstanceId };
                 var exiledCard = discard with { InstanceId = Guid.NewGuid(), Zone = "Exile" };
                 var spell = new StackObjectDto(Guid.NewGuid(), "Spell", me, exiledCard.Name) { SourceCardId = exiledCard.InstanceId };
-                session.Show(state with { Players = [withHand, .. state.Players.Skip(1)], Stack = [trigger, spell] }, priority);
+                session.Show(state with { Players = [withHand, .. state.Players.Where(it => it.Id != me)], Stack = [trigger, spell] }, priority);
                 await Frames(3);
                 var handNode = match.Board.NodeOf(discard.InstanceId);
                 var tuckedNode = match.Board.NodeOf(tucked.InstanceId);
@@ -124,9 +124,9 @@ public partial class CueBenchmark(bool effects) : Node
                 var spellNode = match.Board.NodeOf(spell.Id);
                 Require(handNode != null && tuckedNode != null && triggerNode != null && spellNode != null,
                     "The departure fixtures did not appear on the board.");
-                var grave = wipe.Players[0].Graveyard.Cards.Append(discard with { Zone = "Graveyard" }).ToArray();
-                var discarded = wipe.Players[0] with { Graveyard = new(grave), Exile = new([exiledCard]) };
-                session.Show(wipe with { Players = [discarded, .. wipe.Players.Skip(1)] }, choice, moves.Select(move => Event("CardMovedEvent", move))
+                var grave = wipe.Players.Single(it => it.Id == me).Graveyard.Cards.Append(discard with { Zone = "Graveyard" }).ToArray();
+                var discarded = wipe.Players.Single(it => it.Id == me) with { Graveyard = new(grave), Exile = new([exiledCard]) };
+                session.Show(wipe with { Players = [discarded, .. wipe.Players.Where(it => it.Id != me)] }, choice, moves.Select(move => Event("CardMovedEvent", move))
                     .Append(Event("CardMovedEvent", new { cardId = exiledCard.InstanceId, ownerId = me, from = "Stack", to = "Exile" }))
                     .Append(Event("CardMovedEvent", new { cardId = discard.InstanceId, ownerId = me, from = "Hand", to = "Graveyard" }))
                     .Append(Event("CardMovedEvent", new { ownerId = me, hidden = true, from = "Hand", to = "Library" })).ToArray());
