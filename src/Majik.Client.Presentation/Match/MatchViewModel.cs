@@ -105,8 +105,15 @@ public sealed class MatchViewModel
 
     private readonly CardMotionCues _cardCues = new();
 
-    /// <summary>Shared motion and sound decisions for the batch in <see cref="LastEvents"/>.</summary>
-    public IReadOnlyList<CardMotionCue> LastCardCues { get; private set; } = [];
+    private IReadOnlyList<CardMotionCue> _pendingCues = [];
+
+    /// <summary>Take this board update's beats once, even if the scene is recreated.</summary>
+    public IReadOnlyList<CardMotionCue> TakeCardCues()
+    {
+        var cues = _pendingCues;
+        _pendingCues = [];
+        return cues;
+    }
 
     /// <summary>Raised on the owner thread, at most once per <see cref="Pump"/> (and once when a
     /// submit result is applied on the owner thread), whenever any property may have changed.</summary>
@@ -129,6 +136,7 @@ public sealed class MatchViewModel
 
         List<EventDto>? events = null;
         var prompted = false;
+        long replayThrough = 0;
         while (_session.TryDequeue(out var message))
         {
             changed = true;
@@ -140,9 +148,10 @@ public sealed class MatchViewModel
                     prompted = true;
                     if (CurrentPrompt is UnknownPrompt or { IsEmptyRequired: true }) LogDefect(CurrentPrompt);
                     break;
-                case EventMessage { Event: var e }:
+                case EventMessage { Event: var e, IsReplay: var replay }:
                     (events ??= new()).Add(e);
                     _lastSeq = Math.Max(_lastSeq, e.Seq);
+                    if (replay) replayThrough = Math.Max(replayThrough, e.Seq);
                     break;
                 case EndedMessage ended:
                     Ended = ended;
@@ -166,8 +175,13 @@ public sealed class MatchViewModel
                 _resolution.See(e);
                 Reveals.Add(e, ViewerId);
             }
+            if (replayThrough > 0)
+            {
+                _cardCues.AdvanceTo(replayThrough);
+                events.RemoveAll(e => e.Seq <= replayThrough);
+            }
             LastEvents = events;
-            LastCardCues = _cardCues.Consume(events);
+            _pendingCues = _cardCues.Consume(events);
         }
         changed |= _log.ExplainLosses();
         // The snapshot is exact at a prompt (and may lag the events between prompts).
@@ -176,7 +190,7 @@ public sealed class MatchViewModel
         if (events == null && changed)
         {
             LastEvents = [];
-            LastCardCues = [];
+            _pendingCues = [];
         }
         if (changed) Changed?.Invoke();
     }

@@ -47,6 +47,8 @@ internal sealed class FakeSession(Guid viewerId) : IGameSession
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 
+    public void Enqueue(EventMessage message) => _queue.Enqueue(message);
+
     public void Prompt(PromptDto prompt) => _queue.Enqueue(new PromptMessage(prompt));
 
     public void Event(string type, object payload) =>

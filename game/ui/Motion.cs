@@ -13,14 +13,13 @@ public static class Motion
     public static bool Reduced => SessionHost.Instance?.Settings.ReduceMotion ?? false;
 
     /// <summary>Only the afterimage moves. The board can replace or retarget its card immediately.</summary>
-    public static Control CardAfterimage(Control layer, Control target, CardMotionKind kind, bool towardsTop)
+    public static Panel CaptureAfterimage(Control layer, Control target, CardMotionKind kind, bool showFace)
     {
-        var (ink, offset, endScale) = kind switch
+        var ink = kind switch
         {
-            CardMotionKind.Attack => (Tokens.Ember,
-                (towardsTop ? Vector2.Up : Vector2.Down) * Tokens.AttackReach, Vector2.One),
-            CardMotionKind.ToGraveyard => (Tokens.GraveyardCueInk, Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
-            CardMotionKind.Exile => (Tokens.ExileCueInk, Vector2.Zero, Tokens.ExileCueScale),
+            CardMotionKind.Attack => Tokens.Ember,
+            CardMotionKind.ToGraveyard => Tokens.GraveyardCueInk,
+            CardMotionKind.Exile => Tokens.ExileCueInk,
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         var transform = layer.GetGlobalTransform().AffineInverse() * target.GetGlobalTransform();
@@ -32,14 +31,25 @@ public static class Motion
         };
         echo.AddThemeStyleboxOverride("panel", NightglassTheme.Box(ink with { A = 0.20f }, ink, Tokens.RingWidth,
             Mathf.RoundToInt(size.X * Tokens.CardCornerFraction)));
-        if (target is CardNode card) card.PaintAfterimage(echo);
+        if (showFace && target is CardNode card) card.PaintAfterimage(echo);
         layer.AddChild(echo);
+        return echo;
+    }
+
+    public static void StartAfterimage(Panel echo, CardMotionKind kind, bool towardsTop)
+    {
+        var (offset, endScale) = kind switch
+        {
+            CardMotionKind.Attack => ((towardsTop ? Vector2.Up : Vector2.Down) * Tokens.AttackReach, Vector2.One),
+            CardMotionKind.ToGraveyard => (Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
+            CardMotionKind.Exile => (Vector2.Zero, Tokens.ExileCueScale),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+        };
         var tween = echo.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
         tween.TweenProperty(echo, "position", echo.Position + offset, Tokens.CardCueSeconds);
         tween.TweenProperty(echo, "scale", endScale, Tokens.CardCueSeconds);
         tween.TweenProperty(echo, "modulate:a", 0f, Tokens.CardCueSeconds).SetEase(Tween.EaseType.In);
         tween.Chain().TweenCallback(Callable.From(echo.QueueFree));
-        return echo;
     }
 
     /// <summary>Two plain backs separate at the library edge and square in place.</summary>

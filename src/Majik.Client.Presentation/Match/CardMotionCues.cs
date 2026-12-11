@@ -17,14 +17,21 @@ public sealed class CardMotionCues
 {
     private long _lastSequence;
 
+    public void AdvanceTo(long sequence) => _lastSequence = Math.Max(_lastSequence, sequence);
+
     public IReadOnlyList<CardMotionCue> Consume(IReadOnlyList<EventDto> events)
     {
         var groups = new List<CardMotionCue>();
         var departures = new Dictionary<CardMotionKind, List<CardMotionMember>>();
-        var riffleSelected = false;
-        foreach (var e in events.OrderBy(e => e.Seq))
+        List<CardMotionMember>? shuffles = null;
+        var fresh = events.Where(e => e.Seq > _lastSequence).DistinctBy(e => e.Seq).OrderBy(e => e.Seq).ToArray();
+        var lastMove = new Dictionary<Guid, long>();
+        foreach (var e in fresh)
+            if (e.Type == "CardMovedEvent" && GameLog.Id(e.Payload, "cardId") is Guid card)
+                lastMove[card] = e.Seq;
+
+        foreach (var e in fresh)
         {
-            if (e.Seq <= _lastSequence) continue;
             _lastSequence = e.Seq;
             var identity = new CueIdentity(CueOrigin.Event, e.Seq);
             var p = e.Payload;
@@ -45,6 +52,7 @@ public sealed class CardMotionCues
                     var to = GameLog.Str(p, "to");
                     if (from == to || !(to == "Exile" || (from == "Battlefield" && to == "Graveyard"))) break;
                     var card = GameLog.Id(p, "cardId");
+                    if (card is Guid id && lastMove[id] != e.Seq) break;
                     var owner = GameLog.Id(p, "ownerId");
                     if (card == null && owner == null) break;
                     var exile = to == "Exile";
@@ -56,12 +64,14 @@ public sealed class CardMotionCues
                     }
                     leaving.Add(new(e.Seq, card, owner, from));
                     break;
-                case "LibraryShuffledEvent" when GameLog.Id(p, "playerId") is Guid shuffler:
-                    // Every visible shuffle has its own edge. The audio mix selects the first
-                    // shuffle in a pump, irrespective of seat, deck contents or reason.
-                    groups.Add(new(identity, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates,
-                        [new(e.Seq, null, shuffler, "Library")], riffleSelected ? null : CardCueSound.Riffle));
-                    riffleSelected = true;
+                case "LibraryShuffledEvent" when !GameLog.Bool(p, "hidden") && GameLog.Id(p, "playerId") is Guid shuffler:
+                    if (shuffles == null)
+                    {
+                        shuffles = [];
+                        groups.Add(new(identity, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates,
+                            shuffles, CardCueSound.Riffle));
+                    }
+                    shuffles.Add(new(e.Seq, null, shuffler, "Library"));
                     break;
             }
         }

@@ -36,6 +36,33 @@ public class MatchViewModelTests
             LegalActions = new LegalActionsDto(lands, [], []),
         };
 
+    [Fact]
+    public void AResumeConsumesHistoryAndOnlyPresentsTheLiveBeatOncePerView()
+    {
+        EventMessage Shuffle(long seq) => new(new EventDto(Guid.NewGuid(), "LibraryShuffledEvent", DateTime.UnixEpoch,
+            System.Text.Json.JsonSerializer.SerializeToElement(new { playerId = Me }), seq));
+        var missed = Shuffle(5);
+        var live = Shuffle(6);
+        _session.Enqueue(missed with { IsReplay = true });
+        _session.Enqueue(live);
+        _vm.Pump();
+        _vm.LastEvents.Should().Equal(live.Event);
+        _vm.TakeCardCues().Should().ContainSingle().Which.Identity.Number.Should().Be(6);
+        _vm.Pump();
+        _vm.TakeCardCues().Should().BeEmpty();
+
+        _session.Enqueue(missed);
+        _session.Enqueue(live);
+        _vm.Pump();
+        _vm.TakeCardCues().Should().BeEmpty();
+
+        var otherSeat = new FakeSession(Bot);
+        var otherView = new MatchViewModel(otherSeat, CardInfoService.Shared);
+        otherSeat.Enqueue(live);
+        otherView.Pump();
+        otherView.TakeCardCues().Should().ContainSingle().Which.Identity.Number.Should().Be(6);
+    }
+
     /// <summary>#219: a line of the client's own (a joined game's format) is one the reader sees.</summary>
     [Fact]
     public void ANote_IsALineOfTheLog()

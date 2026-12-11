@@ -254,8 +254,7 @@ public sealed class OnlineHost : IAsyncDisposable
         }
         // A game that ended meanwhile still resumes: Attach replays the end and closes.
         connection.MaxFrameBytes = WireConstants.MaxGuestFrameBytes;
-        connection.TrySend(new Resumed(forwarder!.NextSeq));
-        forwarder.Attach(connection, inbox, resume.LastSeq);
+        forwarder!.Attach(connection, inbox, resume.LastSeq);
     }
 
     private static string Base64Url(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');

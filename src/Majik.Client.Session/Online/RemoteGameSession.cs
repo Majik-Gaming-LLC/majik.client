@@ -7,7 +7,7 @@ namespace Majik.Client.Session.Online;
 
 /// <summary>Opens a fresh link to the host and resumes on it, or throws; the argument is the
 /// last batch applied.</summary>
-public delegate Task<(Connection Connection, ChannelReader<WireMessage> Inbox)> Reconnector(long lastSeq, CancellationToken ct);
+public delegate Task<(Connection Connection, ChannelReader<WireMessage> Inbox, long FirstLiveSeq)> Reconnector(long lastSeq, CancellationToken ct);
 
 /// <summary>
 /// The guest's game: an <see cref="IGameSession"/> fed by the host's batches. A batch's state is
@@ -134,7 +134,7 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
         Volatile.Write(ref _status, (int)ConnectionState.Ended);
     }
 
-    private async Task ReadAsync(Connection connection, ChannelReader<WireMessage> inbox)
+    private async Task ReadAsync(Connection connection, ChannelReader<WireMessage> inbox, long firstLiveSeq = 0)
     {
         try
         {
@@ -143,7 +143,7 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
                 switch (message)
                 {
                     case Batch b:
-                        if (Apply(b))
+                        if (Apply(b, b.Seq < firstLiveSeq))
                         {
                             // Acknowledge the end so the host can stop keeping it, then close.
                             connection.TrySend(new Bye(ByeReason.GameEnded));
@@ -187,14 +187,18 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
     }
 
     /// <summary>Applies a batch; true when it ended the game.</summary>
-    private bool Apply(Batch batch)
+    private bool Apply(Batch batch, bool replay)
     {
         bool ended;
         lock (_lock)
         {
             if (batch.Seq <= _lastSeq) return false;
             if (batch.State != null) Volatile.Write(ref _state, batch.State);
-            foreach (var m in batch.Messages) _queue.Enqueue(m.ToSession());
+            foreach (var m in batch.Messages)
+            {
+                var message = m.ToSession();
+                _queue.Enqueue(replay && message is EventMessage e ? e with { IsReplay = true } : message);
+            }
             Interlocked.Exchange(ref _lastSeq, batch.Seq);
             ended = batch.Messages.Any(m => m is WireEnded);
             if (ended) _ended = true;
@@ -218,7 +222,7 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
             if (Time.GetUtcNow() >= endsAt) break;
             try
             {
-                var (connection, inbox) = await _reconnect!(LastSeq, _stop.Token).ConfigureAwait(false);
+                var (connection, inbox, firstLiveSeq) = await _reconnect!(LastSeq, _stop.Token).ConfigureAwait(false);
                 List<Submit> resend;
                 bool concede;
                 lock (_lock)
@@ -232,7 +236,7 @@ public sealed class RemoteGameSession : IGameSession, IOnlineStatus
                 Volatile.Write(ref _status, (int)ConnectionState.Connected);
                 foreach (var s in resend) connection.TrySend(s);
                 if (concede) connection.TrySend(new Concede());
-                _ = Task.Run(() => ReadAsync(connection, inbox));
+                _ = Task.Run(() => ReadAsync(connection, inbox, firstLiveSeq));
                 return;
             }
             catch (OnlineRefusedException ex)

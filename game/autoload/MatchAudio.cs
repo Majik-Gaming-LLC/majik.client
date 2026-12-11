@@ -4,55 +4,61 @@ using Majik.Client.Presentation.Match;
 namespace Majik.Client.Game.Autoload;
 
 /// <summary>SessionHost owns the player across scenes. Cues always arrive on the main thread.</summary>
-public partial class MatchAudio : Node, ICardCuePlayback
+public partial class MatchAudio : Node
 {
-    private const string RifflePath = "res://assets/audio/riffle.wav";
+    private static readonly Dictionary<CardCueSound, string> Assets = new()
+    {
+        [CardCueSound.Riffle] = "res://assets/audio/riffle.wav",
+    };
+    private readonly Dictionary<CardCueSound, AudioStreamWav> _streams = new();
     private AudioStreamPlayer? _sfx;
-    private bool _outage;
 
     public ICardCuePlayback Playback { get; private set; } = SilentCardCuePlayback.Instance;
 
     public override void _Ready()
     {
         ApplyMasterMute();
-        // Godot also falls back to Dummy when its output driver fails to initialize.
-        if (DisplayServer.GetName() == "headless" || AudioServer.GetDriverName() == "Dummy") return;
+        if (DisplayServer.GetName() == "headless") return;
+        // A deliberately silent run needs no device. A fallback to Dummy after a device
+        // failure still goes through the availability check and reports the outage once.
+        var args = System.Environment.GetCommandLineArgs();
+        var driver = Array.IndexOf(args, "--audio-driver");
+        if (driver >= 0 && driver + 1 < args.Length && args[driver + 1] == "Dummy") return;
 
-        Playback = this;
+        Playback = new DeviceCardCuePlayback(OutputAvailable, Start, () =>
+        {
+            Stop();
+            GD.PushWarning("[audio] Output unavailable. Gameplay cues are silent.");
+        });
     }
 
     public void Prepare()
     {
-        if (Playback != this || _sfx != null) return;
-        var riffle = ResourceLoader.Load<AudioStreamWav>(RifflePath);
-        if (riffle == null)
+        if (Playback == SilentCardCuePlayback.Instance || _sfx != null) return;
+        foreach (var (sound, path) in Assets)
         {
-            GD.PushWarning("[audio] Riffle could not be loaded.");
-            Playback = SilentCardCuePlayback.Instance;
-            return;
+            var stream = ResourceLoader.Load<AudioStreamWav>(path);
+            if (stream == null) GD.PushWarning($"[audio] Could not load {sound}.");
+            else _streams.Add(sound, stream);
         }
 
-        _sfx = new AudioStreamPlayer { Bus = "Sfx", Stream = riffle, MaxPolyphony = 2 };
+        _sfx = new AudioStreamPlayer { Bus = "Sfx", MaxPolyphony = 2 };
         AddChild(_sfx);
     }
 
-    public void Play(CardCuePlayback cue)
+    private static bool OutputAvailable()
     {
-        if (_sfx == null || cue.Sound != CardCueSound.Riffle) return;
         var driver = AudioServer.GetDriverName();
         // WASAPI includes a synthetic Default even when there is no active endpoint.
         var devices = AudioServer.GetOutputDeviceList();
-        var available = driver != "Dummy" && devices.Contains(AudioServer.OutputDevice)
+        return driver != "Dummy" && devices.Contains(AudioServer.OutputDevice)
             && (driver != "WASAPI" || devices.Any(device => device != "Default"));
-        if (!available)
-        {
-            Stop();
-            ReportUnavailable();
-            SilentCardCuePlayback.Instance.Play(cue);
-            return;
-        }
+    }
 
-        _outage = false;
+    private void Start(CardCuePlayback cue)
+    {
+        if (_sfx == null || !_streams.TryGetValue(cue.Sound, out var stream)) return;
+        if (_sfx.Stream != stream) _sfx.Stream = stream;
         _sfx.Play();
     }
 
@@ -65,10 +71,10 @@ public partial class MatchAudio : Node, ICardCuePlayback
 
     public void Stop() => _sfx?.Stop();
 
-    private void ReportUnavailable()
+    public override void _ExitTree()
     {
-        if (_outage) return;
-        _outage = true;
-        GD.PushWarning("[audio] Output unavailable. Gameplay cues are silent.");
+        Playback = SilentCardCuePlayback.Instance;
+        _sfx = null;
+        _streams.Clear();
     }
 }

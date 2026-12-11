@@ -77,18 +77,33 @@ public class CardMotionCuesTests
         var first = E(10, "LibraryShuffledEvent", new { playerId = me, cardCount = 2, reason = "Search" });
         var second = E(11, "LibraryShuffledEvent", new { playerId = other, cardCount = 94, reason = "Mulligan" });
         var cues = classifier.Consume([
-            E(9, "LibraryShuffledEvent", new { hidden = true }), second, first, first,
+            E(9, "LibraryShuffledEvent", new { hidden = true, playerId = me }), second, first, first,
             E(12, "UnknownEvent", new { }),
         ]);
 
         cues.Select(c => (c.Identity.Number, c.Kind, c.Onset, c.Sound)).Should().Equal(
-            (10L, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates, CardCueSound.Riffle),
-            (11L, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates, null));
-        cues[0].Members.Should().Equal(new CardMotionMember(10, null, me, "Library"));
-        cues[1].Members.Should().Equal(new CardMotionMember(11, null, other, "Library"));
+            (10L, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates, (CardCueSound?)CardCueSound.Riffle));
+        cues[0].Members.Should().Equal(new CardMotionMember(10, null, me, "Library"),
+            new CardMotionMember(11, null, other, "Library"));
         classifier.Consume([first, second, E(12, "LibraryShuffledEvent", new { playerId = me })]).Should().BeEmpty();
         classifier.Consume([E(13, "LibraryShuffledEvent", new { playerId = me })])
             .Should().ContainSingle().Which.Sound.Should().Be(CardCueSound.Riffle);
+    }
+
+    [Fact]
+    public void OnlyTheFinalMoveOfAnIdentifiableCardCanStartADeparture()
+    {
+        var cardId = Guid.NewGuid();
+        var ownerId = Guid.NewGuid();
+        var cues = new CardMotionCues().Consume([
+            E(1, "CardMovedEvent", new { cardId, ownerId, from = "Battlefield", to = "Graveyard" }),
+            E(2, "CardMovedEvent", new { cardId, ownerId, from = "Graveyard", to = "Exile" }),
+            E(3, "CardMovedEvent", new { cardId, ownerId, from = "Exile", to = "Command" }),
+            E(4, "CardMovedEvent", new { ownerId, from = "Hand", to = "Exile" }),
+            E(5, "CardMovedEvent", new { ownerId, from = "Library", to = "Exile" }),
+        ]);
+        cues.Should().ContainSingle().Which.Members.Should().Equal(
+            new CardMotionMember(4, null, ownerId, "Hand"), new CardMotionMember(5, null, ownerId, "Library"));
     }
 
     [Theory]
@@ -119,6 +134,34 @@ public class CardMotionCuesTests
             playback.Cues.Should().BeEmpty();
         // Unmuting or getting an anchor on a redraw cannot replay what was already consumed.
         classifier.Consume([shuffle]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DeviceRecoveryStartsOnlyTheNextLiveBeatAndReportsEachOutageOnce()
+    {
+        var available = false;
+        var heard = new RecordingPlayback();
+        var outages = 0;
+        var playback = new DeviceCardCuePlayback(() => available, heard.Play, () => outages++);
+        var classifier = new CardMotionCues();
+        var playerId = Guid.NewGuid();
+        void Shuffle(long seq)
+        {
+            foreach (var cue in classifier.Consume([E(seq, "LibraryShuffledEvent", new { playerId })]))
+                CardCuePlayback.Present(cue, false, false, _ => true, playback);
+        }
+
+        Shuffle(1);
+        Shuffle(2);
+        available = true;
+        Shuffle(2);
+        Shuffle(3);
+        available = false;
+        Shuffle(4);
+        available = true;
+        Shuffle(5);
+        outages.Should().Be(2);
+        heard.Cues.Select(c => c.Identity.Number).Should().Equal(3, 5);
     }
 
     [Fact]
