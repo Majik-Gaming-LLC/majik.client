@@ -13,14 +13,14 @@ public static class Motion
     public static bool Reduced => SessionHost.Instance?.Settings.ReduceMotion ?? false;
 
     /// <summary>Only the afterimage moves. The board can replace or retarget its card immediately.</summary>
-    public static void CardAfterimage(Control layer, Control target, CardMotionKind kind, bool towardsTop)
+    public static Control CardAfterimage(Control layer, Control target, CardMotionKind kind, bool towardsTop)
     {
-        var (mark, ink, offset, endScale) = kind switch
+        var (ink, offset, endScale) = kind switch
         {
-            CardMotionKind.Attack => ("attack", Tokens.Ember,
+            CardMotionKind.Attack => (Tokens.Ember,
                 (towardsTop ? Vector2.Up : Vector2.Down) * Tokens.AttackReach, Vector2.One),
-            CardMotionKind.ToGraveyard => ("death", Tokens.GraveyardCueInk, Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
-            CardMotionKind.Exile => ("exile", Tokens.ExileCueInk, Vector2.Zero, Tokens.ExileCueScale),
+            CardMotionKind.ToGraveyard => (Tokens.GraveyardCueInk, Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
+            CardMotionKind.Exile => (Tokens.ExileCueInk, Vector2.Zero, Tokens.ExileCueScale),
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
         var transform = layer.GetGlobalTransform().AffineInverse() * target.GetGlobalTransform();
@@ -34,12 +34,48 @@ public static class Motion
             Mathf.RoundToInt(size.X * Tokens.CardCornerFraction)));
         if (target is CardNode card) card.PaintAfterimage(echo);
         layer.AddChild(echo);
-        Debug.MotionTrace.Mark(mark, echo);
         var tween = echo.CreateTween().SetParallel().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
         tween.TweenProperty(echo, "position", echo.Position + offset, Tokens.CardCueSeconds);
         tween.TweenProperty(echo, "scale", endScale, Tokens.CardCueSeconds);
         tween.TweenProperty(echo, "modulate:a", 0f, Tokens.CardCueSeconds).SetEase(Tween.EaseType.In);
         tween.Chain().TweenCallback(Callable.From(echo.QueueFree));
+        return echo;
+    }
+
+    /// <summary>Two plain backs separate at the library edge and square in place.</summary>
+    public static Control ShuffleEdges(Control target)
+    {
+        var pair = new Control { MouseFilter = Control.MouseFilterEnum.Ignore };
+        // The readout is a label, so its own layout carries the decoration with it.
+        target.AddChild(pair);
+        pair.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight);
+        pair.OffsetLeft = pair.OffsetRight = -12;
+        pair.OffsetTop = pair.OffsetBottom = -10;
+        var rear = AddBack();
+        var front = AddBack();
+        Update(0f);
+        var tween = pair.CreateTween();
+        tween.TweenMethod(Callable.From<float>(Update), 0f, 1f, Tokens.ShuffleCueSeconds);
+        tween.TweenCallback(Callable.From(pair.QueueFree));
+        return front;
+
+        void Update(float progress)
+        {
+            var phase = progress < 1f / 3 ? progress * 3 : (1 - progress) * 1.5f;
+            var separation = new Vector2(6, -3) * Mathf.Sin(phase * Mathf.Pi / 2);
+            rear.Position = -separation;
+            front.Position = separation;
+            pair.Modulate = pair.Modulate with { A = 1 - progress * progress };
+        }
+
+        Panel AddBack()
+        {
+            var back = new Panel { Size = new Vector2(14, 20), MouseFilter = Control.MouseFilterEnum.Ignore };
+            back.AddThemeStyleboxOverride("panel", NightglassTheme.Box(
+                Tokens.ShuffleCueInk with { A = 0.12f }, Tokens.ShuffleCueInk, Tokens.RingWidth, 3));
+            pair.AddChild(back);
+            return back;
+        }
     }
 
     /// <summary>Scale-and-fade in: <paramref name="panel"/> grows from <see cref="Tokens.ModalStartScale"/>

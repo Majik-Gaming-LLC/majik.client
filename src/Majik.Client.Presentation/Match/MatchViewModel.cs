@@ -103,6 +103,11 @@ public sealed class MatchViewModel
     /// <summary>Events drained by the most recent pump that changed something (animation cues).</summary>
     public IReadOnlyList<EventDto> LastEvents { get; private set; } = [];
 
+    private readonly CardMotionCues _cardCues = new();
+
+    /// <summary>Shared motion and sound decisions for the batch in <see cref="LastEvents"/>.</summary>
+    public IReadOnlyList<CardMotionCue> LastCardCues { get; private set; } = [];
+
     /// <summary>Raised on the owner thread, at most once per <see cref="Pump"/> (and once when a
     /// submit result is applied on the owner thread), whenever any property may have changed.</summary>
     public event Action? Changed;
@@ -162,6 +167,7 @@ public sealed class MatchViewModel
                 Reveals.Add(e, ViewerId);
             }
             LastEvents = events;
+            LastCardCues = _cardCues.Consume(events);
         }
         changed |= _log.ExplainLosses();
         // The snapshot is exact at a prompt (and may lag the events between prompts).
@@ -170,6 +176,7 @@ public sealed class MatchViewModel
         if (events == null && changed)
         {
             LastEvents = [];
+            LastCardCues = [];
         }
         if (changed) Changed?.Invoke();
     }

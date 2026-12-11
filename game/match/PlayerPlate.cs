@@ -105,6 +105,10 @@ public partial class PlayerPlate : VBoxContainer
     /// <summary>Where the library is on this plate: its tile, or its line in a Commander game.</summary>
     public Control LibraryButton => _library.Visible ? _library : _libraryLine;
 
+    /// <summary>The edge of the library readout, or the seat caption on a compact plate.</summary>
+    public Control ShuffleAnchor => _libraryCount.IsVisibleInTree() ? _libraryCount
+        : _libraryLine.IsVisibleInTree() ? _libraryLine : _name;
+
     /// <summary>The room the commander card is drawn in, or null while the plate shows no command zone.</summary>
     public Control? CommandArea => _command.IsVisibleInTree() ? _command.CardArea : null;
 

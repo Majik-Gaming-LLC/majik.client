@@ -30,7 +30,7 @@ anywhere (nothing is installed) and run `Majik.exe`. The build is not signed, so
   list with the commander in its sideboard; otherwise choose Commander and click the legendary card
   that is the commander (two make a pair). The deck is checked as you go, and each problem names its
   card. Commander games cannot be started yet.
-- **Settings** (main menu): reduce motion, pay mana automatically, download card images, clear the
+- **Settings** (main menu): reduce motion, mute all sound, pay mana automatically, download card images, clear the
   image cache. Window mode, full control, phase stops and your online name are
   kept as well. They live in `settings.cfg` in the Godot user folder.
 - **Keys**: Space is the big button (pass, attack, confirm), Esc cancels or closes, L hides or

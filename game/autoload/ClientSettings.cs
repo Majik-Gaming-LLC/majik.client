@@ -10,6 +10,7 @@ public sealed class ClientSettings
 
     /// <summary>No tweens or glow pulses; state changes snap.</summary>
     public bool ReduceMotion { get; set; }
+    public bool MasterMuted { get; set; }
 
     /// <summary>Answer every pay-mana prompt with the engine's auto-payment.</summary>
     public bool AutoPayMana { get; set; } = true;
@@ -39,6 +40,7 @@ public sealed class ClientSettings
         var cfg = new ConfigFile();
         if (cfg.Load(Path) != Error.Ok) return s;
         s.ReduceMotion = (bool)cfg.GetValue("display", "reduce_motion", false);
+        s.MasterMuted = (bool)cfg.GetValue("audio", "master_muted", false);
         s.AutoPayMana = (bool)cfg.GetValue("play", "auto_pay_mana", true);
         s.DownloadImages = (bool)cfg.GetValue("images", "download", true);
         s.FullControl = (bool)cfg.GetValue("play", "full_control", false);
@@ -58,6 +60,7 @@ public sealed class ClientSettings
     {
         var cfg = new ConfigFile();
         cfg.SetValue("display", "reduce_motion", ReduceMotion);
+        cfg.SetValue("audio", "master_muted", MasterMuted);
         cfg.SetValue("play", "auto_pay_mana", AutoPayMana);
         cfg.SetValue("images", "download", DownloadImages);
         cfg.SetValue("play", "full_control", FullControl);

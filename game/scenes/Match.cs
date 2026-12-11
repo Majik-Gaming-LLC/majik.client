@@ -151,6 +151,7 @@ public partial class Match : Control
             return;
         }
         Vm = vm;
+        SessionHost.Instance.CueAudio.Prepare();
         Build();
         _controller = new WaitingController(this);
         Reveal = new RevealNoticeLayer(this);
@@ -161,7 +162,11 @@ public partial class Match : Control
 
     public override void _ExitTree()
     {
-        if (Vm != null) Vm.Changed -= OnChanged;
+        if (Vm != null)
+        {
+            Vm.Changed -= OnChanged;
+            SessionHost.Instance.CueAudio.Stop();
+        }
         GetViewport().GuiFocusChanged -= KeepFocusInModal;
     }
 
@@ -606,7 +611,7 @@ public partial class Match : Control
             _shownEvents = Vm.LastEvents;
             Cue(_shownEvents);
             ShowDamage(_shownEvents);
-            ShowCardMotion(_shownEvents);
+            PresentCardCues(Vm.LastCardCues);
         }
         Redraw();
         Reveal.Sync();
@@ -658,30 +663,61 @@ public partial class Match : Control
     private Control _cueLayer = null!;
     private IReadOnlyList<Majik.Core.Api.Dtos.EventDto>? _shownEvents;
 
-    private void ShowCardMotion(IReadOnlyList<Majik.Core.Api.Dtos.EventDto> events)
+    private void PresentCardCues(IReadOnlyList<CardMotionCue> cues)
     {
-        var cues = CardMotionCues.From(events, Settings.ReduceMotion);
         if (cues.Count == 0) return;
+        var playback = SessionHost.Instance.CueAudio.Playback;
         var drawn = new HashSet<(CardMotionKind, Control)>();
         foreach (var cue in cues)
+            CardCuePlayback.Present(cue, Settings.ReduceMotion, Settings.MasterMuted, StartMotion, playback);
+
+        bool StartMotion(CardMotionCue cue)
         {
+            Control? subject = null;
+            foreach (var member in cue.Members)
+            {
+                var target = CueAnchor(cue.Kind, member);
+                if (target == null || !target.IsVisibleInTree()) continue;
+                if (cue.Kind == CardMotionKind.Shuffle)
+                    subject = Motion.ShuffleEdges(target);
+                else if (drawn.Add((cue.Kind, target)))
+                {
+                    var echo = Motion.CardAfterimage(_cueLayer, target, cue.Kind, member.Player == Vm.View.ViewerId);
+                    subject ??= echo;
+                }
+            }
+            if (subject == null) return false;
+            var mark = cue.Kind switch
+            {
+                CardMotionKind.Attack => "attack",
+                CardMotionKind.ToGraveyard => "death",
+                CardMotionKind.Exile => "exile",
+                CardMotionKind.Shuffle => "shuffle",
+                _ => throw new ArgumentOutOfRangeException(nameof(cue)),
+            };
+            Debug.MotionTrace.Mark(mark, subject, $"{cue.Onset} · {cue.Identity.Origin} {cue.Identity.Number} · {cue.Members.Count} member(s)");
+            return true;
+        }
+
+        Control? CueAnchor(CardMotionKind kind, CardMotionMember member)
+        {
+            var plate = member.Player is Guid player ? PlateOf(player) : null;
+            if (kind == CardMotionKind.Shuffle)
+                return plate?.ShuffleAnchor;
+
             // Read the board before the new snapshot is laid out. A hidden or off-table card
             // uses its destination pile (or the compact seat's life ring). No face is inferred.
-            Control? target = cue.Card is Guid id ? Board.NodeOf(id) : null;
-            if (target is not CardNode { } source || !source.IsVisibleInTree() || !MatchesZone(source.Zone, cue.From))
+            if (member.Card is Guid id && Board.NodeOf(id) is CardNode source
+                && source.IsVisibleInTree() && MatchesZone(source.Zone, member.From))
+                return source;
+            if (plate == null) return null;
+            var target = kind switch
             {
-                var plate = cue.Player is Guid player ? PlateOf(player) : null;
-                if (plate == null) continue;
-                target = cue.Kind switch
-                {
-                    CardMotionKind.ToGraveyard => plate.GraveButton,
-                    CardMotionKind.Exile => plate.ExileButton,
-                    _ => plate.LifeRing,
-                };
-                if (!target.IsVisibleInTree()) target = plate.LifeRing;
-            }
-            if (target.IsVisibleInTree() && drawn.Add((cue.Kind, target)))
-                Motion.CardAfterimage(_cueLayer, target, cue.Kind, cue.Player == Vm.View.ViewerId);
+                CardMotionKind.ToGraveyard => plate.GraveButton,
+                CardMotionKind.Exile => plate.ExileButton,
+                _ => plate.LifeRing,
+            };
+            return target.IsVisibleInTree() ? target : plate.LifeRing;
         }
     }
 

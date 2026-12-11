@@ -1,35 +1,36 @@
 using System.Text.Json;
 using Majik.Client.Presentation.Match;
+using Majik.Client.Session;
+using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 
 namespace Majik.Client.Presentation.Tests;
 
 public class CardMotionCuesTests
 {
-    private static EventDto E(string type, object payload) =>
-        new(Guid.NewGuid(), type, DateTime.UnixEpoch, JsonSerializer.SerializeToElement(payload), 1);
+    private static EventDto E(long sequence, string type, object payload) =>
+        new(Guid.NewGuid(), type, DateTime.UnixEpoch, JsonSerializer.SerializeToElement(payload), sequence);
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void DeclarationAndWrathUseOneBatch(bool reduceMotion)
+    [Fact]
+    public void DeclarationAndWrathKeepGroupedMembersAndSeparateOnsets()
     {
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         var player = Guid.NewGuid();
-        var cues = CardMotionCues.From([
-            E("AttackersDeclaredEvent", new { attackingPlayerId = player, attackers = new[] { new { attackerId = first }, new { attackerId = second } } }),
-            E("PermanentSacrificedEvent", new { cardId = first }),
-            E("CardMovedEvent", new { cardId = first, ownerId = player, from = "Battlefield", to = "Graveyard" }),
-            E("CardMovedEvent", new { cardId = second, ownerId = player, from = "Battlefield", to = "Graveyard" }),
-        ], reduceMotion);
+        var cues = new CardMotionCues().Consume([
+            E(4, "AttackersDeclaredEvent", new { attackingPlayerId = player, attackers = new[] { new { attackerId = first }, new { attackerId = second } } }),
+            E(5, "PermanentSacrificedEvent", new { cardId = first }),
+            E(6, "CardMovedEvent", new { cardId = first, ownerId = player, from = "Battlefield", to = "Graveyard" }),
+            E(7, "CardMovedEvent", new { cardId = second, ownerId = player, from = "Battlefield", to = "Graveyard" }),
+        ]);
 
-        if (reduceMotion) cues.Should().BeEmpty();
-        else cues.Should().Equal(
-            new CardMotionCue(CardMotionKind.Attack, first, player, "Battlefield"),
-            new CardMotionCue(CardMotionKind.Attack, second, player, "Battlefield"),
-            new CardMotionCue(CardMotionKind.ToGraveyard, first, player, "Battlefield"),
-            new CardMotionCue(CardMotionKind.ToGraveyard, second, player, "Battlefield"));
+        cues.Select(c => (c.Identity, c.Kind, c.Onset, c.Sound)).Should().Equal(
+            (new CueIdentity(CueOrigin.Event, 4), CardMotionKind.Attack, CardCueOnset.FirstStroke, null),
+            (new CueIdentity(CueOrigin.Event, 6), CardMotionKind.ToGraveyard, CardCueOnset.FirstDrop, null));
+        cues[0].Members.Should().Equal(new CardMotionMember(4, first, player, "Battlefield"),
+            new CardMotionMember(4, second, player, "Battlefield"));
+        cues[1].Members.Should().Equal(new CardMotionMember(6, first, player, "Battlefield"),
+            new CardMotionMember(7, second, player, "Battlefield"));
     }
 
     [Theory]
@@ -44,26 +45,153 @@ public class CardMotionCuesTests
     {
         var card = Guid.NewGuid();
         var player = Guid.NewGuid();
-        EventDto[] batch = [
-            E("CardMovedEvent", new { cardId = card, ownerId = player, from, to = "Exile" }),
-            E("CardMovedEvent", new { ownerId = player, hidden = true, from, to = "Exile" }),
-        ];
-
-        CardMotionCues.From(batch, false).Should().Equal(
-            new CardMotionCue(CardMotionKind.Exile, card, player, from),
-            new CardMotionCue(CardMotionKind.Exile, null, player, from));
-        CardMotionCues.From(batch, true).Should().BeEmpty();
+        var cue = new CardMotionCues().Consume([
+            E(8, "CardMovedEvent", new { cardId = card, ownerId = player, from, to = "Exile" }),
+            E(9, "CardMovedEvent", new { ownerId = player, hidden = true, from, to = "Exile" }),
+        ]).Should().ContainSingle().Subject;
+        cue.Kind.Should().Be(CardMotionKind.Exile);
+        cue.Onset.Should().Be(CardCueOnset.FirstFold);
+        cue.Sound.Should().BeNull();
+        cue.Members.Should().Equal(new CardMotionMember(8, card, player, from),
+            new CardMotionMember(9, null, player, from));
     }
 
     [Fact]
     public void BounceDiscardReturnAndAnEmptyDeclarationGiveNoCue()
     {
         var cardId = Guid.NewGuid();
-        CardMotionCues.From([
-            E("CardMovedEvent", new { cardId, from = "Battlefield", to = "Hand" }),
-            E("CardMovedEvent", new { cardId, from = "Hand", to = "Graveyard" }),
-            E("CardMovedEvent", new { cardId, from = "Exile", to = "Battlefield" }),
-            E("AttackersDeclaredEvent", new { attackers = Array.Empty<object>() }),
-        ], false).Should().BeEmpty();
+        new CardMotionCues().Consume([
+            E(1, "CardMovedEvent", new { cardId, from = "Battlefield", to = "Hand" }),
+            E(2, "CardMovedEvent", new { cardId, from = "Hand", to = "Graveyard" }),
+            E(3, "CardMovedEvent", new { cardId, from = "Exile", to = "Battlefield" }),
+            E(4, "AttackersDeclaredEvent", new { attackers = Array.Empty<object>() }),
+        ]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ShufflesUseOnlyThePublicSeatAndSelectTheEarliestRiffle()
+    {
+        var me = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var classifier = new CardMotionCues();
+        var first = E(10, "LibraryShuffledEvent", new { playerId = me, cardCount = 2, reason = "Search" });
+        var second = E(11, "LibraryShuffledEvent", new { playerId = other, cardCount = 94, reason = "Mulligan" });
+        var cues = classifier.Consume([
+            E(9, "LibraryShuffledEvent", new { hidden = true }), second, first, first,
+            E(12, "UnknownEvent", new { }),
+        ]);
+
+        cues.Select(c => (c.Identity.Number, c.Kind, c.Onset, c.Sound)).Should().Equal(
+            (10L, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates, CardCueSound.Riffle),
+            (11L, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates, null));
+        cues[0].Members.Should().Equal(new CardMotionMember(10, null, me, "Library"));
+        cues[1].Members.Should().Equal(new CardMotionMember(11, null, other, "Library"));
+        classifier.Consume([first, second, E(12, "LibraryShuffledEvent", new { playerId = me })]).Should().BeEmpty();
+        classifier.Consume([E(13, "LibraryShuffledEvent", new { playerId = me })])
+            .Should().ContainSingle().Which.Sound.Should().Be(CardCueSound.Riffle);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, CardCueOnset.FirstEdgeSeparates)]
+    [InlineData(true, true, false, CardCueOnset.BoardUpdate)]
+    [InlineData(false, false, false, CardCueOnset.BoardUpdate)]
+    [InlineData(false, true, true, null)]
+    [InlineData(true, true, true, null)]
+    public void PlaybackAndMotionShareOneBeat(bool reduced, bool anchor, bool muted, CardCueOnset? audibleOnset)
+    {
+        var classifier = new CardMotionCues();
+        var shuffle = E(15, "LibraryShuffledEvent", new { playerId = Guid.NewGuid() });
+        var cue = classifier.Consume([shuffle]).Should().ContainSingle().Subject;
+        var playback = new RecordingPlayback();
+        var motionAttempts = 0;
+        CardCuePlayback.Present(cue, reduced, muted, motion =>
+        {
+            motion.Should().BeSameAs(cue);
+            playback.Cues.Should().BeEmpty();
+            motionAttempts++;
+            return anchor;
+        }, playback);
+
+        motionAttempts.Should().Be(reduced ? 0 : 1);
+        if (audibleOnset is { } onset)
+            playback.Cues.Should().Equal(new CardCuePlayback(cue.Identity, onset, CardCueSound.Riffle));
+        else
+            playback.Cues.Should().BeEmpty();
+        // Unmuting or getting an anchor on a redraw cannot replay what was already consumed.
+        classifier.Consume([shuffle]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void HeadlessConsumesTheSameDecisionAndNeverReplaysItOnAnotherSink()
+    {
+        var classifier = new CardMotionCues();
+        var shuffle = E(1, "LibraryShuffledEvent", new { playerId = Guid.NewGuid() });
+        var cue = classifier.Consume([shuffle]).Should().ContainSingle().Subject;
+        CardCuePlayback.Present(cue, true, false, _ => throw new InvalidOperationException(),
+            SilentCardCuePlayback.Instance);
+        classifier.Consume([shuffle]).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task TwoFilteredGuestSeatsSeeTheSamePublicShufflesWithDifferentPrivateHands()
+    {
+        var decks = BuiltInDecks.CommanderNames;
+        await using var host = GameHost.Start(new GameHostOptions([
+            new("Host", decks[0]), new("Guest A", decks[0]), new("Guest B", decks[1]),
+        ], 13, FirstSeat: 0) { Format = MatchFormat.Commander });
+        var first = host.SessionFor(1);
+        var second = host.SessionFor(2);
+        using var opening = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        async Task<List<EventDto>> UntilMulligan(IGameSession session)
+        {
+            var events = new List<EventDto>();
+            while (true)
+            {
+                if (!session.TryDequeue(out var message))
+                    await Task.Delay(10, opening.Token);
+                else if (message is EventMessage e)
+                    events.Add(e.Event);
+                else if (message is PromptMessage p)
+                {
+                    p.Prompt.ExpectedKinds.Should().Contain(nameof(MulliganCommand));
+                    return events;
+                }
+            }
+        }
+
+        // All libraries are shuffled first, then opening hands are dealt seat by seat.
+        var hostSeat = host.SessionFor(0);
+        await UntilMulligan(hostSeat);
+        (await hostSeat.SubmitAsync(new MulliganCommand(Keep: true))).Accepted.Should().BeTrue();
+        var a = await UntilMulligan(first);
+        (await first.SubmitAsync(new MulliganCommand(Keep: true))).Accepted.Should().BeTrue();
+        var b = await UntilMulligan(second);
+
+        static IEnumerable<string> Hand(IGameSession session) => session.GetState()!.Players
+            .Single(p => p.Id == session.ViewerId).Hand.Cards.Select(c => c.Name);
+        Hand(first).Should().HaveCount(7).And.NotEqual(Hand(second));
+        Hand(second).Should().HaveCount(7);
+        a.Where(e => e.Type == "LibraryShuffledEvent").Should().HaveCount(3);
+        b.Where(e => e.Type == "LibraryShuffledEvent").Should().HaveCount(3);
+        var firstCues = new CardMotionCues().Consume(a);
+        var secondCues = new CardMotionCues().Consume(b);
+        firstCues.Should().BeEquivalentTo(secondCues, options => options.WithStrictOrdering());
+
+        static List<CardCuePlayback> Hear(IReadOnlyList<CardMotionCue> cues)
+        {
+            var playback = new RecordingPlayback();
+            foreach (var cue in cues) CardCuePlayback.Present(cue, true, false, _ => false, playback);
+            return playback.Cues;
+        }
+
+        var heard = Hear(firstCues);
+        heard.Should().ContainSingle().Which.Sound.Should().Be(CardCueSound.Riffle);
+        Hear(secondCues).Should().Equal(heard);
+    }
+
+    private sealed class RecordingPlayback : ICardCuePlayback
+    {
+        public List<CardCuePlayback> Cues { get; } = [];
+        public void Play(CardCuePlayback cue) => Cues.Add(cue);
     }
 }
