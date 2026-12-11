@@ -322,7 +322,7 @@ public partial class CueBenchmark(bool effects) : Node
             "Changing the displayed seat left the previous seat's card on screen.");
         match.ShowPlayer(other.Id);
 
-        // Twelve pile faces and the choice prompt's preview node are allocated at most.
+        // Six visible pile faces and the choice prompt's preview node are allocated at most.
         await Verify("wipe", wipe, choice, () =>
         {
             Require(originals.Values.All(node => !IsInstanceValid(node) || (node.Leaving && !node.IsVisibleInTree()
@@ -331,8 +331,16 @@ public partial class CueBenchmark(bool effects) : Node
                 && match.Vm.CurrentPrompt is YesNoPrompt, "The board or prompt was stale on the wipe's first frame.");
             Require(match.Seats(match.Vm.View).All(pair => pair.Plate.GraveButton.Count == 25),
                 "A pile's count was stale on the wipe's first frame.");
-        }, (13, 12, 12), moves.Select(move => Event("CardMovedEvent", move)).ToArray());
+        }, (7, 12, 6), moves.Select(move => Event("CardMovedEvent", move)).ToArray());
 
+        var compact = match.Seats(match.Vm.View).First(pair => pair.Plate.Compact);
+        Require(!compact.Plate.GraveButton.IsVisibleInTree(), "The compact pile fixture was visible.");
+        match.ShowPlayer(compact.Player.Id);
+        var grave = match.PlateOf(compact.Player.Id)!.GraveButton;
+        Require(grave.IsVisibleInTree() && grave.FindChildren("*", "Control", true, false).OfType<CardNode>()
+            .Where(card => card.IsVisibleInTree()).Select(card => card.Key)
+            .SequenceEqual(compact.Player.Graveyard.TakeLast(3).Select(card => card.InstanceId)),
+            "A newly visible pile did not show the current top cards immediately.");
         session.Show(state, priority);
         await Frames(16);
         var previousMatch = match.Board.NodeOf(first.InstanceId)!;

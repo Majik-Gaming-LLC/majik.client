@@ -24,6 +24,8 @@ public partial class ZonePile : Button
     private readonly Dictionary<(Guid Id, int MaskedSlot), Control> _top = new();
     private readonly List<Control> _ordered = [];
     private (int Lit, bool Choose)? _look;
+    private IReadOnlyList<CardView> _cards = [];
+    private ICardInfoService? _info;
 
     internal static int Layouts { get; private set; }
 
@@ -51,6 +53,7 @@ public partial class ZonePile : Button
         _badge.Position = new Vector2(-Tokens.ZoneBadge + 4, -6);
         AddChild(_badge);
         Resized += Arrange;
+        VisibilityChanged += RefreshVisibleCards;
     }
 
     /// <summary>"Grave" or "Exile".</summary>
@@ -72,7 +75,9 @@ public partial class ZonePile : Button
             Disabled = Count == 0;
             _caption.Text = $"{Title} {Count}";
         }
-        UpdateCards(cards, info);
+        _cards = cards;
+        _info = info;
+        RefreshVisibleCards();
         if (_look == (lit, choose) && !countChanged) return;
         _look = (lit, choose);
         ThemeTypeVariation = lit == 0 ? V.Zone : choose ? V.ZoneTarget : V.ZoneLit;
@@ -84,6 +89,15 @@ public partial class ZonePile : Button
         TooltipText = lit == 0 ? (Count == 0 ? "" : "Click to look through it")
             : choose ? $"{lit} card{(lit == 1 ? "" : "s")} you can choose from here"
             : $"{lit} card{(lit == 1 ? "" : "s")} you can cast from here";
+    }
+
+    public override void _Ready() => RefreshVisibleCards();
+
+    // A compact seat hides its unlit piles. Keep the latest projection, and reconcile
+    // its three display tiles synchronously when the pile becomes visible again.
+    private void RefreshVisibleCards()
+    {
+        if (IsVisibleInTree()) UpdateCards(_cards, _info);
     }
 
     private void UpdateCards(IReadOnlyList<CardView> cards, ICardInfoService? info)

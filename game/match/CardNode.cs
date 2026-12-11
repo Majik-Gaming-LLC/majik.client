@@ -905,7 +905,6 @@ public partial class CardNode : Control
     {
         // Deferred: a node cannot move its children while it is entering the tree.
         if (!_preview) CallDeferred(MethodName.EnterBaked);
-        if (SessionHost.Instance?.Settings is { } settings) settings.ReduceMotionChanged += RefreshMotion;
     }
 
     public override void _Notification(int what)
@@ -919,6 +918,8 @@ public partial class CardNode : Control
             MarkFaceDirty();
         }
     }
+
+    internal static void RefreshMotionIn(SceneTree tree) => tree.CallGroup(FacesGroup, MethodName.RefreshMotion);
 
     private void RefreshMotion()
     {
@@ -935,7 +936,6 @@ public partial class CardNode : Control
 
     public override void _ExitTree()
     {
-        if (SessionHost.Instance?.Settings is { } settings) settings.ReduceMotionChanged -= RefreshMotion;
         CancelBake();
         if (_retirement != null)
         {
