@@ -40,4 +40,6 @@ All are mono 16-bit PCM at 48 kHz. Their integrated loudness has not been measur
 From the repository root, run `python tools/audio/prepare-cues.py` to render or
 `python tools/audio/prepare-cues.py --check` to verify the committed WAVs byte for byte.
 The script needs numpy and soundfile and was verified with CPython 3.14.7, numpy 2.5.5,
-soundfile 0.14.0 and libsndfile 1.2.2.
+soundfile 0.14.0 and libsndfile 1.2.2. That holds on Windows, where the
+approved files were made. With the same versions on Linux, one sample each in `prompt.wav` and
+`result.wav` rounds one 16-bit step differently, so CI (Linux) does not run this check.
