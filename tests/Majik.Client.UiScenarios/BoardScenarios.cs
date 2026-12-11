@@ -472,6 +472,54 @@ public sealed class BoardScenarios(ClientProcess client, ITestOutputHelper outpu
     }
 
     [UiScenarioFact]
+    public void DamageDivision_TransferALargeAmountToTheLastRow_AndCorrectAfterRefusal()
+    {
+        using var app = Launch(On("combat-damage-many-recipients") with { Size = "1024x640" });
+        app.Texts.Should().Contain(t => t.Contains("too little to a blocker", StringComparison.Ordinal));
+        var amounts = app.Nodes().Where(n => n.Tag?.StartsWith("value:", StringComparison.Ordinal) == true).ToArray();
+        amounts.Should().HaveCount(12);
+        var first = app.Modal.Row(amounts[0].Tag!);
+        var last = app.Modal.Row(amounts[^1].Tag!);
+        first.Click();
+        app.Type("0", replace: true);
+        app.Texts.Should().Contain("120000 left to assign.");
+        app.Modal.Button("Deal damage").Should().BeDisabled();
+        last.Focus();
+        app.Type("120001", replace: true);
+        app.Modal.Button("Deal damage").Should().BeDisabled();
+        app.Type("120000", replace: true);
+        app.Modal.Button("Deal damage").Should().BeEnabled();
+        app.Layout.ShouldBeClean();
+
+        app.Call("refuse-next", new System.Text.Json.Nodes.JsonObject { ["reason"] = "The blocker needs lethal damage." });
+        app.Modal.Button("Deal damage").Focus();
+        app.Keyboard.Enter();
+        app.WaitUntilIdle();
+        app.Texts.Should().Contain(t => t.Contains("The blocker needs lethal damage.", StringComparison.Ordinal));
+        last.Focus();
+        app.Type("119999", replace: true);
+        first.Focus();
+        app.Type("1", replace: true);
+        app.Modal.Button("Deal damage").Click();
+        app.State.Commands.Should().HaveCount(2);
+        app.State.Commands[0].Should().Contain($"{amounts[0].Tag![6..]}=0").And.Contain($"{amounts[^1].Tag![6..]}=120000");
+        app.State.Commands[1].Should().Contain($"{amounts[0].Tag![6..]}=1").And.Contain($"{amounts[^1].Tag![6..]}=119999");
+    }
+
+    [UiScenarioFact]
+    public void DamageDivision_AutomatedDriverUsesTheAmountFieldsWithMouseAndKeyboard()
+    {
+        using var app = Launch(On("combat-damage-many-recipients") with { Size = "1024x640" });
+        foreach (var input in new[] { "mouse", "keyboard" })
+        {
+            app.Call("board", new System.Text.Json.Nodes.JsonObject { ["name"] = "combat-damage-many-recipients" });
+            var last = app.Nodes().Last(n => n.Tag?.StartsWith("value:", StringComparison.Ordinal) == true).Tag!;
+            app.Call("drive-damage-division", new System.Text.Json.Nodes.JsonObject { ["recipient"] = 11, ["input"] = input });
+            app.State.Commands.Should().ContainSingle().Which.Should().Contain($"{last[6..]}=120000");
+        }
+    }
+
+    [UiScenarioFact]
     public void OrderTwoTriggers()
     {
         using var app = Launch(On(Boards.OrderTriggers));

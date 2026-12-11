@@ -321,6 +321,28 @@ public class InteractionTests
     }
 
     [Fact]
+    public void DamageSplit_CanEnterLargeAmountsAcrossReorderedRecipientIds()
+    {
+        var blocker = Guid.NewGuid();
+        var defender = Guid.NewGuid();
+        var old = new DamageSplit(new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Source", int.MaxValue,
+            [new DamageDivisionTarget(blocker, "Creature", 0, int.MaxValue), new DamageDivisionTarget(defender, "Player", 0, 0)]));
+
+        var player = Guid.NewGuid();
+        var reopened = new DamageSplit(new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Source", int.MaxValue,
+            [new DamageDivisionTarget(player, "Player", 0, 0), new DamageDivisionTarget(blocker, "Creature", 1, int.MaxValue)]));
+        reopened.TrySetAmount(0, int.MaxValue - 1).Should().BeTrue();
+        reopened.Remaining.Should().Be(1L - int.MaxValue);
+        reopened.CanConfirm.Should().BeFalse();
+        reopened.TrySetAmount(1, 0).Should().BeFalse();
+        reopened.TrySetAmount(1, 1).Should().BeTrue();
+        reopened.CanConfirm.Should().BeTrue();
+        reopened.Command().Should().BeOfType<ChooseDamageDivisionCommand>().Which.Allocations.Should().Equal(
+            new DamageDivisionAllocationDto(player, int.MaxValue - 1), new DamageDivisionAllocationDto(blocker, 1));
+        old.Amounts.Should().Equal(int.MaxValue, 0);
+    }
+
+    [Fact]
     public void NumberEntry_Clamps()
     {
         var x = new NumberEntry(1, 3);

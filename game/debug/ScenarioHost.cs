@@ -174,6 +174,7 @@ public partial class ScenarioHost : Node
         public Control? Target { get; set; }
         public ScreenNode? Node { get; set; }
         public Vector2 At { get; set; }
+        public UiDriver? Driver { get; set; }
     }
 
     private MatchScreen? Match => GetTree().CurrentScene is MatchScreen { Result: null } match ? match : null;
@@ -205,6 +206,7 @@ public partial class ScenarioHost : Node
         "board" => Board(op),
         "decks" => Decks(op),
         "type" => Type(op),
+        "drive-damage-division" => DriveDamageDivision(op),
         "texts" => Ok(Texts()),
         "refuse-next" => RefuseNext(op),
         "search-again" => SearchAgain(),
@@ -264,14 +266,14 @@ public partial class ScenarioHost : Node
         var text = (string?)op.Req["text"] ?? throw new ArgumentException("text is required");
         if (op.Stage == 0)
         {
-            if (GetViewport().GuiGetFocusOwner() is not TextEdit box) return Fail("no text box has the focus");
-            if ((bool?)op.Req["replace"] ?? false) box.SelectAll();
-            foreach (var c in text)
+            var box = GetViewport().GuiGetFocusOwner();
+            if (box is not TextEdit and not LineEdit) return Fail("no text box has the focus");
+            if ((bool?)op.Req["replace"] ?? false)
             {
-                if (c == '\n') { UiInput.Key(Key.Enter); continue; }
-                UiInput.Send(new InputEventKey { Pressed = true, Unicode = c });
-                UiInput.Send(new InputEventKey { Pressed = false, Unicode = c });
+                if (box is TextEdit multiLine) multiLine.SelectAll();
+                else UiInput.Key(Key.A, ctrl: true);
             }
+            UiInput.Type(text);
             Remember(_actions, $"type {text.Length} characters");
             op.Target = box;
             op.Stage = 1;
@@ -279,7 +281,7 @@ public partial class ScenarioHost : Node
             return null;
         }
         if (op.Frames < 3) return null;
-        var typed = ((TextEdit)op.Target!).Text;
+        var typed = op.Target is LineEdit line ? line.Text : ((TextEdit)op.Target!).Text;
         return typed == text ? Ok() : Fail($"the box holds \"{typed}\", not the typed text");
     }
 
@@ -333,9 +335,10 @@ public partial class ScenarioHost : Node
         var name = (string?)op.Req["name"] ?? throw new ArgumentException("name is required");
         if (op.Stage == 0)
         {
-            var scene = DemoBoards.Scenes(_demo.ViewerId, _demo.BotId).FirstOrDefault(s => s.Item1 == name);
+            var scenes = DemoBoards.Scenes(_demo.ViewerId, _demo.BotId, forScenario: true);
+            var scene = scenes.FirstOrDefault(s => s.Item1 == name);
             if (scene.Item1 == null)
-                return Fail($"no board '{name}'. Boards: {string.Join(", ", DemoBoards.Scenes(_demo.ViewerId, _demo.BotId).Select(s => s.Item1))}");
+                return Fail($"no board '{name}'. Boards: {string.Join(", ", scenes.Select(s => s.Item1))}");
             if (!_demoAttached)
             {
                 SessionHost.Instance.Attach(_demo, new LocalGameOptions("You", "Prowess", "Burn", 0));
@@ -375,6 +378,27 @@ public partial class ScenarioHost : Node
         _demo.RejectWith = (string?)op.Req["reason"] ?? "Refused.";
         _demo.RejectOnce = true;
         return Ok();
+    }
+
+    private JsonObject? DriveDamageDivision(Op op)
+    {
+        if (op.Driver == null)
+        {
+            if (Match is not { } match || match.Vm.CurrentPrompt is not DamageDivisionPrompt prompt)
+                return Fail("no damage division prompt");
+            var target = (int?)op.Req["recipient"] ?? 0;
+            if (target < 0 || target >= prompt.Targets.Count) return Fail("recipient index is outside the prompt");
+            var input = (string?)op.Req["input"] == "keyboard" ? DriveInput.Keyboard : DriveInput.Mouse;
+            op.Driver = new UiDriver(input, _ => null) { Strict = true };
+            AddChild(op.Driver);
+            var allocations = prompt.Targets.Select((t, i) =>
+                new DamageDivisionAllocationDto(t.TargetId, i == target ? prompt.TotalDamage : 0)).ToArray();
+            op.Driver.Drive(match, match.Vm, prompt, new ChooseDamageDivisionCommand(allocations), "scenario");
+            return null;
+        }
+        if (op.Driver.Busy) return null;
+        op.Driver.QueueFree();
+        return op.Driver.Failures.FirstOrDefault() is { } failure ? Fail(failure.Reason) : Ok();
     }
 
     // ── Reading the screen ────────────────────────────────────────────────
@@ -592,6 +616,9 @@ public partial class ScenarioHost : Node
             var role = primary ? "primary" : text is "Cancel" or "Close" or "Back" ? "cancel" : null;
             Add(b, ScreenNodeKind.Button, text, s => s with { Role = role });
         }
+        foreach (var field in All(GetTree().Root).OfType<LineEdit>()
+            .Where(f => f.IsVisibleInTree() && !Closing(f) && f.HasMeta(ModalController.AnswerMeta)))
+            Add(field, ScreenNodeKind.Row, field.Text, s => s with { Tag = field.GetMeta(ModalController.AnswerMeta).AsString() });
         return (nodes, controls);
     }
 

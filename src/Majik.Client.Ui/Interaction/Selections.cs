@@ -403,7 +403,7 @@ public sealed class DamageSplit
         if (withoutSuggestion == 0) return;
 
         // Older prompts leave the starting split to the client. Share the unassigned damage evenly.
-        var unassigned = Math.Max(Remaining, 0);
+        var unassigned = (int)Math.Max(Remaining, 0);
         var share = unassigned / withoutSuggestion;
         var remainder = unassigned % withoutSuggestion;
         for (var i = 0; i < _amounts.Length; i++)
@@ -414,8 +414,8 @@ public sealed class DamageSplit
     public DamageDivisionPrompt Prompt { get; }
     public IReadOnlyList<int> Amounts => _amounts;
     public int Total => Prompt.TotalDamage;
-    public int Assigned => _amounts.Sum();
-    public int Remaining => Total - Assigned;
+    public long Assigned => _amounts.Sum(amount => (long)amount);
+    public long Remaining => Total - Assigned;
 
     public bool CanIncrease(int i) => i >= 0 && i < _amounts.Length && Remaining > 0;
 
@@ -432,6 +432,13 @@ public sealed class DamageSplit
     {
         if (!CanDecrease(i)) return false;
         _amounts[i]--;
+        return true;
+    }
+
+    public bool TrySetAmount(int index, int amount)
+    {
+        if (index < 0 || index >= _amounts.Length || amount < Prompt.Targets[index].MinimumAmount || amount > Total) return false;
+        _amounts[index] = amount;
         return true;
     }
 

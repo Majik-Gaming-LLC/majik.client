@@ -434,14 +434,16 @@ public sealed class SimplePromptAnswerer
         && options.All(o => prompt.Candidates?.Any(c => c.InstanceId == o.Id
             && c.Zone is "Sideboard" or "Exile" or "Hand" or "Graveyard") == true);
 
-    // CR 601.2d — at least 1 to each target, the rest spread as evenly as possible, first targets first.
+    // Use the combat judge's suggested division. Spell prompts (CR 601.2d) default to an even split.
     private static ChooseDamageDivisionCommand DamageDivision(PromptDto prompt)
     {
         if (prompt.DamageDivisionView is not { Targets.Count: > 0 } view)
             throw new UnanswerablePromptException(prompt, "damage-division prompt without targets");
         var n = view.Targets.Count;
+        var hasSuggestion = view.Targets.All(t => t.SuggestedAmount.HasValue);
         var allocations = view.Targets
-            .Select((t, i) => new DamageDivisionAllocationDto(t.TargetId, view.TotalDamage / n + (i < view.TotalDamage % n ? 1 : 0)))
+            .Select((t, i) => new DamageDivisionAllocationDto(t.TargetId,
+                hasSuggestion ? t.SuggestedAmount!.Value : view.TotalDamage / n + (i < view.TotalDamage % n ? 1 : 0)))
             .ToList();
         return new ChooseDamageDivisionCommand(allocations);
     }

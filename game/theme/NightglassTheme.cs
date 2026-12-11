@@ -47,6 +47,7 @@ public static class NightglassTheme
         public const string Attack = "AttackButton";
         public const string Block = "BlockButton";
         public const string Secondary = "SecondaryButton";
+        public const string NumberStep = "NumberStepButton";
         public const string Off = "OffButton";
         public const string Stop = "StopToggle";
         public const string Zone = "ZoneButton";
@@ -165,6 +166,8 @@ public static class NightglassTheme
         Skin(t, "Button", Tokens.Buttons.Small, TextSoft, 12, 16, ui, CapHeightInter);
         Skin(t, V.Destructive, Tokens.Buttons.Destructive, TextSoft, 12, 16, ui, CapHeightInter);
         Skin(t, V.Secondary, Tokens.Buttons.Secondary, Text, 15, 22, ui, CapHeightInter);
+        t.SetTypeVariation(V.NumberStep, V.Secondary);
+        t.SetFontSize("font_size", V.NumberStep, Tokens.NumberStepFontSize);
         Skin(t, V.Off, Tokens.Buttons.Off, TextFaint, 15, 22, ui, CapHeightInter);
         Skin(t, V.Stop, Tokens.Buttons.Stop, TextMuted, 11, 12, ui, CapHeightInter, toggle: true);
         Skin(t, V.StopNowYours, Tokens.Buttons.StopNowYours, Gold, 11, 12, ui, CapHeightInter, toggle: true);

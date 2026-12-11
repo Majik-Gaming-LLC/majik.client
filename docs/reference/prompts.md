@@ -105,10 +105,11 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
 
 ## Combat, targets and card picks
 
-- Damage division uses the engine's suggested amounts and each recipient's minimum. The player can
-  move damage between rows and confirm when the full total is assigned. The engine judges whether
-  the division is legal. A reopened prompt shows the engine's label and starts from its new
-  suggestions. The prompt's player chooses, even for a source controlled by another seat.
+- Damage division uses the engine's suggested amounts and each recipient's minimum. Type amounts
+  or use the step buttons. The modal shows how much damage to add or remove and enables confirmation
+  when the full total is assigned. The engine judges whether the division is legal. A refusal
+  shows its reason and keeps the edits. A reopened prompt shows the engine's label or notice and
+  starts from its new suggestions. The prompt's player chooses, even for another seat's source.
 
 - Combat options (engine #3702, `Session.Prompts.CombatChecks`, `Ui.Interaction.AttackPlan` /
   `BlockPlan`, words in `CombatCopy`): attacks and blocks come only from `AttackOptions` / `BlockOptions`.

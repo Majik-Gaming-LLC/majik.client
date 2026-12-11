@@ -485,28 +485,16 @@ public sealed class NumberController : ModalController
         if (prompt is DamageDivisionPrompt d) _split = new DamageSplit(d);
     }
 
-    private static Control Stepper(string value, Action down, Action up, bool canDown, bool canUp, string tag = "")
+    private static Button StepButton(string text, string tip, Action pressed, string tag)
     {
-        var minus = Button("-", V.Secondary, down, 48).MinSize(56, 48);
-        var plus = Button("+", V.Secondary, up, 48).MinSize(56, 48);
-        minus.AddThemeFontSizeOverride("font_size", 24);
-        plus.AddThemeFontSizeOverride("font_size", 24);
-        minus.TooltipText = "One less";
-        plus.TooltipText = "One more";
-        minus.Disabled = !canDown;
-        plus.Disabled = !canUp;
-        var label = Label(value, V.NumeralBig, HorizontalAlignment.Center).MinSize(90, 0);
-        Tagged(minus, "minus" + tag);
-        Tagged(plus, "plus" + tag);
-        Tagged(label, "value" + tag);
-        var box = HBox(14, minus, label, plus);
-        box.Alignment = BoxContainer.AlignmentMode.Center;
-        return box;
+        var button = Button(text, V.NumberStep, pressed, Tokens.NumberStepHeight)
+            .MinSize(Tokens.NumberStepWidth, Tokens.NumberStepHeight).Tip(tip);
+        return Tagged(button, tag);
     }
 
     protected override void Build(ModalShell shell)
     {
-        shell.PanelWidth = 560;
+        shell.PanelWidth = Tokens.NumberModalWidth;
         if (_x != null)
         {
             var p = (ChooseXPrompt)Prompt;
@@ -515,50 +503,89 @@ public sealed class NumberController : ModalController
             var rules = casting is null ? null : Cards.PrintedSpell(casting)?.OracleText;
             var (text, info) = XCopy.For(p.Text, p.Max, casting, rules, View.You.Life);
             shell.Set("Choose X", text, info);
-            shell.Body.AddChild(Stepper(_x.Value.ToString(), () => { _x.Decrease(); Rebuild(); }, () => { _x.Increase(); Rebuild(); },
-                _x.Value > _x.Min, _x.Max is not int m || _x.Value < m));
+            var minus = StepButton("-", "One less", () => { _x.Decrease(); Rebuild(); }, "minus");
+            var plus = StepButton("+", "One more", () => { _x.Increase(); Rebuild(); }, "plus");
+            minus.Disabled = _x.Value <= _x.Min;
+            plus.Disabled = _x.Max is int m && _x.Value >= m;
+            var value = Tagged(Label(_x.Value.ToString(), V.NumeralBig, HorizontalAlignment.Center)
+                .MinSize(Tokens.NumberValueWidth, 0), "value");
+            var stepper = HBox(Tokens.NumberStepGap, minus, value, plus);
+            stepper.Alignment = BoxContainer.AlignmentMode.Center;
+            shell.Body.AddChild(stepper);
             shell.AddButton($"X = {_x.Value}", V.Primary, () => Submit(Intents.ChooseX(_x.Value)));
         }
-        else if (_split != null)
-        {
-            var d = (DamageDivisionPrompt)Prompt;
-            var spell = d.Raw.DamageDivisionView is { Combat: false } && !string.IsNullOrWhiteSpace(d.Raw.Label);
-            var allRequireOne = d.Targets.All(t => t.MinimumAmount == 1);
-            var minimum = allRequireOne ? "At least 1 to each. " : "";
-            shell.Set(spell ? d.SourceCardName : "Divide damage", d.Text, $"{minimum}{_split.Remaining} left to assign.");
-            var rows = DamageRows(shell, d.Targets.Count);
-            for (var i = 0; i < d.Targets.Count; i++)
-            {
-                var index = i;
-                var target = d.Targets[i];
-                var name = Label(target.Name, V.Heading, wrap: !allRequireOne).Expand(true, false);
-                Control recipient = !allRequireOne && target.MinimumAmount > 0
-                    ? VBox(4, name, Label($"Minimum {target.MinimumAmount}", V.Muted)).Expand(true, false)
-                    : name;
-                var row = HBox(12, recipient,
-                    Stepper(_split.Amounts[i].ToString(), () => { _split.Decrease(index); Rebuild(); }, () => { _split.Increase(index); Rebuild(); },
-                        _split.CanDecrease(i), _split.CanIncrease(i), $":{target.TargetId}"));
-                rows.AddChild(Panel(V.Info, row));
-            }
-            shell.AddButton("Deal damage", V.Primary, () => Submit(_split.Command())).Disabled = !_split.CanConfirm;
-        }
+        else if (_split != null) BuildDamage(shell, _split);
     }
 
-    private VBoxContainer DamageRows(ModalShell shell, int count)
+    private void BuildDamage(ModalShell shell, DamageSplit split)
     {
-        if (count <= Tokens.DamageRowsBeforeScroll) return shell.Body;
-        var previousScroll = _damageRowsScroll?.ScrollVertical ?? 0;
-        var rows = VBox(12).Expand(true, false);
-        _damageRowsScroll = new ScrollContainer
+        var prompt = split.Prompt;
+        var spell = prompt.Raw.DamageDivisionView is { Combat: false } && !string.IsNullOrWhiteSpace(prompt.Raw.Label);
+        var allRequireOne = prompt.Targets.All(t => t.MinimumAmount == 1);
+        var minimum = allRequireOne ? "At least 1 to each. " : "";
+        var rows = VBox(Tokens.DamageRowGap).Expand();
+        var editors = new List<(LineEdit Amount, Button Minus, Button Plus)>();
+        var valid = new bool[prompt.Targets.Count];
+        var confirm = shell.AddButton("Deal damage", V.Primary, () =>
         {
-            CustomMinimumSize = new Vector2(0, Tokens.DamageRowsScrollHeight),
-            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
-            FollowFocus = true,
-        };
-        _damageRowsScroll.AddChild(rows);
-        shell.Body.AddChild(_damageRowsScroll);
+            if (CanSubmit()) _ = Vm.Submit(split.Command(), prompt);
+        });
+        for (var i = 0; i < prompt.Targets.Count; i++)
+        {
+            var index = i;
+            var target = prompt.Targets[i];
+            var tag = $":{target.TargetId}";
+            var name = Label(target.Name, V.Heading, wrap: true).Expand();
+            Control recipient = !allRequireOne && target.MinimumAmount > 0
+                ? VBox(Tokens.DamageMinimumGap, name, Label($"Minimum {target.MinimumAmount}", V.Muted)).Expand()
+                : name;
+            var field = Tagged(new LineEdit
+            {
+                Text = split.Amounts[i].ToString(),
+                Alignment = HorizontalAlignment.Center,
+                SelectAllOnFocus = true,
+                TooltipText = $"Damage to {target.Name} (minimum {target.MinimumAmount})",
+            }.MinSize(Tokens.DamageAmountWidth, Tokens.NumberStepHeight), "value" + tag);
+            var minus = StepButton("-", "One less", () => Step(index, split.Decrease), "minus" + tag);
+            var plus = StepButton("+", "One more", () => Step(index, split.Increase), "plus" + tag);
+            editors.Add((field, minus, plus));
+            valid[i] = true;
+            field.TextChanged += text =>
+            {
+                valid[index] = int.TryParse(text, out var amount) && split.TrySetAmount(index, amount);
+                UpdateControls();
+            };
+            rows.AddChild(Panel(V.Info, HBox(Tokens.DamageRowGap, recipient, HBox(Tokens.NumberStepGap, minus, field, plus))));
+        }
+        UpdateControls();
+
+        var previousScroll = _damageRowsScroll?.ScrollVertical ?? 0;
+        _damageRowsScroll = shell.SetScrollableBody(rows, footerGap: 0, maxHeight: Tokens.DamageRowsScrollHeight);
         _damageRowsScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, previousScroll);
-        return rows;
+
+        bool CanSubmit() => split.CanConfirm && valid.All(value => value);
+
+        void Step(int index, Func<int, bool> adjust)
+        {
+            if (!adjust(index)) return;
+            editors[index].Amount.Text = split.Amounts[index].ToString();
+            valid[index] = true;
+            UpdateControls();
+        }
+
+        void UpdateControls()
+        {
+            var unassigned = split.Remaining;
+            for (var i = 0; i < editors.Count; i++)
+            {
+                editors[i].Minus.Disabled = !split.CanDecrease(i);
+                editors[i].Plus.Disabled = unassigned <= 0;
+            }
+            var remaining = unassigned < 0 ? $"Remove {-unassigned} damage." : $"{unassigned} left to assign.";
+            if (valid.Any(value => !value)) remaining += " Enter a whole number within the allowed range.";
+            shell.Set(spell ? prompt.SourceCardName : "Divide damage", prompt.Text, minimum + remaining);
+            confirm.Disabled = !CanSubmit();
+        }
     }
 }
 

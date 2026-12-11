@@ -200,9 +200,10 @@ public sealed class MatchViewModel
     /// <summary>Submit a command (build it with <see cref="Intents"/>). Accepted: the answered
     /// prompt is cleared and the next one arrives through <see cref="Pump"/>. Refused:
     /// <see cref="LastRejection"/> is set and the prompt stays. Never throws.</summary>
-    public async Task Submit(GameCommand command)
+    public async Task Submit(GameCommand command, PromptModel? expectedPrompt = null)
     {
         ArgumentNullException.ThrowIfNull(command);
+        if (expectedPrompt != null && (IsSubmitting || !ReferenceEquals(CurrentPrompt, expectedPrompt))) return;
         var answering = CurrentPrompt;
         IsSubmitting = true;
         // Answered before the screen took the cues: the client did it itself (auto-pass, F6,
@@ -233,7 +234,7 @@ public sealed class MatchViewModel
                 }
                 Rebuild();
             }
-            else
+            else if (ReferenceEquals(CurrentPrompt, answering))
             {
                 LastRejection = result.RejectionReason ?? "The engine refused the command.";
             }

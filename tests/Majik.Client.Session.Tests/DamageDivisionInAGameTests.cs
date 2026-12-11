@@ -57,6 +57,17 @@ public sealed class DamageDivisionInAGameTests
         result.Damage.Should().Contain(new Hit(engineer, Bears, 1)).And.Contain(new Hit(engineer, Bob, 1));
     }
 
+    [Fact]
+    public async Task IllegalTrample_ReopensWithAReason_AndUsesTheCorrectedDivision()
+    {
+        var result = await Fight([Wurm], [Bears], cards => Grant(cards[Wurm], "trample"),
+            (_, revised) => revised ? [(Bears, 5), (Bob, 1)] : [(Bears, 1), (Bob, 5)]);
+
+        result.Prompts.Should().Equal(new Asked(Wurm, Seat.Alice, false), new Asked(Wurm, Seat.Alice, true));
+        result.Damage.Where(d => d.Source == Wurm).Should().BeEquivalentTo(
+            new[] { new Hit(Wurm, Bears, 5), new Hit(Wurm, Bob, 1) });
+    }
+
     [BandingCombatFact]
     public async Task FlankingPastAMarkedIndestructibleBlocker_BothDivisionsCanBeSubmitted()
     {
@@ -188,6 +199,11 @@ public sealed class DamageDivisionInAGameTests
 
             var revised = prompt.Raw.Label?.Contains("Revise", StringComparison.Ordinal) == true;
             if (revised) prompt.Text.Should().Be(prompt.Raw.Label).And.Contain("short of lethal damage");
+            if (prompt.Notice is { } notice)
+            {
+                notice.Should().Contain("not a legal assignment of combat damage");
+                revised = true;
+            }
             asked.Add(new Asked(prompt.SourceCardName, seat, revised));
             var answer = choose(prompt, revised).ToDictionary(a => a.Target, a => a.Amount);
             if (answer.Count > 0)
@@ -217,6 +233,9 @@ public sealed class BandingCombatFactAttribute : FactAttribute
 
     public BandingCombatFactAttribute()
     {
-        if (Band == null) Skip = "Requires the combat changes in Majik-Gaming/majik#5576.";
+        // Either part of #5576 reaching engine main activates these contracts. If only one
+        // part lands, the resulting failures call out the missing part in the client CI run.
+        if (Band == null && typeof(Majik.Core.Combat.CombatDamageChoice).GetProperty("PromptNote") == null)
+            Skip = "Requires the combat changes in Majik-Gaming/majik#5576.";
     }
 }
