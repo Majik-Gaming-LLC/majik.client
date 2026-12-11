@@ -38,13 +38,14 @@ public partial class BoardView : Control
     private enum Pass { None, Glide, Animate, Snap }
 
     private readonly Dictionary<Guid, CardNode> _nodes = new();
+    private readonly HashSet<CardNode> _inFlight = new();
     private MatchView? _view;
     private PlayerView _shown = PlayerView.Empty(Guid.Empty);
     private PromptModel? _prompt;
     private IBoardOverlay _overlay = NoOverlay.Instance;
     private Pass _pending;
     private readonly HashSet<Guid> _cueDepartures = [];
-    private bool _first = true;
+    private bool _first = true, _switchedSeat;
     private Guid? _hoverKey;
 
     /// <summary>The hand card raised by the pointer or keyboard focus (audit).</summary>
@@ -127,12 +128,27 @@ public partial class BoardView : Control
     public void Render(MatchView view, PlayerView shown, PromptModel? prompt, IBoardOverlay overlay,
         bool snap = false, IEnumerable<Guid>? cueDepartures = null)
     {
+        if (_view is { } previous && (previous.GameId != view.GameId || previous.ViewerId != view.ViewerId))
+        {
+            foreach (var old in _nodes.Values.Concat(_inFlight)) old.Retire();
+            _nodes.Clear();
+            _inFlight.Clear();
+            _cueDepartures.Clear();
+            _hoverKey = null;
+            _laidOut = null;
+            _first = true;
+        }
+        if (_view != null && _shown.Id != shown.Id)
+        {
+            _switchedSeat = true;
+            foreach (var flight in _inFlight) flight.Retire();
+        }
         _view = view;
         _shown = shown;
         _prompt = prompt;
         _overlay = overlay;
         if (cueDepartures != null) _cueDepartures.UnionWith(cueDepartures);
-        Request(_first || snap ? Pass.Snap : Pass.Animate);
+        Request(_first || _switchedSeat || snap ? Pass.Snap : Pass.Animate);
         _first = false;
     }
 
@@ -154,6 +170,7 @@ public partial class BoardView : Control
         var pass = _pending;
         _pending = Pass.None;
         Layout(pass);
+        _switchedSeat = false;
         _cueDepartures.Clear();
     }
 
@@ -230,7 +247,7 @@ public partial class BoardView : Control
     private readonly List<(Rect2 Rect, bool Spot)> _markers = new();
     private readonly Dictionary<(int Row, int Variant), (RowShape Shape, RowSlot[] Slots, RowArrangement Layout)> _rows = new();
     private readonly record struct RowShape(Box Box, Vector2 Size, float Gap, RowAlign Align);
-    private (Box Band, float Bottom, int Hover, bool[] Lifted, IReadOnlyList<Placement> Layout)? _handLayout;
+    private (Box Band, Vector2 Size, float Bottom, int Hover, bool[] Lifted, IReadOnlyList<Placement> Layout)? _handLayout;
     private ((int Count, Box Column, float CombatLine) Shape, IReadOnlyList<Placement> Layout)? _stackLayout;
 
     internal static int Layouts { get; private set; }
@@ -247,11 +264,11 @@ public partial class BoardView : Control
 
     private IReadOnlyList<Placement> ArrangeHand(Box band, float bottom, int hover, bool[] lifted)
     {
-        if (_handLayout is { } old && old.Band == band && old.Bottom == bottom && old.Hover == hover
+        if (_handLayout is { } old && old.Band == band && old.Size == Tokens.CardHand && old.Bottom == bottom && old.Hover == hover
             && lifted.SequenceEqual(old.Lifted)) return old.Layout;
         var layout = HandFanLayout.Arrange(lifted.Length, band, Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover,
             visibleBottom: bottom);
-        _handLayout = (band, bottom, hover, lifted, layout);
+        _handLayout = (band, Tokens.CardHand, bottom, hover, lifted, layout);
         Layouts++;
         return layout;
     }
@@ -541,6 +558,8 @@ public partial class BoardView : Control
         // node; the new node starts where the stack card was, so the card visibly moves down.
         var wantedKeys = wants.Select(w => w.Key).ToHashSet();
         // Several stack entries can share one source (CR 113.2c, 405): the first stands for the card.
+        foreach (var flight in _inFlight)
+            if (wantedKeys.Contains(flight.Key) || !CanKeepDepartureFace(flight, view)) flight.Retire();
         var resolving = StackSources.FirstBySource(
             _nodes.Values.Where(n => n.Zone == BoardZone.Stack && !n.Leaving && !wantedKeys.Contains(n.Key)
                 && n.SourceCardId is Guid src && wants.Any(w => w.Key == src && w.Zone == BoardZone.Battlefield)),
@@ -627,8 +646,7 @@ public partial class BoardView : Control
             }
             // An unowned move may still fly to a public pile. Drop its old paint
             // immediately if the new projection conceals or changes that face.
-            if (node.Card is { IsHidden: false, IsFaceDown: false } oldFace
-                && (view.FindCard(key) is not { IsHidden: false, IsFaceDown: false } visible || visible.Name != oldFace.Name))
+            if (_switchedSeat || !CanKeepDepartureFace(node, view))
             {
                 node.Retire();
                 continue;
@@ -642,6 +660,11 @@ public partial class BoardView : Control
                 Debug.MotionTrace.Mark(entered != null ? "resolve" : "stack-leave", entered ?? node, node.Face.Name);
             }
             node.LeaveTo(Destination(key, view) ?? (node.SourceCardId is Guid card ? Destination(card, view) : null));
+            if (node.Visible)
+            {
+                _inFlight.Add(node);
+                node.TreeExiting += () => _inFlight.Remove(node);
+            }
         }
 
         // Draw order = desired z (child order also decides which card gets the click).
@@ -677,6 +700,17 @@ public partial class BoardView : Control
             from.Key = to;
             _nodes[to] = from;
         }
+    }
+
+    private static bool CanKeepDepartureFace(CardNode node, MatchView view)
+    {
+        var id = node.SourceCardId ?? node.Key;
+        var face = node.Face.Source ?? node.Face;
+        if (face.IsHidden) return false;
+        // An ability without a painted source carries its public stack description.
+        if (node.Zone == BoardZone.Stack && node.Face.Source == null && node.Face.ImageName == null
+            && node.SourceCardId == null) return true;
+        return view.FindCard(id) is { IsHidden: false, IsFaceDown: false } card && card.Name == face.Name;
     }
 
     // Debug motion marks (MotionTrace): what this update starts for an existing node.

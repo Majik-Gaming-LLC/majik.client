@@ -72,7 +72,7 @@ public partial class ZonePile : Button
             Disabled = Count == 0;
             _caption.Text = $"{Title} {Count}";
         }
-        if (info != null) UpdateCards(cards, info);
+        UpdateCards(cards, info);
         if (_look == (lit, choose) && !countChanged) return;
         _look = (lit, choose);
         ThemeTypeVariation = lit == 0 ? V.Zone : choose ? V.ZoneTarget : V.ZoneLit;
@@ -86,7 +86,7 @@ public partial class ZonePile : Button
             : $"{lit} card{(lit == 1 ? "" : "s")} you can cast from here";
     }
 
-    private void UpdateCards(IReadOnlyList<CardView> cards, ICardInfoService info)
+    private void UpdateCards(IReadOnlyList<CardView> cards, ICardInfoService? info)
     {
         var first = Math.Max(0, cards.Count - Shown);
         var keep = new HashSet<(Guid, int)>();
@@ -96,7 +96,7 @@ public partial class ZonePile : Button
             var card = cards[i];
             var key = (card.InstanceId, card.InstanceId == Guid.Empty ? i : 0);
             keep.Add(key);
-            var hidden = card.IsHidden || card.IsFaceDown;
+            var hidden = info == null || card.IsHidden || card.IsFaceDown;
             _top.TryGetValue(key, out var control);
             if (control == null || hidden != (control is TextureRect))
             {
@@ -111,7 +111,7 @@ public partial class ZonePile : Button
             if (control is CardNode node)
             {
                 // No plaque or counters: at this size they only crowd the stack.
-                var face = CardFace.From(card, info);
+                var face = CardFace.From(card, info!);
                 node.SetFace(face with { PowerToughness = null, Loyalty = null, Counters = null });
             }
             order.Add(control);

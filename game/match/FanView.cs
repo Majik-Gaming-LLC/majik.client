@@ -125,6 +125,16 @@ public partial class FanView : Control
     /// <summary>Where a card that left the zone is now (global), or null: where it flies to.</summary>
     public Func<Guid, Rect2?> Destination { get; init; } = _ => null;
 
+    // Once the prompt stops revealing a card, only the current seat projection can paint it.
+    public Func<Guid, CardFace> ProjectFace { get; init; } = _ => CardFace.Hidden;
+
+    public void RefreshDepartures()
+    {
+        foreach (var s in _leaving) UpdateFace(s, ProjectFace(s.Id));
+        if (Held)
+            foreach (var s in _slots) UpdateFace(s, ProjectFace(s.Id));
+    }
+
     /// <summary>A card that can be chosen was clicked (or Enter on it). A controller picking
     /// several answers with <see cref="Mark"/>.</summary>
     public event Action<Guid>? Picked;
@@ -212,6 +222,7 @@ public partial class FanView : Control
     {
         // A refusal keeps the same prompt and cards: the selection stays for another try.
         var same = ReferenceEquals(prompt, Prompt) && _data is { } was && was.Mode == data.Mode
+            && was.Offer == data.Offer && was.Groups.SequenceEqual(data.Groups)
             && was.Cards.Select(c => c.Id).SequenceEqual(data.Cards.Select(c => c.Id)) && was.Choosable.SetEquals(data.Choosable);
         Prompt = prompt;
         _data = data;
@@ -433,6 +444,7 @@ public partial class FanView : Control
 
     private void FlyOff(Slot s, Rect2? destination)
     {
+        UpdateFace(s, ProjectFace(s.Id));
         var to = destination ?? Origin(s.Id);
         var at = to.GetCenter() - GetGlobalRect().Position;
         s.From = s.Now;
@@ -449,6 +461,7 @@ public partial class FanView : Control
     {
         Held = true;
         HeldFor = 0;
+        RefreshDepartures();
         _preview.Visible = false;
         foreach (var b in _buttons.GetChildren().OfType<Button>()) b.Disabled = true;
         ReleaseFocusInside();
@@ -482,7 +495,8 @@ public partial class FanView : Control
             b.MouseFilter = MouseFilterEnum.Ignore;
             b.FocusMode = FocusModeEnum.None;
         }
-        Reparent(GetTree().Root, false);
+        _preview.Hide();
+        Reparent(GetTree().CurrentScene, false);
         this.Full();
         var step = _slots.Count == 0 ? 0 : Math.Min(Tokens.FanStaggerSeconds, Tokens.FanStaggerTotalSeconds / _slots.Count);
         for (var i = 0; i < _slots.Count; i++)

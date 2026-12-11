@@ -285,18 +285,67 @@ public partial class CueBenchmark(bool effects) : Node
         await Verify("conceal", Change([masked, .. player.Battlefield.Cards.Skip(1)]), priority, () =>
         {
             var node = match.Board.NodeOf(first.InstanceId);
-            Require(ReferenceEquals(node, originals[first.InstanceId]) && node?.Face is { IsHidden: true, Name: "" },
+            Require(ReferenceEquals(node, originals[first.InstanceId]) && node is { HasBakedFace: false, Face: { IsHidden: true, Name: "" } },
                 "Concealing a card left its old face visible.");
         }, (0, 2, 1));
+
+        // Change the face twice while the first revision is behind the capture budget.
+        var changed = player.Battlefield.Cards.Select(card => card with { Name = "Changed " + card.Name }).ToArray();
+        session.Show(Change(changed), priority);
+        await Frames(1);
+        var queued = changed.Last();
+        var held = match.Board.NodeOf(queued.InstanceId)!;
+        Require(held.Face.Name == queued.Name && !held.HasBakedFace, "A transformed card retained the old texture.");
+        match.DebugHover(queued.InstanceId);
+        session.Show(Change(changed.Select(card => card.InstanceId == queued.InstanceId
+            ? card with { IsFaceDown = true, Name = "(face down)" } : card)), priority);
+        await Frames(1);
+        Require(ReferenceEquals(match.Board.NodeOf(queued.InstanceId), held) && held.Face.IsHidden
+            && !held.HasBakedFace && match.PreviewName != queued.Name, "The queued revision survived concealment.");
+        await Frames(16);
+        Require(held.HasBakedFace && held.Face.IsHidden && match.PreviewName != queued.Name,
+            "The concealed card did not finish with its current back.");
+        match.DebugHover(Guid.Empty);
+
+        var shown = state.Players.Single(seat => seat.Id == match.Shown.Id);
+        var taken = changed[0];
+        var other = shown with { Battlefield = new([taken, .. shown.Battlefield.Cards]) };
+        var transferred = Change(changed.Skip(1));
+        session.Show(transferred with { Players = transferred.Players.Select(seat => seat.Id == other.Id ? other : seat).ToArray() }, priority);
+        await Frames(1);
+        var moved = match.Board.NodeOf(taken.InstanceId);
+        Require(ReferenceEquals(moved, originals[taken.InstanceId]) && moved!.Face.Name == taken.Name,
+            "Changing control lost the physical card.");
+        match.ShowPlayer(_seats.First(id => id != player.Id && id != other.Id));
+        await Frames(1);
+        Require(match.Board.NodeOf(taken.InstanceId) == null && (!IsInstanceValid(moved) || !moved!.IsVisibleInTree()),
+            "Changing the displayed seat left the previous seat's card on screen.");
+        match.ShowPlayer(other.Id);
 
         // Twelve pile faces and the choice prompt's preview node are allocated at most.
         await Verify("wipe", wipe, choice, () =>
         {
-            Require(match.Board.LiveNodes.All(node => node.Zone != BoardZone.Battlefield)
+            Require(originals.Values.All(node => !IsInstanceValid(node) || (node.Leaving && !node.IsVisibleInTree()
+                    && node.MouseFilter == Control.MouseFilterEnum.Ignore && node.FocusMode == Control.FocusModeEnum.None))
+                && match.Board.LiveNodes.All(node => node.Zone != BoardZone.Battlefield)
                 && match.Vm.CurrentPrompt is YesNoPrompt, "The board or prompt was stale on the wipe's first frame.");
             Require(match.Seats(match.Vm.View).All(pair => pair.Plate.GraveButton.Count == 25),
                 "A pile's count was stale on the wipe's first frame.");
         }, (13, 12, 12), moves.Select(move => Event("CardMovedEvent", move)).ToArray());
+
+        session.Show(state, priority);
+        await Frames(16);
+        var previousMatch = match.Board.NodeOf(first.InstanceId)!;
+        var nextGame = Guid.NewGuid();
+        session.Show(Change([masked, .. player.Battlefield.Cards.Skip(1)]) with { GameId = nextGame }, priority with { GameId = nextGame });
+        await Frames(1);
+        var replacement = match.Board.NodeOf(first.InstanceId);
+        Require(replacement is { Face.IsHidden: true } && !ReferenceEquals(previousMatch, replacement)
+            && (!IsInstanceValid(previousMatch) || !previousMatch.IsVisibleInTree()), "A new game retained the prior game's card.");
+        Host.GoTo(Screens.MainMenu);
+        await Frames(4);
+        Require(!IsInstanceValid(match) && !CardNode.HasFrameWork && CardNode.BakedAlive == 0,
+            "Closing the match with a capture backlog retained a card texture or a frame callback.");
     }
 
     private async Task Frames(int count)

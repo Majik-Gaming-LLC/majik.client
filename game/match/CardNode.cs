@@ -243,6 +243,7 @@ public partial class CardNode : Control
         _uprightName.AutowrapMode = TextServer.AutowrapMode.Word;
         _uprightName.VerticalAlignment = VerticalAlignment.Center;
         _uprightName.MaxLinesVisible = 2;
+        _uprightName.ClipText = true;
         _uprightName.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _uprightName.SetMeta("audit_area", "name-bar");
         _uprightName.MouseFilter = MouseFilterEnum.Ignore;
@@ -481,7 +482,7 @@ public partial class CardNode : Control
     /// name when the printed name is cut (<see cref="HandTab"/>). The name shrinks to a floor
     /// size before it is cut at a word boundary.</summary>
     private bool _handCostCovered = true;
-    private (float? Width, bool CostCovered, string Name, string Cost, bool HasArt, bool Hidden, float NameWidth)? _handTab;
+    private (float? Width, bool CostCovered, string Name, string Cost, bool HasArt, bool Hidden, float? NameEnd)? _handTab;
     private (string Text, float Scale)? _bottomTab;
 
     public void SetStrip(float? visibleWidth, bool costCovered = true)
@@ -489,14 +490,15 @@ public partial class CardNode : Control
         _handStrip = visibleWidth;
         _handCostCovered = costCovered;
         if (visibleWidth == null && !_stripTab.Visible) return;
-        var key = (visibleWidth, costCovered, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden, _fittedNameWidth);
+        float? nameEnd = visibleWidth.HasValue && !_art.Visible ? PaintedNameEnd() : null;
+        var key = (visibleWidth, costCovered, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden, nameEnd);
         if (_handTab == key) return;
         _handTab = key;
         _bottomTab = null;
         _bottomStrip = false;
         MarkFaceDirty();
         var tab = HandTab.For(visibleWidth, Canonical.X, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden,
-            _art.Visible ? null : PaintedNameEnd(), costCovered);
+            nameEnd, costCovered);
         _stripTab.Visible = tab.Any;
         if (!tab.Any) return;
         _stripPips.SetCost(tab.Cost ? Face.ManaCost : null);
@@ -876,12 +878,17 @@ public partial class CardNode : Control
         var nameFont = _uprightName.GetThemeFont("font");
         var (_, fitSize) = TextFit.FitLines(Face.Name, width - 14 - Tokens.NameWrapSlack, Tokens.UprightNameSize, 2,
             (t, sz) => nameFont.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
-        _uprightName.AddThemeFontSizeOverride("font_size", fitSize);
+        if (_uprightName.GetThemeFontSize("font_size") != fitSize)
+            _uprightName.AddThemeFontSizeOverride("font_size", fitSize);
         _uprightName.Scale = new Vector2(k, k);
-        _uprightName.CustomMinimumSize = new Vector2(width, 0);
-        _uprightName.Size = new Vector2(width, 0);
-        _uprightName.ResetSize();
-        var size = new Vector2(width, _uprightName.GetCombinedMinimumSize().Y);
+        // Size from the fitted text. A wrapped Label caches its minimum height at the
+        // previous width until the next layout pass, which can be after a face capture.
+        _uprightName.Size = new Vector2(width, _uprightName.Size.Y);
+        var lines = Mathf.Clamp(_uprightName.GetLineCount(), 1, 2);
+        var height = lines * _uprightName.GetLineHeight()
+            + (lines - 1) * _uprightName.GetThemeConstant("line_spacing")
+            + _uprightName.GetThemeStylebox("normal").GetMinimumSize().Y;
+        var size = new Vector2(width, height);
         _uprightName.Size = size;
         _uprightName.PivotOffset = size / 2;
         _uprightName.Rotation = -Rotation;
@@ -898,15 +905,37 @@ public partial class CardNode : Control
     {
         // Deferred: a node cannot move its children while it is entering the tree.
         if (!_preview) CallDeferred(MethodName.EnterBaked);
+        if (SessionHost.Instance?.Settings is { } settings) settings.ReduceMotionChanged += RefreshMotion;
     }
 
     public override void _Notification(int what)
     {
         if (what == NotificationPredelete) DropBaked();
+        if (what == NotificationThemeChanged && Baked && IsInsideTree())
+        {
+            _face.Theme = GetTree().Root.Theme;
+            _handTab = null;
+            _bottomTab = null;
+            MarkFaceDirty();
+        }
+    }
+
+    private void RefreshMotion()
+    {
+        var glow = GlowKind;
+        _glowKind = (CardGlow)(-2);
+        SetLook(glow, _dim, _slight);
+        if (_casting)
+        {
+            _casting = false;
+            SetCasting(true);
+        }
+        if (ReduceMotion && IsMoving && _target is { } placement) MoveTo(placement, false);
     }
 
     public override void _ExitTree()
     {
+        if (SessionHost.Instance?.Settings is { } settings) settings.ReduceMotionChanged -= RefreshMotion;
         CancelBake();
         if (_retirement != null)
         {
@@ -957,6 +986,7 @@ public partial class CardNode : Control
     private static readonly List<(CardNode Card, int Revision)> Capturing = new(CapturesPerFrame);
     private static readonly LinkedList<CardNode> Retiring = new();
     private static bool _working;
+    internal static bool HasFrameWork => _working || PendingFaces.Count != 0 || Capturing.Count != 0 || Retiring.Count != 0;
 
     private SubViewport? _bakeVp;
     private ImageTexture? _baked;
@@ -975,13 +1005,13 @@ public partial class CardNode : Control
     public static long PeakBytes { get; private set; }
 
     private bool Baked => _bakeVp != null;
-    private bool HasBakedFace => _baked != null && _quad.Texture == _baked;
+    internal bool HasBakedFace => _baked != null && _quad.Texture == _baked;
 
     /// <summary>Reuse the already painted face for a short-lived, input-transparent afterimage.
     /// A card that has not painted yet uses the cue's silhouette alone.</summary>
     public bool PaintAfterimage(TextureRect paint, Vector2 size)
     {
-        if (!HasBakedFace || Face.IsHidden) return false;
+        if (!HasBakedFace || Face.IsHidden || Leaving || !IsVisibleInTree()) return false;
         var ratio = size / Body;
         paint.Texture = _quad.Texture;
         paint.Material = _quad.Material;
@@ -996,7 +1026,12 @@ public partial class CardNode : Control
 
     private void EnterBaked()
     {
-        if (Baked || _preview || BakeOff || !IsInsideTree() || IsQueuedForDeletion()) return;
+        if (_preview || BakeOff || !IsInsideTree() || IsQueuedForDeletion()) return;
+        if (Baked)
+        {
+            if (!HasBakedFace) MarkFaceDirty();
+            return;
+        }
         _bakeVp = new SubViewport
         {
             TransparentBg = true,
@@ -1282,7 +1317,7 @@ public partial class CardNode : Control
 
     private void OnImage(string name, Texture2D texture)
     {
-        if (IsInstanceValid(this) && name == _imageName) ShowArt(texture);
+        if (IsInstanceValid(this) && !Leaving && !Face.IsHidden && name == _imageName) ShowArt(texture);
     }
 
     private void ShowArt(Texture2D texture)
@@ -1528,6 +1563,8 @@ public partial class CardNode : Control
         if (Mathf.IsEqualApprox(s, _scale)) return;
         _scale = s;
         ApplyTextScale();
+        if (_bottomStrip) SetBottomStrip(_stripText.Text);
+        else if (_handStrip.HasValue) SetStrip(_handStrip, _handCostCovered);
         if (!_art.Visible || _bottomStrip || Face.Source != null) MarkFaceDirty();
         var glow = _glowKind;
         _glowKind = (CardGlow)(-1);
