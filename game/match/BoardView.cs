@@ -228,26 +228,66 @@ public partial class BoardView : Control
     // between it and the creatures; the half row a faint rail under its tiles. Drawn under the cards,
     // on every table (the arena's ghost-slot style).
     private readonly List<(Rect2 Rect, bool Spot)> _markers = new();
+    private readonly Dictionary<(int Row, int Variant), (RowShape Shape, RowSlot[] Slots, RowArrangement Layout)> _rows = new();
+    private readonly record struct RowShape(Box Box, Vector2 Size, float Gap, RowAlign Align);
+    private (Box Band, float Bottom, int Hover, bool[] Lifted, IReadOnlyList<Placement> Layout)? _handLayout;
+    private ((int Count, Box Column, float CombatLine) Shape, IReadOnlyList<Placement> Layout)? _stackLayout;
+
+    internal static int Layouts { get; private set; }
+
+    private RowArrangement ArrangeRow(int row, int variant, RowShape shape, RowSlot[] slots)
+    {
+        if (_rows.TryGetValue((row, variant), out var old) && old.Shape == shape && slots.SequenceEqual(old.Slots))
+            return old.Layout;
+        var layout = RowLayout.Arrange(slots, shape.Box, shape.Size.X, shape.Size.Y, shape.Gap, 0.55f, shape.Align);
+        _rows[(row, variant)] = (shape, slots, layout);
+        Layouts++;
+        return layout;
+    }
+
+    private IReadOnlyList<Placement> ArrangeHand(Box band, float bottom, int hover, bool[] lifted)
+    {
+        if (_handLayout is { } old && old.Band == band && old.Bottom == bottom && old.Hover == hover
+            && lifted.SequenceEqual(old.Lifted)) return old.Layout;
+        var layout = HandFanLayout.Arrange(lifted.Length, band, Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover,
+            visibleBottom: bottom);
+        _handLayout = (band, bottom, hover, lifted, layout);
+        Layouts++;
+        return layout;
+    }
+
+    private IReadOnlyList<Placement> ArrangeStack(int count, Box column, float combatLine)
+    {
+        var shape = (count, column, combatLine);
+        if (_stackLayout is { } old && old.Shape == shape) return old.Layout;
+        var layout = StackLayout.Arrange(count, column, Tokens.CardStack.X, Tokens.CardStack.Y, anchorY: combatLine);
+        _stackLayout = (shape, layout);
+        Layouts++;
+        return layout;
+    }
 
     /// <summary>Audit / tests: the marker rectangles of the last layout (spot = planeswalker spot).</summary>
     public IReadOnlyList<(Rect2 Rect, bool Spot)> MarkerRects => _markers;
 
     private void Markers(List<Want> wants)
     {
-        _markers.Clear();
+        var markers = new List<(Rect2 Rect, bool Spot)>(4);
         void Add(int from, int to, bool spot)
         {
             var rects = wants.Where(w => w.Visible && w.Zone == BoardZone.Battlefield && w.Z >= from && w.Z < to).Select(w => w.Place.Rect).ToList();
             if (rects.Count == 0) return;
             float x = rects.Min(r => r.X), y = rects.Min(r => r.Y), r = rects.Max(r => r.Right), b = rects.Max(r => r.Bottom);
             var pad = spot ? Tokens.SpotMarkerPad : Tokens.RailPad;
-            _markers.Add((new Rect2(x - pad, y - pad, r - x + 2 * pad, b - y + 2 * pad), spot));
+            markers.Add((new Rect2(x - pad, y - pad, r - x + 2 * pad, b - y + 2 * pad), spot));
         }
         // z bases: half rows 1500 / 3500, planeswalker spots 2600 / 3600 (Layout).
         Add(1500, 1600, false);
         Add(3500, 3600, false);
         Add(2600, 3000, true);
         Add(3600, 4000, true);
+        if (_markers.SequenceEqual(markers)) return;
+        _markers.Clear();
+        _markers.AddRange(markers);
         QueueRedraw();
     }
 
@@ -318,7 +358,7 @@ public partial class BoardView : Control
             var compact = region == ShownOthers || region == YourOthers;
             // Identical lands, and identical tokens or other permanents in the half row, pile up with a count.
             var piles = LandOrSingle(cards, region == ShownLands || region == YourLands || compact);
-            var slots = piles.Select(p => new RowSlot(p.Top.Tapped && !compact, p.Count)).ToList();
+            var slots = piles.Select(p => new RowSlot(p.Top.Tapped && !compact, p.Count)).ToArray();
             var box = at ?? BoxOf(region);
             // With no creatures, a land row also takes the empty creature row (larger lands, and
             // no ring of empty table).
@@ -340,7 +380,8 @@ public partial class BoardView : Control
             // tag never covers a tile's name (#41); otherwise only the plaque hangs into it.
             var tagGap = yourTagged ? Tokens.CompactTagClear : Tokens.CompactTagGap;
             if (region == YourOthers) box = box with { Y = box.Y + tagGap, Height = Math.Max(0, box.Height - tagGap) };
-            var row = RowLayout.Arrange(slots, box, size.X, size.Y, gap, 0.55f, align);
+            RowArrangement Arrange(Box region, int variant) => ArrangeRow(zBase, variant, new RowShape(region, size, gap, align), slots);
+            var row = Arrange(box, 0);
             if (region == ShownLands && ShownHand != null)
             {
                 // The hidden hand hangs over the top right: the row either stops before it, or
@@ -355,8 +396,8 @@ public partial class BoardView : Control
                     var beside = right < box.Right ? box with { Width = Math.Max(0, right - box.X) } : box;
                     var drop = HiddenHandRow.Peek + Tokens.HiddenHandGap / 2;
                     var below = box with { Y = box.Y + drop, Height = Math.Max(0, box.Height - drop) };
-                    var a = RowLayout.Arrange(slots, beside, size.X, size.Y, gap, 0.55f, align);
-                    var b = RowLayout.Arrange(slots, below, size.X, size.Y, gap, 0.55f, align);
+                    var a = Arrange(beside, tight ? 3 : 1);
+                    var b = Arrange(below, tight ? 4 : 2);
                     return Shown(b, size.X) > Shown(a, size.X) + 0.01f ? (below, b) : (beside, a);
                 }
                 var loose = Best(false);
@@ -463,9 +504,8 @@ public partial class BoardView : Control
         if (picked.Any(p => p)) lifted = picked;
         var hover = _hoverKey is Guid hk ? hand.FindIndex(c => c.InstanceId == hk) : -1;
         // The window's bottom edge, in board coordinates: the fan keeps the top of each card above it.
-        var fan = HandFanLayout.Arrange(hand.Count, BoxOf(HandBand), Tokens.CardHand.X, Tokens.CardHand.Y, lifted, hover,
-            visibleBottom: GetViewportRect().Size.Y - GetGlobalRect().Position.Y);
         var band = BoxOf(HandBand);
+        var fan = ArrangeHand(band, GetViewportRect().Size.Y - GetGlobalRect().Position.Y, hover, lifted.ToArray());
         for (var i = 0; i < hand.Count; i++)
             _regionOf[hand[i].InstanceId] = new Box(band.X, band.Y - Tokens.CardHand.Y, band.Width, band.Height + 2 * Tokens.CardHand.Y);
         for (var i = 0; i < hand.Count; i++)
@@ -487,7 +527,7 @@ public partial class BoardView : Control
         // Room for the caption above and the info line (two lines, under the tag pill) below, so
         // neither runs into the prompt's heading under the column (layout audit, text-apart).
         column = column with { Y = column.Y + Tokens.StackCaptionRoom, Height = column.Height - Tokens.StackCaptionRoom };
-        var stack = StackLayout.Arrange(view.Stack.Count, column, Tokens.CardStack.X, Tokens.CardStack.Y, anchorY: combatLine);
+        var stack = ArrangeStack(view.Stack.Count, column, combatLine);
         StackTop = stack.Count > 0 ? stack[0].Rect : null;
         StackHighest = stack.Count > 0 ? stack.Min(p => p.Rect.Y) - Tokens.CardStack.Y * 0.04f : 0; // tilt allowance
         for (var i = 0; i < view.Stack.Count; i++)
@@ -525,7 +565,6 @@ public partial class BoardView : Control
             node.Zone = w.Zone;
             node.CompactTile = w.Compact;
             node.Visible = w.Visible;
-            node.ZIndex = 0;
             Style(node, w);
             if (w.Zone == BoardZone.ShownHand)
                 node.SetBottomStrip(_hoverKey != w.Key ? w.Card!.Name : null);
@@ -583,8 +622,7 @@ public partial class BoardView : Control
             if (!node.Countered && (_cueDepartures.Contains(key) || node.SourceCardId is Guid moving
                 && _cueDepartures.Contains(moving) && _laidOut?.Stack.Any(s => s.Id == key && s.Kind == "Spell") == true))
             {
-                node.Hide();
-                node.QueueFree();
+                node.Retire();
                 continue;
             }
             // An unowned move may still fly to a public pile. Drop its old paint
@@ -592,8 +630,7 @@ public partial class BoardView : Control
             if (node.Card is { IsHidden: false, IsFaceDown: false } oldFace
                 && (view.FindCard(key) is not { IsHidden: false, IsFaceDown: false } visible || visible.Name != oldFace.Name))
             {
-                node.Hide();
-                node.QueueFree();
+                node.Retire();
                 continue;
             }
             // A stack node is keyed by stack id: it flies to wherever its card went (graveyard,
@@ -609,7 +646,8 @@ public partial class BoardView : Control
 
         // Draw order = desired z (child order also decides which card gets the click).
         var order = wants.OrderBy(w => w.Z).Select(w => _nodes[w.Key]).ToList();
-        for (var i = 0; i < order.Count; i++) MoveChild(order[i], i);
+        for (var i = 0; i < order.Count; i++)
+            if (order[i].GetIndex() != i) MoveChild(order[i], i);
         LinkFocus(wants.Select(w => _nodes[w.Key]));
         _laidOut = view;
         LaidOut?.Invoke();

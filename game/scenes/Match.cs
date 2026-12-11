@@ -522,6 +522,7 @@ public partial class Match : Control
         Board.HoverChanged += OnBoardHover;
         Board.LaidOut += UpdateArrows;
         Board.LaidOut += PlaceStackLabels;
+        Board.LaidOut += () => _preview.RefreshBoardCard(Board);
         AddChild(Board);
         AddChild(_stackCaption);
         AddChild(_stackInfo);

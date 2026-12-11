@@ -231,6 +231,10 @@ public partial class FanView : Control
         _headerGlass.Visible = _hintGlass.Visible = data.Mode == FanMode.Browse;
         if (same)
         {
+            var faceChanged = false;
+            for (var i = 0; i < _slots.Count; i++)
+                faceChanged |= UpdateFace(_slots[i], data.Cards[i].Face);
+            if (faceChanged) ShowPreview();
             FitGlass();
             return;
         }
@@ -243,11 +247,20 @@ public partial class FanView : Control
         foreach (var card in data.Cards)
         {
             if (!kept.Remove(card.Id, out var slot)) slot = NewSlot(card);
+            else UpdateFace(slot, card.Face);
             _slots.Add(slot);
         }
         foreach (var gone in kept.Values) FlyOff(gone, Destination(gone.Id));
         if (focused is Guid id && _slots.FindIndex(s => s.Id == id) is var at and >= 0) _pick.PointAt(at);
         Relayout();
+    }
+
+    private static bool UpdateFace(Slot slot, CardFace face)
+    {
+        if (slot.Face == face) return false;
+        slot.Face = face;
+        slot.Card.SetFace(face);
+        return true;
     }
 
     private Slot NewSlot(FanCard card)

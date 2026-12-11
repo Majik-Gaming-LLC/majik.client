@@ -8,6 +8,7 @@ using Majik.Client.Game.Ui;
 using Majik.Client.Presentation.Match;
 using Majik.Client.Presentation.Prompts;
 using Majik.Client.Session;
+using Majik.Client.Ui.Board;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 
@@ -64,6 +65,13 @@ public partial class CueBenchmark(bool effects) : Node
             await Frames(50);
             var match = _match = GetTree().CurrentScene as Match ?? throw new InvalidOperationException("Match did not open.");
             Require(GetTree().Root.Size == new Vector2I(1920, 1080), "The benchmark requires 1920x1080.");
+
+            if (Host.Args.Has("board-update-check"))
+            {
+                await VerifyBoardUpdates(match, session, state, wipe, priority, choice, attack, moves);
+                Host.Quit(0);
+                return;
+            }
 
             if (effects)
             {
@@ -211,6 +219,84 @@ public partial class CueBenchmark(bool effects) : Node
             GD.PushError($"[cue-benchmark] {error}");
             Host.Quit(1);
         }
+    }
+
+    // Run with --board-update-check and --cue-benchmark=on or =off. Limits count
+    // work on the real scene and renderer, independently of this machine's speed.
+    private async Task VerifyBoardUpdates(Match match, PlacedSession session, GameStateDto state, GameStateDto wipe,
+        PromptDto priority, PromptDto choice, object attack, object[] moves)
+    {
+        var player = state.Players.Single(seat => seat.Id == _seats[0]);
+        var first = player.Battlefield.Cards[0];
+        var played = first with { InstanceId = Guid.NewGuid(), Name = "Played permanent", Types = ["Land"], Power = null, Toughness = null };
+        GameStateDto Change(IEnumerable<CardSnapshotDto> cards) => state with
+        {
+            Players = [player with { Battlefield = new(cards.ToArray()) }, .. state.Players.Skip(1)],
+        };
+        var originals = player.Battlefield.Cards.ToDictionary(card => card.InstanceId,
+            card => match.Board.NodeOf(card.InstanceId) ?? throw new InvalidOperationException("Missing benchmark permanent."));
+
+        async Task Verify(string update, GameStateDto next, PromptDto prompt, Action firstFrame,
+            (int Nodes, int Layouts, int Bakes) limit, params EventDto[] events)
+        {
+            session.Show(state, priority);
+            await Frames(32);
+            var before = (CardNode.Created, Layouts: BoardView.Layouts + ZonePile.Layouts, CardNode.Bakes);
+            session.Show(next, prompt, events);
+            for (var frame = 0; frame < 16; frame++)
+            {
+                var bakes = CardNode.Bakes;
+                await Frames(1);
+                Require(CardNode.Bakes - bakes <= 4, $"{update} exceeded the shared per-frame capture budget.");
+                if (frame == 0) firstFrame();
+            }
+            var work = (Nodes: CardNode.Created - before.Created, Layouts: BoardView.Layouts + ZonePile.Layouts - before.Layouts,
+                Bakes: CardNode.Bakes - before.Bakes);
+            Require(work.Nodes <= limit.Nodes && work.Layouts <= limit.Layouts && work.Bakes <= limit.Bakes,
+                $"{update} did {work} (nodes, layouts, bakes), limit {limit}.");
+            GD.Print($"[board-update-check] {update} nodes={work.Nodes} layouts={work.Layouts} bakes={work.Bakes}");
+        }
+
+        void Tapped(int count)
+        {
+            foreach (var (card, i) in player.Battlefield.Cards.Select((card, i) => (card, i)))
+            {
+                var node = match.Board.NodeOf(card.InstanceId);
+                Require(ReferenceEquals(node, originals[card.InstanceId]) && node?.Card?.Tapped == (i < count)
+                    && node.Target is { } target && (target.RotationDegrees != 0) == (i < count),
+                    $"Permanent {i + 1} lost its node or has the wrong tap placement on the first frame.");
+            }
+        }
+
+        await Verify("unchanged", state, priority, () => Tapped(0), (0, 0, 0));
+        await Verify("attack", Change(player.Battlefield.Cards.Select((card, i) => card with { Tapped = i < 12 })),
+            priority, () => Tapped(12), (0, 2, 12), Event("AttackersDeclaredEvent", attack));
+        await Verify("tap", Change(player.Battlefield.Cards.Select((card, i) => card with { Tapped = i == 0 })),
+            priority, () => Tapped(1), (0, 2, 1));
+        await Verify("play", Change(player.Battlefield.Cards.Append(played)), priority, () =>
+        {
+            var node = match.Board.NodeOf(played.InstanceId);
+            Require(node is { Target: not null, MouseFilter: Control.MouseFilterEnum.Stop }
+                && node.Face.Name == played.Name && node.IsVisibleInTree(), "A played card had no face or hit area on the first frame.");
+            Tapped(0);
+        }, (1, 3, 1));
+
+        var masked = first with { Name = "(face down)", IsFaceDown = true };
+        await Verify("conceal", Change([masked, .. player.Battlefield.Cards.Skip(1)]), priority, () =>
+        {
+            var node = match.Board.NodeOf(first.InstanceId);
+            Require(ReferenceEquals(node, originals[first.InstanceId]) && node?.Face is { IsHidden: true, Name: "" },
+                "Concealing a card left its old face visible.");
+        }, (0, 2, 1));
+
+        // Twelve pile faces and the choice prompt's preview node are allocated at most.
+        await Verify("wipe", wipe, choice, () =>
+        {
+            Require(match.Board.LiveNodes.All(node => node.Zone != BoardZone.Battlefield)
+                && match.Vm.CurrentPrompt is YesNoPrompt, "The board or prompt was stale on the wipe's first frame.");
+            Require(match.Seats(match.Vm.View).All(pair => pair.Plate.GraveButton.Count == 25),
+                "A pile's count was stale on the wipe's first frame.");
+        }, (13, 12, 12), moves.Select(move => Event("CardMovedEvent", move)).ToArray());
     }
 
     private async Task Frames(int count)

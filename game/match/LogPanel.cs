@@ -14,7 +14,11 @@ public partial class LogPanel : PanelContainer
     private const int ShownTurns = 12;
     private readonly RichTextLabel _text;
     private readonly Button _newEntries;
-    private int _count = -1;
+    private const int EntriesPerFrame = 32;
+    private readonly List<(string? Header, LogEntry? Entry)> _shown = [];
+    private (string? Header, LogEntry? Entry)[] _wanted = [];
+    private string _you = "";
+    private string[] _others = [];
 
     /// <summary>The widen button: widen or narrow the column.</summary>
     public event Action? WidthToggled;
@@ -89,38 +93,65 @@ public partial class LogPanel : PanelContainer
     /// name: each is coloured where a line names it.</param>
     public void Render(IReadOnlyList<LogEntry> log, string you, IReadOnlyList<string> others)
     {
-        if (log.Count == _count) return;
-        _count = log.Count;
+        var wanted = LogSections.Of(log, ShownTurns).SelectMany(section =>
+            (section.Header is { } header ? new[] { ((string?)header, (LogEntry?)null) } : [])
+                .Concat(section.Lines.Select(entry => ((string?)null, (LogEntry?)entry)))).ToArray();
+        var sameNames = you == _you && others.SequenceEqual(_others);
+        if (sameNames && wanted.SequenceEqual(_wanted)) return;
         var keep = _text.GetVScrollBar().Value;
-        var lines = new List<string>();
-        string Others(string text) => others.Aggregate(text, (t, name) => Colour(t, name, Tokens.BotName));
-        foreach (var section in LogSections.Of(log, ShownTurns))
+        // Folding can revise earlier lines. Append only when the text already on screen
+        // still matches the start of the new log.
+        if (!sameNames || !_shown.SequenceEqual(wanted.Take(_shown.Count)))
         {
-            if (section.Header != null)
-            {
-                var header = Colour(Others(Escape(section.Header).Replace("You's turn", "Your turn")), you, Tokens.YouName);
-                lines.Add($"[font_size={Tokens.FontSmall}][color=#{Tokens.TextFaint.ToHtml(false)}]{header}[/color][/font_size]");
-            }
-            foreach (var e in section.Lines)
-            {
-                var text = Escape(e.Text);
-                if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
-                text = Others(text);
-                text = Colour(text, you, Tokens.YouName);
-                text = ManaBbcode.Pips(text);
-                lines.Add(e.Link is Guid link ? $"[url={link}]{text}[/url]" : text);
-            }
+            _text.Clear();
+            _shown.Clear();
         }
-        // Entries are short paragraphs with a small gap between them (mockup log).
-        _text.Text = string.Join($"\n[font_size={Tokens.LogEntryGap}] [/font_size]\n", lines);
+        _you = you;
+        if (!sameNames) _others = others.ToArray();
+        _wanted = wanted;
         if (_following) _text.ScrollFollowing = true;
         else
         {
-            // The player scrolled up to read: stay there, and offer the way back down.
             _text.ScrollFollowing = false;
             Callable.From(() => _text.GetVScrollBar().Value = keep).CallDeferred();
             _newEntries.Visible = true;
         }
+        SetProcess(_shown.Count < _wanted.Length);
+    }
+
+    public override void _Ready() => SetProcess(_shown.Count < _wanted.Length);
+
+    public override void _Process(double delta)
+    {
+        var count = Math.Min(EntriesPerFrame, _wanted.Length - _shown.Count);
+        var entries = _wanted.AsSpan(_shown.Count, count);
+        var gap = $"\n[font_size={Tokens.LogEntryGap}] [/font_size]\n";
+        var text = new System.Text.StringBuilder();
+        foreach (var item in entries)
+        {
+            if (_shown.Count > 0) text.Append(gap);
+            text.Append(Format(item.Header, item.Entry));
+            _shown.Add(item);
+        }
+        if (text.Length > 0) _text.AppendText(text.ToString());
+        if (_shown.Count == _wanted.Length) SetProcess(false);
+    }
+
+    private string Format(string? header, LogEntry? entry)
+    {
+        string Names(string text) =>
+            Colour(_others.Aggregate(text, (t, name) => Colour(t, name, Tokens.BotName)), _you, Tokens.YouName);
+        if (header != null)
+        {
+            var title = Names(Escape(header).Replace("You's turn", "Your turn"));
+            return $"[font_size={Tokens.FontSmall}][color=#{Tokens.TextFaint.ToHtml(false)}]{title}[/color][/font_size]";
+        }
+
+        var e = entry!;
+        var text = Escape(e.Text);
+        if (e.EventType == "PromptDefect") text = $"[color=#{Tokens.Danger.ToHtml(false)}]{text}[/color]";
+        text = ManaBbcode.Pips(Names(text));
+        return e.Link is Guid link ? $"[url={link}]{text}[/url]" : text;
     }
 
     private static string Escape(string s) => s.Replace("[", "[lb]");
@@ -148,6 +179,7 @@ public partial class PreviewPanel : Control
     private readonly Label _added = Label("", V.Added, HorizontalAlignment.Left, wrap: true);
     private readonly Panel _notePanel = new() { MouseFilter = MouseFilterEnum.Ignore, Visible = false };
     private Control? _anchor;
+    private Majik.Client.Ui.Board.CardFace? _anchorFace;
     private Rect2 _placedFor;
 
     /// <summary>Between the card and the note under it.</summary>
@@ -207,6 +239,7 @@ public partial class PreviewPanel : Control
     public void Show(Majik.Client.Ui.Board.CardFace? face, Control? anchor = null)
     {
         _anchor = anchor;
+        _anchorFace = face;
         // A face-down permanent: its controller looks at the real card (CR 708.6); anyone else
         // sees the back and what it is (a 2/2 creature), never more.
         var note = face is { IsFaceDown: true }
@@ -248,10 +281,18 @@ public partial class PreviewPanel : Control
         Changed?.Invoke();
     }
 
+    public void RefreshBoardCard(BoardView board)
+    {
+        if (_anchor is not CardNode card || !IsInstanceValid(card) || card.GetParent() != board) return;
+        if (board.NodeOf(card.Key) != card || !card.IsVisibleInTree()) Clear();
+        else if (_anchorFace != card.Face) Show(card.Face, card);
+    }
+
     private void Clear()
     {
         var was = _card.Visible;
         _anchor = null;
+        _anchorFace = null;
         _card.Visible = false;
         _notePanel.Visible = false;
         if (was) Changed?.Invoke();

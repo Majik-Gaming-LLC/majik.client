@@ -103,7 +103,7 @@ public partial class CardNode : Control
 
     /// <summary>Audit (#38): the name bar's box in the card's own (canonical) coordinates (the top
     /// of the frame, through the bar), or null when the face is not drawn.</summary>
-    public Rect2? NameBarBox => !_quad.Visible && Baked ? null
+    public Rect2? NameBarBox => Baked && !HasBakedFace ? null
         : new Rect2(0, 0, Body.X, Tokens.FramePad + _nameBar.Size.Y);
 
     /// <summary>The tap mark when it is shown (a tapped compact tile; audit).</summary>
@@ -122,8 +122,11 @@ public partial class CardNode : Control
     private Placement? _target;
     private string? _imageName;
 
+    internal static int Created { get; private set; }
+
     public CardNode()
     {
+        Created++;
         Size = Canonical;
         TextureFilter = TextureFilterEnum.LinearWithMipmaps; // scaled text and paint stay crisp
         CustomMinimumSize = Canonical;
@@ -283,7 +286,10 @@ public partial class CardNode : Control
         AddChild(_addedMark);
         foreach (var b in new Control[] { _ptBadge, _loyaltyBadge, _counterBadge, _tagPill, _countPill }) b.Visible = false;
         AddToGroup(FacesGroup);
-        HookFace(_face);
+        _body.Texture = Paints.CardBack(Canonical, Tokens.FrameRadius / Canonical.X);
+        _full.Hide();
+        _bigName.Text = "Majik";
+        VisibilityChanged += QueueCapture;
     }
 
     /// <summary>Instance id (or stack object id) this node shows.</summary>
@@ -297,10 +303,11 @@ public partial class CardNode : Control
         get => _zone;
         set
         {
-            var changed = _zone != value;
+            if (_zone == value) return;
             _zone = value;
             UpdateFocusable();
-            if (changed) UpdateFrameParts();
+            UpdateFrameParts();
+            MarkFaceDirty();
         }
     }
 
@@ -344,6 +351,7 @@ public partial class CardNode : Control
             if (_artSource != null) _art.Texture = ArtTexture(_artSource);
             UpdateFrameParts();
             UpdateBadges();
+            MarkFaceDirty();
         }
     }
 
@@ -473,11 +481,20 @@ public partial class CardNode : Control
     /// name when the printed name is cut (<see cref="HandTab"/>). The name shrinks to a floor
     /// size before it is cut at a word boundary.</summary>
     private bool _handCostCovered = true;
+    private (float? Width, bool CostCovered, string Name, string Cost, bool HasArt, bool Hidden, float NameWidth)? _handTab;
+    private (string Text, float Scale)? _bottomTab;
 
     public void SetStrip(float? visibleWidth, bool costCovered = true)
     {
         _handStrip = visibleWidth;
         _handCostCovered = costCovered;
+        if (visibleWidth == null && !_stripTab.Visible) return;
+        var key = (visibleWidth, costCovered, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden, _fittedNameWidth);
+        if (_handTab == key) return;
+        _handTab = key;
+        _bottomTab = null;
+        _bottomStrip = false;
+        MarkFaceDirty();
         var tab = HandTab.For(visibleWidth, Canonical.X, Face.Name, Face.ManaCost, _art.Visible, Face.IsHidden,
             _art.Visible ? null : PaintedNameEnd(), costCovered);
         _stripTab.Visible = tab.Any;
@@ -532,10 +549,15 @@ public partial class CardNode : Control
     /// there with <paramref name="text"/> (null hides the tab).</summary>
     public void SetBottomStrip(string? text)
     {
-        _stripTab.Visible = text != null;
         _handStrip = null;
+        if (text == null && !_stripTab.Visible) return;
+        if (text != null && _bottomTab == (text, _scale)) return;
+        _bottomTab = text == null ? null : (text, _scale);
+        _handTab = null;
+        _stripTab.Visible = text != null;
         _bottomStrip = text != null;
         UpdateAbilityPanel(Mathf.Clamp(1f / _scale, 1f, 1.6f));
+        MarkFaceDirty();
         if (text == null) return;
         _stripPips.Visible = false;
         _stripText.Visible = true;
@@ -668,7 +690,9 @@ public partial class CardNode : Control
             room -= _typePt.GetThemeFont("font").GetStringSize(_typePt.Text, HorizontalAlignment.Left, -1, _typePt.GetThemeFontSize("font_size")).X + 4;
         var floor = Mathf.RoundToInt(_typeSize * Tokens.TypeShrinkFloor);
         var (_, size) = TextFit.Fit(_type.Text, room, _typeSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
+        if (_type.GetThemeFontSize("font_size") == size) return;
         _type.AddThemeFontSizeOverride("font_size", size);
+        MarkFaceDirty();
     }
 
     private int _nameSize = 13;
@@ -684,6 +708,7 @@ public partial class CardNode : Control
         var room = Canonical.X - Tokens.FramePad * 2 - 16 - pips;
         // The label's real width when laid out (it can be narrower than the estimate).
         if (_name.Size.X > 1) room = Mathf.Min(room, _name.Size.X);
+        if (_fittedNameWidth != _name.Size.X) MarkFaceDirty();
         _fittedNameWidth = _name.Size.X;
         var floor = Mathf.RoundToInt(_nameSize * Tokens.NameShrinkFloor);
         var (_, size) = TextFit.Fit(_name.Text, room, _nameSize, floor, (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
@@ -692,12 +717,15 @@ public partial class CardNode : Control
             // A little slack: the label's own wrap can break slightly earlier than the measure.
             (lines, size) = TextFit.FitLines(_name.Text, room - Tokens.NameWrapSlack, _nameSize, 2,
                 (t, sz) => font.GetStringSize(t, HorizontalAlignment.Left, -1, sz).X);
-        _name.AddThemeFontSizeOverride("font_size", size);
+        var oldSize = _name.GetThemeFontSize("font_size");
+        if (oldSize != size) _name.AddThemeFontSizeOverride("font_size", size);
         // The label's own wrap is the judge: its shaping can break a line earlier than the measure
         // (seen at 1920x1080, "Dragon's / Rage / Channeler"); shrink until it holds the lines.
         while (_name.Size.X > 1 && _name.GetLineCount() > lines && size > 8)
             _name.AddThemeFontSizeOverride("font_size", --size);
-        _name.CustomMinimumSize = new Vector2(0, Mathf.Ceil(lines * font.GetHeight(size)));
+        var minimum = new Vector2(0, Mathf.Ceil(lines * font.GetHeight(size)));
+        if (oldSize != size || _name.CustomMinimumSize != minimum) MarkFaceDirty();
+        _name.CustomMinimumSize = minimum;
     }
 
     // Which parts of the painted frame show: the name bar and art always; the type bar on a modal
@@ -767,20 +795,21 @@ public partial class CardNode : Control
         if (_preview) return;
         _text.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         var line = _text.GetLineHeight() + _text.GetThemeConstant("line_spacing");
-        _text.MaxLinesVisible = line <= 0 ? -1 : Math.Max(1, (int)(_text.Size.Y / line));
+        var lines = line <= 0 ? -1 : Math.Max(1, (int)(_text.Size.Y / line));
+        if (_text.MaxLinesVisible == lines) return;
+        _text.MaxLinesVisible = lines;
+        if (_textBox.Visible) MarkFaceDirty();
     }
 
     // The art window's painted gradient, at its laid-out size (bucketed so few textures exist).
     private void UpdateArtWindow()
     {
         var size = _artWin.Size;
-        if (size.X < 4 || size.Y < 4 || Face.IsHidden)
-        {
-            _artWin.Texture = null;
-            return;
-        }
         var bucket = new Vector2(Mathf.Ceil(size.X / 4) * 4, Mathf.Ceil(size.Y / 4) * 4);
-        _artWin.Texture = Paints.Art((Face.Source ?? Face).Tint, bucket);
+        var paint = size.X < 4 || size.Y < 4 || Face.IsHidden ? null : Paints.Art((Face.Source ?? Face).Tint, bucket);
+        if (paint == _artWin.Texture) return;
+        _artWin.Texture = paint;
+        if (!_art.Visible) MarkFaceDirty();
     }
 
     // The drop shadow follows the shape shown (image corners or the painted frame's).
@@ -835,8 +864,11 @@ public partial class CardNode : Control
         _uprightName.Visible = show;
         // The turned frame keeps its body and art; its sideways name gives way to an upright one.
         var barColour = show ? Colors.Transparent : Colors.White;
-        if (_nameBar.Modulate != barColour) MarkFaceDirty();
-        _nameBar.Modulate = _typeBar.Modulate = _textBox.Modulate = barColour;
+        if (_nameBar.Modulate != barColour)
+        {
+            _nameBar.Modulate = _typeBar.Modulate = _textBox.Modulate = barColour;
+            MarkFaceDirty();
+        }
         if (!show) return;
         _uprightName.Text = Face.Name;
         // Lay it out in screen space: the turned card's on-screen width, less a margin.
@@ -875,8 +907,13 @@ public partial class CardNode : Control
 
     public override void _ExitTree()
     {
-        if (_bakeQueued) RenderingServer.FramePostDraw -= OnBaked;
-        _bakeQueued = false;
+        CancelBake();
+        if (_retirement != null)
+        {
+            Retiring.Remove(_retirement);
+            _retirement = null;
+        }
+        StopFrameWorkIfIdle();
     }
 
     // ── Baked face ───────────────────────────────────────────────────────
@@ -885,8 +922,8 @@ public partial class CardNode : Control
     // its text, the hairline, the hand tab, an ability's panel) is rendered upright into a
     // SubViewport at BakeScale x its size with a transparent margin, copied to an ImageTexture with
     // mipmaps, and the card on the board is that one quad: rotating and scaling it never re-draws
-    // the text. Any draw, visibility or rect change inside the face re-bakes (next frame). The dim
-    // and the casting tint go on the quad, so they never need a bake. Overlays that must stay live
+    // the text. Paint changes invalidate the quad, and a shared queue limits GPU readbacks per
+    // frame. The dim and casting tint go on the quad. Overlays that must stay live
     // (glow, rings, shadow, the badges and the upright name, which counter-rotate to stay upright)
     // are not part of it. The preview draws live (upright, large, a growing frame).
     /// <summary>#39: follows the UI factor (<c>Ui.Layout.UiScale.BakeScale</c>), so faces stay sharp at 4/3 and 2.</summary>
@@ -912,11 +949,21 @@ public partial class CardNode : Control
         Visible = false,
     };
     private readonly ShaderMaterial _quadMaterial = new() { Shader = QuadShader };
-    private readonly HashSet<ulong> _hooked = new();
+    // Each capture synchronously reads back an OpenGL render target. Keep the budget shared
+    // across every card surface, including pile tops, fans and prompt tiles.
+    private const int CapturesPerFrame = 4;
+    private const int RetirementsPerFrame = 8;
+    private static readonly LinkedList<CardNode> PendingFaces = new();
+    private static readonly List<(CardNode Card, int Revision)> Capturing = new(CapturesPerFrame);
+    private static readonly LinkedList<CardNode> Retiring = new();
+    private static bool _working;
+
     private SubViewport? _bakeVp;
     private ImageTexture? _baked;
-    private (string Name, string? Image) _bakedFace;
-    private bool _bakeQueued, _bakeAgain, _slight, _refused;
+    private LinkedListNode<CardNode>? _pendingFace, _retirement;
+    private int _paintRevision;
+    private bool _needsCapture;
+    private bool _slight, _refused;
     private Vector2 _bakeOrigin;
 
     /// <summary>Debug: bakes so far, their total time (capture + mipmaps), and the baked faces alive.</summary>
@@ -928,13 +975,13 @@ public partial class CardNode : Control
     public static long PeakBytes { get; private set; }
 
     private bool Baked => _bakeVp != null;
+    private bool HasBakedFace => _baked != null && _quad.Texture == _baked;
 
     /// <summary>Reuse the already painted face for a short-lived, input-transparent afterimage.
     /// A card that has not painted yet uses the cue's silhouette alone.</summary>
     public bool PaintAfterimage(TextureRect paint, Vector2 size)
     {
-        if (!_quad.Visible || _quad.Texture == null || Face.IsHidden
-            || _bakedFace != (Face.Name, Face.ImageName)) return false;
+        if (!HasBakedFace || Face.IsHidden) return false;
         var ratio = size / Body;
         paint.Texture = _quad.Texture;
         paint.Material = _quad.Material;
@@ -947,22 +994,9 @@ public partial class CardNode : Control
     /// <summary>Debug (<c>--no-bake</c>): draw every face live (the before picture for anti-aliasing checks).</summary>
     public static bool BakeOff { get; set; }
 
-    private void HookFace(Node n)
-    {
-        if (!_hooked.Add(n.GetInstanceId())) return;
-        if (n is CanvasItem ci)
-        {
-            ci.Draw += MarkFaceDirty;
-            ci.VisibilityChanged += MarkFaceDirty;
-        }
-        if (n is Control c) c.ItemRectChanged += MarkFaceDirty;
-        n.ChildEnteredTree += HookFace;
-        foreach (var child in n.GetChildren()) HookFace(child);
-    }
-
     private void EnterBaked()
     {
-        if (Baked || _preview || BakeOff) return;
+        if (Baked || _preview || BakeOff || !IsInsideTree() || IsQueuedForDeletion()) return;
         _bakeVp = new SubViewport
         {
             TransparentBg = true,
@@ -985,8 +1019,7 @@ public partial class CardNode : Control
     private void LeaveBaked()
     {
         if (_bakeVp is not { } vp) return;
-        if (_bakeQueued) RenderingServer.FramePostDraw -= OnBaked;
-        _bakeQueued = false;
+        CancelBake();
         vp.RemoveChild(_face);
         _face.Theme = null;
         _face.Position = Vector2.Zero;
@@ -1015,9 +1048,80 @@ public partial class CardNode : Control
 
     private void MarkFaceDirty()
     {
-        if (_bakeVp is not { } vp) return;
-        if (_bakeQueued) { _bakeAgain = true; return; }
-        _bakeQueued = true;
+        if (!Baked || !IsInsideTree() || IsQueuedForDeletion()) return;
+        _paintRevision++;
+        // Render a plain frame or back immediately. The previous texture cannot draw or
+        // become an afterimage, even if the new face has to wait behind other cards.
+        _quad.Texture = _body.Texture;
+        _quad.Position = Vector2.Zero;
+        _quad.Size = Body;
+        _quad.Visible = true;
+        _needsCapture = true;
+        QueueCapture();
+    }
+
+    private void QueueCapture()
+    {
+        if (!_needsCapture || _retirement != null || _pendingFace != null || !IsVisibleInTree()) return;
+        _pendingFace = PendingFaces.AddLast(this);
+        StartFrameWork();
+    }
+
+    private void CancelBake()
+    {
+        _paintRevision++;
+        _needsCapture = false;
+        if (_pendingFace == null) return;
+        PendingFaces.Remove(_pendingFace);
+        _pendingFace = null;
+        StopFrameWorkIfIdle();
+    }
+
+    private static void StartFrameWork()
+    {
+        if (_working) return;
+        _working = true;
+        RenderingServer.FramePostDraw += AdvanceFrameWork;
+    }
+
+    private static void AdvanceFrameWork()
+    {
+        foreach (var (card, revision) in Capturing)
+            if (IsInstanceValid(card) && revision == card._paintRevision && !card.IsQueuedForDeletion())
+                card.OnBaked();
+        Capturing.Clear();
+
+        for (var i = 0; i < RetirementsPerFrame && Retiring.First is { } old; i++)
+        {
+            Retiring.RemoveFirst();
+            old.Value._retirement = null;
+            old.Value.QueueFree();
+        }
+
+        // Prepare next frame's render targets outside the renderer's drawing pass.
+        while (Capturing.Count < CapturesPerFrame && PendingFaces.First is { } next)
+        {
+            var card = next.Value;
+            card._pendingFace = null;
+            PendingFaces.RemoveFirst();
+            if (card.IsQueuedForDeletion() || !card.IsVisibleInTree()) continue;
+            card._needsCapture = false;
+            card.BeginCapture();
+            Capturing.Add((card, card._paintRevision));
+        }
+        StopFrameWorkIfIdle();
+    }
+
+    private static void StopFrameWorkIfIdle()
+    {
+        if (!_working || Capturing.Count != 0 || PendingFaces.Count != 0 || Retiring.Count != 0) return;
+        _working = false;
+        RenderingServer.FramePostDraw -= AdvanceFrameWork;
+    }
+
+    private void BeginCapture()
+    {
+        var vp = _bakeVp!;
         // The face plus whatever hangs off it (a hand card's name tab sits over its top edge).
         var bounds = new Rect2(Vector2.Zero, _face.Size);
         foreach (var child in _face.GetChildren())
@@ -1031,7 +1135,6 @@ public partial class CardNode : Control
         var px = new Vector2I(Mathf.CeilToInt(logical.X * BakeScale), Mathf.CeilToInt(logical.Y * BakeScale));
         if (vp.Size != px) vp.Size = px;
         vp.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
-        RenderingServer.FramePostDraw += OnBaked;
     }
 
     // The baked texture with its mipmaps, plus the viewport's own render target (kept: resizing
@@ -1040,9 +1143,7 @@ public partial class CardNode : Control
 
     private void OnBaked()
     {
-        RenderingServer.FramePostDraw -= OnBaked;
-        _bakeQueued = false;
-        if (!IsInstanceValid(this) || _bakeVp is not { } vp) return;
+        var vp = _bakeVp!;
         var start = Time.GetTicksUsec();
         // Disposed at once: an undisposed Image keeps its pixels until the GC runs, which a small
         // managed heap rarely does; at bake 3-4 (#39) that ran a gallery out of memory.
@@ -1050,29 +1151,21 @@ public partial class CardNode : Control
         using var image = rendered.GetImage();
         if (image == null || image.IsEmpty()) { MarkFaceDirty(); return; }
         image.GenerateMipmaps();
-        if (_baked != null && _baked.GetSize() == (Vector2)image.GetSize()) _baked.Update(image);
-        else
-        {
-            DropBaked();
-            _baked = ImageTexture.CreateFromImage(image);
-            BakedAlive++;
-            BakedBytes += TextureBytes(_baked);
-            PeakAlive = Math.Max(PeakAlive, BakedAlive);
-            PeakBytes = Math.Max(PeakBytes, BakedBytes);
-        }
+        // A motion afterimage may still be using the previous texture.
+        DropBaked();
+        _baked = ImageTexture.CreateFromImage(image);
+        BakedAlive++;
+        BakedBytes += TextureBytes(_baked);
+        PeakAlive = Math.Max(PeakAlive, BakedAlive);
+        PeakBytes = Math.Max(PeakBytes, BakedBytes);
         Bakes++;
         BakeMs += (Time.GetTicksUsec() - start) / 1000.0;
         var logical = (Vector2)vp.Size2DOverride;
-        _bakedFace = (Face.Name, Face.ImageName);
         _quad.Texture = _baked;
         _quad.Position = _bakeOrigin;
         _quad.Size = logical;
-        if (!_quad.Visible)
-        {
-            _quad.Visible = true;
-            UpdateBadges(); // the badges waited for the face
-        }
-        if (_bakeAgain) { _bakeAgain = false; MarkFaceDirty(); }
+        _quad.Visible = true;
+        UpdateBadges();
     }
 
     // The dim (and tapped's slight dim): on the quad when baked, on the face when drawn live.
@@ -1124,16 +1217,20 @@ public partial class CardNode : Control
     /// <summary>Show <paramref name="face"/>: the cached image if there is one, else the text frame.</summary>
     public void SetFace(CardFace face)
     {
-        if (face == Face && _imageName == (face.Source ?? face).ImageName) return;
-        // The live quad can still contain the preceding frame when a projection hides or
-        // changes its face. Retire that texture before it can draw or feed an afterimage.
-        if (_quad.Visible && (face.IsHidden != Face.IsHidden || (face.Name, face.ImageName) != _bakedFace))
-        {
-            _quad.Hide();
-            _quad.Texture = null;
-            MarkFaceDirty();
-        }
+        if (face == Face) return;
+        var previous = Face;
         Face = face;
+        if (!PaintChanged(previous, face))
+        {
+            if (!face.IsHidden)
+            {
+                var labels = face.Source ?? face;
+                if (_type.Text != labels.TypeLine) _type.Text = labels.TypeLine;
+                if (_text.Text != labels.RulesText) _text.Text = labels.RulesText;
+            }
+            UpdateBadges();
+            return;
+        }
         // An ability with a known source draws that card (dimmed, under the ability's panel).
         var printed = face.Source ?? face;
         _name.Text = face.IsHidden ? "" : printed.Name;
@@ -1141,8 +1238,7 @@ public partial class CardNode : Control
         _costPips.SetCost(printed.ManaCost);
         _type.Text = printed.TypeLine;
         _text.Text = printed.RulesText;
-        _bigName.Text = "Majik";
-        FitBigName();
+        if (face.IsHidden) FitBigName();
         _full.Visible = !face.IsHidden;
         _compact.Visible = face.IsHidden;
         _body.Texture = face.IsHidden ? Paints.CardBack(Canonical, Tokens.FrameRadius / Canonical.X)
@@ -1163,7 +1259,25 @@ public partial class CardNode : Control
             UpdateShadow();
             if (printed.ImageName is { } name && CardImages.Instance?.Get(name, OnImage) is { } tex) ShowArt(tex);
         }
+        MarkFaceDirty();
         UpdateBadges();
+    }
+
+    private bool PaintChanged(CardFace before, CardFace after)
+    {
+        if (before.IsHidden != after.IsHidden) return true;
+        if (after.IsHidden) return false;
+        // The rest of CardFace describes live badges, interaction or the hover preview.
+        static (string, string, string?, string?, string?, FrameTint) Printed(CardFace face, bool type, bool rules) =>
+            (face.Name, face.ManaCost, type ? face.TypeLine : null, rules ? face.RulesText : null, face.ImageName, face.Tint);
+        var roomy = _preview || _zone == BoardZone.Modal;
+        var rules = roomy || _zone == BoardZone.Stack;
+        return Printed(before.Source ?? before, roomy, rules) != Printed(after.Source ?? after, roomy, rules)
+            || (before.Source != null || after.Source != null)
+                && (before.Source == null || after.Source == null
+                    || (before.Name, before.TypeLine, before.RulesText) != (after.Name, after.TypeLine, after.RulesText))
+            || PlaqueInTypeBar && (before.PowerToughness, before.Loyalty, before.CurrentLoyalty, before.Counters)
+                != (after.PowerToughness, after.Loyalty, after.CurrentLoyalty, after.Counters);
     }
 
     private void OnImage(string name, Texture2D texture)
@@ -1186,11 +1300,17 @@ public partial class CardNode : Control
         SetLook(glow, _dim, _slight);
         UpdateBadges();
         if (_handStrip != null) SetStrip(_handStrip, _handCostCovered);
+        MarkFaceDirty();
     }
+
+    private (string? Tag, CardGlow Colour, int Pile, bool Tapped)? _badges;
 
     /// <summary>The badges round the card: current P/T, counters, a tag and a pile count.</summary>
     public void SetBadges(string? tag, CardGlow tagColour, int pileCount)
     {
+        var key = (tag, tagColour, pileCount, CompactTile && Card?.Tapped == true);
+        if (_badges == key) return;
+        _badges = key;
         _tag.Text = tag ?? "";
         _tagPill.Visible = tag != null;
         var colour = tagColour switch
@@ -1244,15 +1364,12 @@ public partial class CardNode : Control
         // painted modal tile or preview carries it in the type bar instead (#26).
         // #30: no plaque on the stack (a spell is not a creature yet; its P/T is in its text and
         // the preview, and the plaque would cover the stack card's rules text). A plaque or counter
-        // badge never shows before the face it belongs to has been drawn (a baked face is hidden
-        // until its first bake), so none floats without its card.
-        var faceShown = !Baked || _quad.Visible;
-        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone is not (BoardZone.Stack or BoardZone.Fan or BoardZone.Command) && faceShown;
+        _ptBadge.Visible = plaque != null && !(_preview && _art.Visible) && !PlaqueInTypeBar && _zone is not (BoardZone.Stack or BoardZone.Fan or BoardZone.Command);
         // #35: a creature planeswalker's loyalty is a shield just left of its P/T plaque.
         _loyalty.Text = Face.CurrentLoyalty?.ToString() ?? "";
         _loyaltyBadge.Visible = Face.LoyaltyBesidePlaque && _ptBadge.Visible && _zone != BoardZone.Modal;
         _counters.Text = Face.Counters ?? "";
-        _counterBadge.Visible = Face.Counters != null && faceShown;
+        _counterBadge.Visible = Face.Counters != null;
         // Badges keep a readable size when the card is scaled down, and stay upright: each is
         // anchored to a corner of the card's on-screen (rotated) bounding box and counter-rotated.
         _badgeRotation = Rotation;
@@ -1274,12 +1391,12 @@ public partial class CardNode : Control
         Place(_tagPill, new Vector2(0, half.Y + 14), new Vector2(0.5f, 0), k);
         // #52: a refused hand card's mark hangs over its top-left corner, on the strip that shows
         // when the next card covers it (its foot, where a tag goes, is under the window's edge).
-        _refusedMark.Visible = _refused && _zone == BoardZone.Hand && faceShown;
+        _refusedMark.Visible = _refused && _zone == BoardZone.Hand;
         Place(_refusedMark, new Vector2(-half.X + Tokens.RefusedMarkInset, -half.Y + Tokens.RefusedMarkDrop), new Vector2(0.5f, 1), Mathf.Min(k, 1.4f));
         // #187: a commander is marked wherever it shows: the bottom-left corner, and in the hand,
         // whose foot is under the window's edge, the top-left (beside a refusal's mark). Not in the
         // command zone, which says it itself.
-        _commanderMark.Visible = Face.IsCommander && !_preview && _zone != BoardZone.Command && faceShown;
+        _commanderMark.Visible = Face.IsCommander && !_preview && _zone != BoardZone.Command;
         var inHand = _zone == BoardZone.Hand;
         Place(_commanderMark, inHand
                 ? new Vector2(-half.X + Tokens.RefusedMarkInset + (_refusedMark.Visible ? Tokens.RefusedMarkSize : 0), -half.Y + Tokens.RefusedMarkDrop)
@@ -1287,9 +1404,9 @@ public partial class CardNode : Control
             inHand ? new Vector2(0.5f, 1) : new Vector2(0.25f, 0.75f), Mathf.Min(k, _zone == BoardZone.Hand ? 1.4f : 2.2f));
         // #267: something an effect added (a keyword, an ability): a blue plus above the top-left corner. Not on
         // a hand card (only permanents have added text), the stack, the fan or the preview (which lists it).
-        _addedMark.Visible = Face.Added.Count > 0 && !_preview && _zone is not (BoardZone.Stack or BoardZone.Fan or BoardZone.Command or BoardZone.Hand) && faceShown;
+        _addedMark.Visible = Face.Added.Count > 0 && !_preview && _zone is not (BoardZone.Stack or BoardZone.Fan or BoardZone.Command or BoardZone.Hand);
         Place(_addedMark, new Vector2(-half.X + 2, -half.Y + 2), new Vector2(0, 1), Mathf.Min(k, 1.6f));
-        _tapMark.Visible = CompactTile && Card is { Tapped: true } && faceShown;
+        _tapMark.Visible = CompactTile && Card is { Tapped: true };
         // In the bottom-right corner of the art window (a two-line name runs on the left and the cost
         // sits at the top right), at a fixed screen size, smaller only when the window is shorter.
         var art = (Body.Y - Tokens.CompactNameBar) * _scale;
@@ -1338,10 +1455,14 @@ public partial class CardNode : Control
     /// <summary>Glow and dimming (colour meaning is fixed, see <see cref="CardGlow"/>).</summary>
     public void SetLook(CardGlow glow, bool dim, bool slight = false)
     {
-        _dim = dim;
-        _slight = slight;
-        ApplyDim();
-        if (glow == _glowKind) { UpdateFocusable(); return; }
+        if (_dim != dim || _slight != slight)
+        {
+            _dim = dim;
+            _slight = slight;
+            ApplyDim();
+            UpdateFocusable();
+        }
+        if (glow == _glowKind) return;
         _glowKind = glow;
         UpdateFocusable();
         _pulse?.Kill();
@@ -1407,6 +1528,7 @@ public partial class CardNode : Control
         if (Mathf.IsEqualApprox(s, _scale)) return;
         _scale = s;
         ApplyTextScale();
+        if (!_art.Visible || _bottomStrip || Face.Source != null) MarkFaceDirty();
         var glow = _glowKind;
         _glowKind = (CardGlow)(-1);
         SetLook(glow == (CardGlow)(-1) ? CardGlow.None : glow, _dim);
@@ -1422,6 +1544,19 @@ public partial class CardNode : Control
         t.TweenProperty(this, "modulate:a", 1f, Tokens.MoveSeconds);
     }
 
+    /// <summary>Remove paint and input now, then free the card's controls under the frame budget.</summary>
+    internal void Retire()
+    {
+        if (_retirement != null || IsQueuedForDeletion()) return;
+        Hide();
+        Leaving = true;
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetProcess(false);
+        CancelBake();
+        _retirement = Retiring.AddLast(this);
+        StartFrameWork();
+    }
+
     /// <summary>Leave the board: tween towards <paramref name="to"/> (or fade in place) and free.</summary>
     public void LeaveTo(Vector2? to)
     {
@@ -1429,7 +1564,7 @@ public partial class CardNode : Control
         MouseFilter = MouseFilterEnum.Ignore;
         if (ReduceMotion)
         {
-            QueueFree();
+            Retire();
             return;
         }
         _move?.Kill();
@@ -1441,7 +1576,7 @@ public partial class CardNode : Control
             var f = CreateTween();
             f.TweenProperty(this, "modulate", new Color(1.8f, 1.6f, 1.4f, 1f), 0.07);
             f.TweenProperty(this, "modulate", new Color(1, 1, 1, 0), 0.17);
-            f.TweenCallback(Callable.From(QueueFree));
+            f.TweenCallback(Callable.From(Retire));
             Freeze(f, 0.07);
             return;
         }
@@ -1452,6 +1587,6 @@ public partial class CardNode : Control
             t.TweenProperty(this, "scale", new Vector2(0.25f, 0.25f), Tokens.MoveSeconds * 1.25);
         }
         t.TweenProperty(this, "modulate:a", 0f, Tokens.MoveSeconds * 1.25);
-        t.Chain().TweenCallback(Callable.From(QueueFree));
+        t.Chain().TweenCallback(Callable.From(Retire));
     }
 }
