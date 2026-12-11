@@ -267,12 +267,13 @@ if ($tier -eq 'Full' -or $Motion) {
         $mo = Join-Path $art 'motion'
         if (Test-Path $mo) { Get-ChildItem $mo -Force | Remove-Item -Recurse -Force }
         New-Item -ItemType Directory -Force (Join-Path $mo 'runs') | Out-Null
-        $game_ = @('--autoplay', '--via-ui=mouse', '--offline', '--seed=1', '--deck=Yawg', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
+        $placeholders = "--image-dir=$mo\empty-image-cache"
+        $game_ = @('--autoplay', '--via-ui=mouse', '--offline', $placeholders, '--seed=1', '--deck=Yawg', '--bot=Burn', "--live=$mo\stills", '--timeout-s=120')
         Invoke-Godot --path $game --write-movie "$mo\yawg-vs-burn-s1.avi" --fixed-fps 30 '--' @($game_ + '--turns=3') *> "$mo\movie.log"
         Add-Run 'movie' $LASTEXITCODE
         foreach ($run in @(@(1, 'Yawg', 'Burn'), @(2, 'Burn', 'Yawg'), @(3, 'Yawg', 'Yawg'))) {
             $d = Join-Path $mo "runs\$($run[1])-vs-$($run[2])-s$($run[0])"
-            Invoke-Godot --path $game --fixed-fps 60 '--' --autoplay --via-ui=mouse --offline "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
+            Invoke-Godot --path $game --fixed-fps 60 '--' --autoplay --via-ui=mouse --offline $placeholders "--seed=$($run[0])" "--deck=$($run[1])" "--bot=$($run[2])" `
                 --resolution=1440x900 "--motion=$d" --timeout-s=400 *> "$d.log"
             Add-Run (Split-Path $d -Leaf) $LASTEXITCODE
         }

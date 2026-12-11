@@ -143,6 +143,8 @@ public partial class SessionHost : Node
     /// null = drawn from the seed (CR 103.1).</summary>
     public int? FirstSeat { get; set; }
 
+    public MatchAudio CueAudio { get; private set; } = null!;
+
     public override void _Ready()
     {
         Instance = this;
@@ -170,6 +172,8 @@ public partial class SessionHost : Node
         });
 
         AddChild(new CardImages());
+        CueAudio = new MatchAudio();
+        AddChild(CueAudio);
         if (Args.Has("autoplay")) AddChild(new Autoplay());
         if (Args.Has("gallery")) AddChild(new Gallery());
 #if DEBUG

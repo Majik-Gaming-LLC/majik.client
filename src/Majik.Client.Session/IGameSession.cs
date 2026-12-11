@@ -40,7 +40,11 @@ public abstract record SessionMessage;
 public sealed record PromptMessage(PromptDto Prompt) : SessionMessage;
 
 /// <summary>An engine event, already masked for the viewer. <see cref="EventDto.Seq"/> is monotonic.</summary>
-public sealed record EventMessage(EventDto Event) : SessionMessage;
+public sealed record EventMessage(EventDto Event) : SessionMessage
+{
+    /// <summary>A missed event delivered on resume. It belongs in game history.</summary>
+    public bool IsReplay { get; init; }
+}
 
 /// <summary>The game is over. <paramref name="FaultText"/> is set only for
 /// <see cref="GameOutcome.Faulted"/>.</summary>

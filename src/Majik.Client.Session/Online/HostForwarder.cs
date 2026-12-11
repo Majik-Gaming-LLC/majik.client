@@ -85,12 +85,9 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
     /// <summary>Test seam: how many kept batches still hold a state.</summary>
     internal int OutboxStatesForTest() { lock (_lock) return _outbox.Count(b => b.State != null); }
 
-    /// <summary>The batch number a resume would continue from.</summary>
-    public long NextSeq { get { lock (_lock) return _nextSeq; } }
-
     /// <summary>Takes a (new) link to the guest and resends every batch after
     /// <paramref name="lastSeq"/>. A link replaced by a resume is closed.</summary>
-    public void Attach(Connection connection, ChannelReader<WireMessage> inbox, long lastSeq = 0)
+    public void Attach(Connection connection, ChannelReader<WireMessage> inbox, long? lastSeq = null)
     {
         Connection? old;
         lock (_lock)
@@ -103,7 +100,9 @@ internal sealed class HostForwarder : IOnlineStatus, IAsyncDisposable
             if (!_gameOver) Volatile.Write(ref _state, (int)ConnectionState.Connected);
             // Everything missed goes as one batch carrying the current state, so no prompt
             // reaches the guest without the state it belongs to.
-            var missed = _outbox.Where(b => b.Seq > lastSeq).ToList();
+            // Announce the first live sequence under the same lock as the replay snapshot.
+            if (lastSeq.HasValue) connection.TrySend(new Resumed(_nextSeq));
+            var missed = _outbox.Where(b => b.Seq > lastSeq.GetValueOrDefault()).ToList();
             if (missed.Count > 0)
                 connection.TrySend(new Batch(missed[^1].Seq, missed.SelectMany(b => b.Messages).ToList(), _latestState ?? _seat.GetState()));
             if (_gameOver) connection.TrySend(new Bye(_bye));

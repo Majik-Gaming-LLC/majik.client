@@ -490,6 +490,9 @@ public static class Tokens
     public const double HitFlashSeconds = 0.22, HitRiseSeconds = 0.25, HitFadeSeconds = 0.2;
     public const float HitRise = 36;
     public const double CardCueSeconds = 0.24;
+    public const double ShuffleCueSeconds = 0.18;
+    public static readonly Vector2 ShuffleEdgeSize = new(8, 13), ShuffleEdgeSpread = new(3, -6);
+    public static readonly Color ShuffleCueInk = Rgb(0xcfc094);
     public const float AttackReach = 30, GraveyardDrop = 18;
     public static readonly Vector2 GraveyardCueScale = new(0.75f, 0.45f), ExileCueScale = new(0.04f, 1.05f);
     public static readonly Color GraveyardCueInk = Rgb(0xc4b8ac), ExileCueInk = Rgb(0xd5b1ff);

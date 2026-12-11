@@ -17,6 +17,11 @@ public partial class SettingsModal : ModalShell
         PanelWidth = 560;
         Set("Settings", "Preferences", "Kept on this computer.");
         Body.AddChild(Toggle("Reduce motion (no card movement or glow pulses)", s.ReduceMotion, v => s.ReduceMotion = v));
+        Body.AddChild(Toggle("Mute all sound", s.MasterMuted, v =>
+        {
+            s.MasterMuted = v;
+            host.CueAudio.ApplyMasterMute();
+        }));
         Body.AddChild(Toggle("Pay mana automatically", s.AutoPayMana, v => s.AutoPayMana = v));
         Body.AddChild(Toggle("Download card images from Scryfall", s.DownloadImages, v =>
         {

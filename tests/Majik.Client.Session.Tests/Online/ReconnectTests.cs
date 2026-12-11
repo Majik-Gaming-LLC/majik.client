@@ -31,13 +31,12 @@ public sealed class ReconnectTests
                     {
                         if (await Handshake.FirstMessageAsync(h, hi, time, default) is Resume r)
                         {
-                            h.TrySend(new Resumed(Forwarder.NextSeq));
                             Forwarder.Attach(h, hi, r.LastSeq);
                         }
                     });
-                    await Handshake.OpenAsync(g, gi, new Resume("token", lastSeq), time, ct);
+                    var resumed = (Resumed)await Handshake.OpenAsync(g, gi, new Resume("token", lastSeq), time, ct);
                     Interlocked.Increment(ref Resumes);
-                    return (g, gi);
+                    return (g, gi, resumed.NextSeq);
                 }, grace);
         }
 
@@ -135,8 +134,20 @@ public sealed class ReconnectTests
         await host.SessionFor(Seat.Alice).ConcedeAsync();
         await Eventually.True(() => rig.Forwarder.State == ConnectionState.Ended);
         rig.Reachable = true;
-        var end = await HostForwarderTests.EndOf(rig.Guest);
-        end.Outcome.Should().Be(GameOutcome.Won, "the host conceded while the guest was away");
+        var history = new List<EventMessage>();
+        EndedMessage? end = null;
+        await Eventually.True(() =>
+        {
+            while (rig.Guest.TryDequeue(out var message))
+            {
+                if (message is EventMessage e) history.Add(e);
+                if (message is EndedMessage ended) end = ended;
+            }
+            return end != null;
+        });
+        history.Should().Contain(e => !e.IsReplay, "the initial attach is live");
+        history.Should().Contain(e => e.IsReplay, "the host conceded while the guest was away");
+        end!.Outcome.Should().Be(GameOutcome.Won);
     }
 
     [Fact]

@@ -20,11 +20,11 @@ public static class OnlineGuest
         var welcome = (Welcome)await Handshake.OpenAsync(connection, inbox, hello, time, ct).ConfigureAwait(false);
         connection.MaxFrameBytes = WireConstants.MaxFrameBytes;
 
-        async Task<(Connection, ChannelReader<WireMessage>)> Reconnect(long lastSeq, CancellationToken token)
+        async Task<(Connection, ChannelReader<WireMessage>, long)> Reconnect(long lastSeq, CancellationToken token)
         {
             var (c, i) = await ConnectAsync(transport, time, token).ConfigureAwait(false);
-            await Handshake.OpenAsync(c, i, new Resume(welcome.ResumeToken, lastSeq), time, token).ConfigureAwait(false);
-            return (c, i);
+            var resumed = (Resumed)await Handshake.OpenAsync(c, i, new Resume(welcome.ResumeToken, lastSeq), time, token).ConfigureAwait(false);
+            return (c, i, resumed.NextSeq);
         }
 
         return new RemoteGameSession(connection, inbox, welcome, time, Reconnect);

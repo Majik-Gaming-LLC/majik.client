@@ -160,7 +160,7 @@ public sealed record PlayerView(
     /// <summary>Battlefield permanents, lands last.</summary>
     public IEnumerable<CardView> Battlefield => NonLands.Concat(Lands);
 
-    internal IEnumerable<CardView> AllCards => Hand.Concat(NonLands).Concat(Lands).Concat(Graveyard).Concat(Exile).Concat(Command);
+    public IEnumerable<CardView> AllCards => Hand.Concat(NonLands).Concat(Lands).Concat(Graveyard).Concat(Exile).Concat(Command);
 
     public static PlayerView Empty(Guid id) => new(id, "", 0, false, ManaPoolDto.Empty, false, [], [], [], [], [], 0, false);
 }

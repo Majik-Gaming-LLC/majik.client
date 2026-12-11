@@ -5,7 +5,7 @@ namespace Majik.Client.Game.Debug;
 /// <summary>
 /// Debug: where a visible transition starts (a cast, a tap, a modal opening...). Costs nothing
 /// unless a <see cref="MotionRecorder"/> listens (<c>--motion=dir</c>). Kinds: cast, resolve,
-/// stack-leave, tap, attack, damage, death, arrow, modal-open, modal-close, draw, hover, game-end,
+/// stack-leave, tap, attack, shuffle, damage, death, exile, arrow, modal-open, modal-close, draw, hover, game-end,
 /// game-over.
 /// </summary>
 public static class MotionTrace

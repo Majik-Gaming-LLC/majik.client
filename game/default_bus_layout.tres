@@ -1,0 +1,16 @@
+[gd_resource type="AudioBusLayout" load_steps=2 format=3]
+
+[sub_resource type="AudioEffectHardLimiter" id="AudioEffectHardLimiter_master"]
+resource_name = "Hard Limiter"
+ceiling_db = -1.0
+
+[resource]
+bus/0/volume_db = -3.098039
+bus/0/effect/0/effect = SubResource("AudioEffectHardLimiter_master")
+bus/0/effect/0/enabled = true
+bus/1/name = &"Sfx"
+bus/1/send = &"Master"
+bus/2/name = &"UI"
+bus/2/send = &"Master"
+bus/3/name = &"Music"
+bus/3/send = &"Master"

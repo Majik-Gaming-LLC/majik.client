@@ -107,6 +107,10 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
   contracts, and a move into exile folds to a violet line. Cards in one event batch animate
   together for 240 ms. An unseen source pulses its destination pile or compact player plate.
   These input-transparent cues share the damage layer and the attack, death and exile strip marks.
+- The match takes each group from `CardMotionCues` once. A batch of public shuffles separates the
+  deck edges of the affected seats and plays one riffle at the first separation. Reduce Motion
+  keeps the sound on the board update. Mute all sound in Settings silences the Master bus and is
+  saved on close. A resumed guest restores missed events to its log and presents only live cues.
 - Keyboard: Space = primary action, Esc = cancel / close, L = hide / show the log; Tab or an arrow with nothing focused
   focuses the first actionable card, then Tab / Shift+Tab / arrows move focus (pale ring, the
   card is enlarged) and Enter acts on the focused card. Focusable: hand cards, glowing cards,

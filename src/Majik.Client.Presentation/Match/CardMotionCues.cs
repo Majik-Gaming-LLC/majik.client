@@ -2,38 +2,79 @@ using Majik.Core.Api.Dtos;
 
 namespace Majik.Client.Presentation.Match;
 
-public enum CardMotionKind { Attack, ToGraveyard, Exile }
+public enum CardMotionKind { Attack, ToGraveyard, Exile, Shuffle }
+public enum CardCueOnset { FirstStroke, FirstDrop, FirstFold, FirstEdgeSeparates, BoardUpdate }
+public enum CardCueSound { Riffle }
+public enum CueOrigin { Event, LocalTransition }
 
-public sealed record CardMotionCue(CardMotionKind Kind, Guid? Card, Guid? Player, string From);
+public readonly record struct CueIdentity(CueOrigin Origin, long Number);
+public sealed record CardMotionMember(long Sequence, Guid? Card, Guid? Player, string From);
+public sealed record CardMotionCue(CueIdentity Identity, CardMotionKind Kind, CardCueOnset Onset,
+    IReadOnlyList<CardMotionMember> Members, CardCueSound? Sound = null);
 
-/// <summary>One batch per pump. CR 508.1 declares the attackers together. A move reports its
-/// zones and may omit the card's identity. Its cause is not part of the payload.</summary>
-public static class CardMotionCues
+/// <summary>One instance per match view. Consume projected events even when they have no cue.</summary>
+public sealed class CardMotionCues
 {
-    public static IReadOnlyList<CardMotionCue> From(IReadOnlyList<EventDto> events, bool reduceMotion)
+    private long _lastSequence;
+
+    public void AdvanceTo(long sequence) => _lastSequence = Math.Max(_lastSequence, sequence);
+
+    public IReadOnlyList<CardMotionCue> Consume(IReadOnlyList<EventDto> events)
     {
-        if (reduceMotion || events.Count == 0) return [];
-        var cues = new List<CardMotionCue>();
-        foreach (var e in events)
+        var groups = new List<CardMotionCue>();
+        var departures = new Dictionary<CardMotionKind, List<CardMotionMember>>();
+        List<CardMotionMember>? shuffles = null;
+        var fresh = events.Where(e => e.Seq > _lastSequence).DistinctBy(e => e.Seq).OrderBy(e => e.Seq).ToArray();
+        var lastMove = new Dictionary<Guid, long>();
+        foreach (var e in fresh)
+            if (e.Type == "CardMovedEvent" && GameLog.Id(e.Payload, "cardId") is Guid card)
+                lastMove[card] = e.Seq;
+
+        foreach (var e in fresh)
         {
+            _lastSequence = e.Seq;
+            var identity = new CueIdentity(CueOrigin.Event, e.Seq);
             var p = e.Payload;
-            if (e.Type == "AttackersDeclaredEvent")
+            switch (e.Type)
             {
-                var player = GameLog.Id(p, "attackingPlayerId");
-                foreach (var attacker in GameLog.Items(p, "attackers"))
-                    if (GameLog.Id(attacker, "attackerId") is Guid id)
-                        cues.Add(new(CardMotionKind.Attack, id, player, "Battlefield"));
-            }
-            else if (e.Type == "CardMovedEvent" && GameLog.Str(p, "from") is { } from)
-            {
-                var to = GameLog.Str(p, "to");
-                if (from == to || !(to == "Exile" || (from == "Battlefield" && to == "Graveyard"))) continue;
-                var card = GameLog.Id(p, "cardId");
-                var owner = GameLog.Id(p, "ownerId");
-                if (card != null || owner != null)
-                    cues.Add(new(to == "Exile" ? CardMotionKind.Exile : CardMotionKind.ToGraveyard, card, owner, from));
+                case "AttackersDeclaredEvent":
+                    var player = GameLog.Id(p, "attackingPlayerId");
+                    var members = GameLog.Items(p, "attackers")
+                        .Select(a => GameLog.Id(a, "attackerId"))
+                        .OfType<Guid>()
+                        .Distinct()
+                        .Select(id => new CardMotionMember(e.Seq, id, player, "Battlefield"))
+                        .ToArray();
+                    if (members.Length > 0)
+                        groups.Add(new(identity, CardMotionKind.Attack, CardCueOnset.FirstStroke, members));
+                    break;
+                case "CardMovedEvent" when GameLog.Str(p, "from") is { } from:
+                    var to = GameLog.Str(p, "to");
+                    if (from == to || !(to == "Exile" || (from == "Battlefield" && to == "Graveyard"))) break;
+                    var card = GameLog.Id(p, "cardId");
+                    if (card is Guid id && lastMove[id] != e.Seq) break;
+                    var owner = GameLog.Id(p, "ownerId");
+                    if (card == null && owner == null) break;
+                    var exile = to == "Exile";
+                    var kind = exile ? CardMotionKind.Exile : CardMotionKind.ToGraveyard;
+                    if (!departures.TryGetValue(kind, out var leaving))
+                    {
+                        departures.Add(kind, leaving = []);
+                        groups.Add(new(identity, kind, exile ? CardCueOnset.FirstFold : CardCueOnset.FirstDrop, leaving));
+                    }
+                    leaving.Add(new(e.Seq, card, owner, from));
+                    break;
+                case "LibraryShuffledEvent" when !GameLog.Bool(p, "hidden") && GameLog.Id(p, "playerId") is Guid shuffler:
+                    if (shuffles == null)
+                    {
+                        shuffles = [];
+                        groups.Add(new(identity, CardMotionKind.Shuffle, CardCueOnset.FirstEdgeSeparates,
+                            shuffles, CardCueSound.Riffle));
+                    }
+                    shuffles.Add(new(e.Seq, null, shuffler, "Library"));
+                    break;
             }
         }
-        return cues;
+        return groups;
     }
 }
