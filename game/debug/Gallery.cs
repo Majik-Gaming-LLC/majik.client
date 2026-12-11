@@ -658,8 +658,8 @@ public static class DemoBoards
         events.Select(e => new EventDto(Guid.NewGuid(), e.Type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(e.Payload,
             new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)), ++_seq)).ToList();
 
-    public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot) =>
-        Boards(me, bot).Select(s => Placed(s.Item1, s.Item2, s.Item3));
+    public static IEnumerable<(string, GameStateDto, PromptDto)> Scenes(Guid me, Guid bot, bool forScenario = false) =>
+        Boards(me, bot, forScenario).Select(s => Placed(s.Item1, s.Item2, s.Item3));
 
     // The engine says where every card is (#4398: Zone and OwnerId, on the state and on a prompt's
     // candidates), so the scripted boards do too.
@@ -679,7 +679,7 @@ public static class DemoBoards
         return (name, state with { Players = players }, prompt with { Candidates = candidates });
     }
 
-    private static IEnumerable<(string, GameStateDto, PromptDto)> Boards(Guid me, Guid bot)
+    private static IEnumerable<(string, GameStateDto, PromptDto)> Boards(Guid me, Guid bot, bool forScenario)
     {
         // A mid-game board: Prowess (you) against Burn (the bot).
         var swiftspear = C("Monastery Swiftspear", "{R}", ["Creature"], 1, 2);
@@ -900,6 +900,14 @@ public static class DemoBoards
             DamageDivisionView = new DamageDivisionViewDto("Arc Lightning", 3,
                 [new DamageDivisionTargetDto(guide.InstanceId, "Goblin Guide"), new DamageDivisionTargetDto(eidolon.InstanceId, "Eidolon of the Great Revel"), new DamageDivisionTargetDto(bot, "Bot")]),
         });
+        if (forScenario)
+            yield return ("combat-damage-many-recipients", board, P(me, "ChooseDamageDivisionCommand") with
+            {
+                Label = "Revise Craw Wurm's 120000 combat damage. The previous division assigned too little to a blocker.",
+                DamageDivisionView = new DamageDivisionViewDto("Craw Wurm", 120000, Enumerable.Range(1, 12)
+                    .Select(i => new DamageDivisionTargetDto(Guid.NewGuid(), $"Blocker {i}", SuggestedAmount: i == 1 ? 120000 : 0))
+                    .ToArray(), Combat: true, MinimumPerTarget: 0),
+            });
 
         // Question from a choice prompt.
         yield return ("41-question-choice", board, P(me, "ChoiceCommand") with

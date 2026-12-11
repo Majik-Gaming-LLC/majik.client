@@ -234,6 +234,42 @@ public class MatchViewModelTests
     }
 
     [Fact]
+    public void ReopenedDamagePrompt_IgnoresTheOldControlsAndTheirLateResult()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var raw = Priority() with
+        {
+            ExpectedKinds = [nameof(ChooseDamageDivisionCommand)],
+            DamageDivisionView = new DamageDivisionViewDto("Attacker", 2,
+                [new DamageDivisionTargetDto(first, "Blocker"), new DamageDivisionTargetDto(second, "Defender")],
+                Combat: true, MinimumPerTarget: 0),
+        };
+        _session.Prompt(raw);
+        _vm.Pump();
+        var oldPrompt = _vm.CurrentPrompt!;
+        var oldAnswer = Intents.DivideDamage([new(first, 0), new(second, 2)]);
+        var result = new TaskCompletionSource<SubmitResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _session.Responder = _ => result.Task;
+        var pending = _vm.Submit(oldAnswer, oldPrompt);
+
+        _session.Prompt(raw with { Label = "Revise damage", DamageDivisionView = raw.DamageDivisionView with
+        {
+            Targets = [new DamageDivisionTargetDto(second, "Defender"), new DamageDivisionTargetDto(Guid.NewGuid(), "Blocker")],
+        } });
+        _vm.Pump();
+        var reopened = _vm.CurrentPrompt!;
+        result.SetResult(SubmitResult.Rejected("Old refusal"));
+        Finish(pending);
+        _vm.Pump();
+
+        _vm.CurrentPrompt.Should().BeSameAs(reopened);
+        _vm.LastRejection.Should().BeNull();
+        Finish(_vm.Submit(oldAnswer, oldPrompt));
+        _session.Submitted.Should().ContainSingle().Which.Should().BeSameAs(oldAnswer);
+    }
+
+    [Fact]
     public void Ended_SetsEnded_AndClearsThePrompt()
     {
         _session.Prompt(Priority());

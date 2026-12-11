@@ -284,7 +284,7 @@ public class InteractionTests
         var t1 = Guid.NewGuid();
         var t2 = Guid.NewGuid();
         var prompt = new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Arc", 3,
-            [new DamageDivisionTargetDto(t1, "A"), new DamageDivisionTargetDto(t2, "B")]);
+            [new DamageDivisionTarget(t1, "A", 1), new DamageDivisionTarget(t2, "B", 1)]);
         var split = new DamageSplit(prompt);
 
         split.Amounts.Should().Equal(2, 1);
@@ -296,6 +296,50 @@ public class InteractionTests
         split.Increase(1);
         split.Command().Should().BeEquivalentTo(new ChooseDamageDivisionCommand(
             [new DamageDivisionAllocationDto(t1, 1), new DamageDivisionAllocationDto(t2, 2)]));
+    }
+
+    [Fact]
+    public void DamageSplit_UsesSuggestionsAndEachRecipientsMinimum()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var split = new DamageSplit(new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Source", 4,
+            [new DamageDivisionTarget(first, "Blocker", 0, 1), new DamageDivisionTarget(second, "Blocker", 2, 3)]));
+
+        split.Amounts.Should().Equal(1, 3);
+        split.CanConfirm.Should().BeTrue();
+        split.Decrease(1).Should().BeTrue();
+        split.Decrease(1).Should().BeFalse();
+        split.CanConfirm.Should().BeFalse();
+        split.Increase(1).Should().BeTrue();
+        split.Decrease(0).Should().BeTrue();
+        split.Decrease(0).Should().BeFalse();
+        split.Increase(1).Should().BeTrue();
+        split.CanConfirm.Should().BeTrue();
+        split.Command().Should().BeOfType<ChooseDamageDivisionCommand>().Which.Allocations
+            .Should().Equal(new DamageDivisionAllocationDto(first, 0), new DamageDivisionAllocationDto(second, 4));
+    }
+
+    [Fact]
+    public void DamageSplit_CanEnterLargeAmountsAcrossReorderedRecipientIds()
+    {
+        var blocker = Guid.NewGuid();
+        var defender = Guid.NewGuid();
+        var old = new DamageSplit(new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Source", int.MaxValue,
+            [new DamageDivisionTarget(blocker, "Creature", 0, int.MaxValue), new DamageDivisionTarget(defender, "Player", 0, 0)]));
+
+        var player = Guid.NewGuid();
+        var reopened = new DamageSplit(new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)), "Source", int.MaxValue,
+            [new DamageDivisionTarget(player, "Player", 0, 0), new DamageDivisionTarget(blocker, "Creature", 1, int.MaxValue)]));
+        reopened.TrySetAmount(0, int.MaxValue - 1).Should().BeTrue();
+        reopened.Remaining.Should().Be(1L - int.MaxValue);
+        reopened.CanConfirm.Should().BeFalse();
+        reopened.TrySetAmount(1, 0).Should().BeFalse();
+        reopened.TrySetAmount(1, 1).Should().BeTrue();
+        reopened.CanConfirm.Should().BeTrue();
+        reopened.Command().Should().BeOfType<ChooseDamageDivisionCommand>().Which.Allocations.Should().Equal(
+            new DamageDivisionAllocationDto(player, int.MaxValue - 1), new DamageDivisionAllocationDto(blocker, 1));
+        old.Amounts.Should().Equal(int.MaxValue, 0);
     }
 
     [Fact]

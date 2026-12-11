@@ -437,6 +437,21 @@ public class SimplePromptAnswererTests
         cmd.Allocations.Select(a => a.Amount).Should().Equal(expected);
     }
 
+    [Fact]
+    public void DamageDivision_UsesTheEnginesCombatSuggestion()
+    {
+        var blocker = Guid.NewGuid();
+        var player = Guid.NewGuid();
+        var cmd = Answer(Prompt(nameof(ChooseDamageDivisionCommand)) with
+        {
+            DamageDivisionView = new DamageDivisionViewDto("Attacker", 6,
+                [new DamageDivisionTargetDto(blocker, "Blocker", SuggestedAmount: 5),
+                 new DamageDivisionTargetDto(player, "Defender", SuggestedAmount: 1)],
+                Combat: true, MinimumPerTarget: 0),
+        }).Should().BeOfType<ChooseDamageDivisionCommand>().Subject;
+        cmd.Allocations.Should().Equal(new DamageDivisionAllocationDto(blocker, 5), new DamageDivisionAllocationDto(player, 1));
+    }
+
     // ── Active policy ────────────────────────────────────────────────────────
 
     private static PromptDto Priority(LegalActionsDto legal) =>

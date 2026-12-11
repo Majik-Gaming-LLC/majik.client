@@ -79,9 +79,19 @@ public static class UiInput
         Send(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Pressed = false });
     }
 
-    public static void Key(Godot.Key key, bool shift = false)
+    public static void Key(Godot.Key key, bool shift = false, bool ctrl = false)
     {
-        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true, ShiftPressed = shift });
-        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false, ShiftPressed = shift });
+        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true, ShiftPressed = shift, CtrlPressed = ctrl });
+        Send(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false, ShiftPressed = shift, CtrlPressed = ctrl });
+    }
+
+    public static void Type(string text)
+    {
+        foreach (var c in text)
+        {
+            if (c == '\n') { Key(Godot.Key.Enter); continue; }
+            Send(new InputEventKey { Pressed = true, Unicode = c });
+            Send(new InputEventKey { Pressed = false, Unicode = c });
+        }
     }
 }

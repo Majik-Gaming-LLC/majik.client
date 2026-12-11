@@ -50,6 +50,25 @@ public sealed class WireMessagesTests
         WireSessionMessage.From(ended).ToSession().Should().Be(ended);
     }
 
+    [Fact]
+    public void DamageDivision_RoundTripsTheChooserReasonAndAllocationIds()
+    {
+        var player = Guid.NewGuid();
+        var blocker = Guid.NewGuid();
+        var prompt = new PromptDto(Guid.NewGuid(), Alice, [nameof(ChooseDamageDivisionCommand)],
+            Label: "Revise damage", DamageDivisionView: new DamageDivisionViewDto("Attacker", 2,
+                [new DamageDivisionTargetDto(player, "Defender", SuggestedAmount: 0),
+                 new DamageDivisionTargetDto(blocker, "Blocker", SuggestedAmount: 2)], Combat: true, MinimumPerTarget: 0),
+            Notice: "Assign lethal damage first.");
+        var batch = new Batch(1, [new WirePrompt(prompt)], null);
+        var restored = ((WirePrompt)((Batch)WireJson.Deserialize(WireJson.Serialize(batch))).Messages.Single()).Prompt;
+        restored.Should().BeEquivalentTo(prompt);
+
+        var command = new ChooseDamageDivisionCommand([new(blocker, 2), new(player, 0)]) { PlayerId = Alice };
+        var sent = new Submit(Guid.NewGuid(), command);
+        ((Submit)WireJson.Deserialize(WireJson.Serialize(sent))).Command.Should().BeEquivalentTo(command);
+    }
+
     [Theory]
     [InlineData("""{"$type":"evil"}""")]
     [InlineData("""{"Protocol":1}""")]

@@ -343,11 +343,16 @@ public sealed record ChoicePrompt(PromptDto Raw, string Kind, int Min, int Max, 
     public override bool IsEmptyRequired => !IsYesNo && (IsOrderAll ? Options.Count == 0 : Min > Options.Count);
 }
 
-/// <summary>Divide damage among chosen targets (CR 601.2d): at least 1 each, summing to <paramref name="TotalDamage"/>.</summary>
+/// <summary>A recipient with the lower bound and optional starting amount offered by the engine.</summary>
+public sealed record DamageDivisionTarget(Guid TargetId, string Name, int MinimumAmount, int? SuggestedAmount = null);
+
+/// <summary>Divide spell or combat damage among the offered recipients (CR 601.2d, 510.1).</summary>
 public sealed record DamageDivisionPrompt(PromptDto Raw, string SourceCardName, int TotalDamage,
-    IReadOnlyList<DamageDivisionTargetDto> Targets) : PromptModel(Raw)
+    IReadOnlyList<DamageDivisionTarget> Targets) : PromptModel(Raw)
 {
-    public override string Text => $"{SourceCardName}: divide {TotalDamage} damage";
+    public override string Text => string.IsNullOrWhiteSpace(Raw.Label)
+        ? $"{SourceCardName}: divide {TotalDamage} damage"
+        : Raw.Label;
 
     public override bool IsEmptyRequired => Targets.Count == 0;
 }

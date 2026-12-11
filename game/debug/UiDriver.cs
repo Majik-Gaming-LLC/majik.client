@@ -76,7 +76,8 @@ public partial class UiDriver : Node
 
     /// <summary>A step: find the control to act on (null = not on screen), and how. <c>Card</c>: the
     /// card it picks, which may be in the zone fan (no control of its own).</summary>
-    private sealed record Step(string What, Func<Control?> Find, bool OnlyIfUnanswered = false, Key? Key = null, Guid? Card = null);
+    private sealed record Step(string What, Func<Control?> Find, bool OnlyIfUnanswered = false, Key? Key = null, Guid? Card = null,
+        string? Text = null);
 
     public void Drive(MatchScreen match, MatchViewModel vm, PromptModel prompt, GameCommand want, string frame)
     {
@@ -319,7 +320,8 @@ public partial class UiDriver : Node
                 yield return new Step("the confirm button", () => ModalPrimary() ?? _match!.Cluster.Primary) { OnlyIfUnanswered = true };
                 break;
             case ChooseDamageDivisionCommand d:
-                foreach (var a in d.Allocations) foreach (var s in StepTo($":{a.TargetId}", a.Amount)) yield return s;
+                foreach (var a in d.Allocations)
+                    yield return new Step($"damage to {NameOf(a.TargetId)}", () => ByTag($"value:{a.TargetId}"), Text: a.Amount.ToString());
                 yield return modalPrimary;
                 break;
             default:
@@ -614,6 +616,7 @@ public partial class UiDriver : Node
             _point = 0;
             MenuRowNote(target);
             UiInput.Click(at, MouseButton.Left);
+            if (step.Text is { } text) ReplaceText(text);
             _phase = 3;
             _frames = 0;
         }
@@ -679,7 +682,8 @@ public partial class UiDriver : Node
         if (owner == target)
         {
             MenuRowNote(target);
-            SendKey(Key.Enter);
+            if (step.Text is { } text) ReplaceText(text);
+            else SendKey(Key.Enter);
             _phase = 3;
             _frames = 0;
             return;
@@ -700,6 +704,12 @@ public partial class UiDriver : Node
     }
 
     private static void SendKey(Key key) => UiInput.Key(key);
+
+    private static void ReplaceText(string text)
+    {
+        UiInput.Key(Key.A, ctrl: true);
+        UiInput.Type(text);
+    }
 
     // #114: a row of a permanent's ability menu, answered on screen (the click-driven games list these).
     private static void MenuRowNote(Control target)
@@ -733,6 +743,7 @@ public partial class UiDriver : Node
         ChooseCardsToBottomCommand b => $"Bottom[{string.Join(",", b.CardInstanceIds.Order())}]",
         ChooseScryCommand s => $"Scry[{string.Join(",", s.ToBottomInstanceIds.Order())}]",
         ChooseSurveilCommand s => $"Surveil[{string.Join(",", s.ToGraveyardInstanceIds.Order())}]",
+        ChooseDamageDivisionCommand d => $"Damage[{string.Join(",", d.Allocations.OrderBy(a => a.TargetId).Select(a => $"{a.TargetId}={a.Amount}"))}]",
         ChoiceCommand ch => $"Choice[{ch.YesNo}|{string.Join(",", ch.SelectedInstanceIds)}]",
         // The seat fills in the player; the scripted answerer already did.
         _ => (c with { PlayerId = Guid.Empty }).ToString(),
