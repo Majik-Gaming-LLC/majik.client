@@ -26,7 +26,6 @@ public partial class Match : Control
     private PromptController _controller = null!;
     private PromptModel? _shownPrompt;
     private bool _hasShownPrompt;
-    private double _endedFor = -1;
     private Label _stackCaption = null!;
     private Label _stackInfo = null!;
     private LogPanel _log = null!;
@@ -404,6 +403,16 @@ public partial class Match : Control
     /// (Shift+Tab to its last) instead of leaving for the board behind the scrim.</summary>
     private void KeepFocusInModal(Control focused)
     {
+        if (Result is { } result)
+        {
+            // The log opens over the result and holds the keyboard like any modal.
+            if (result.GetChildren().OfType<ModalShell>().LastOrDefault(m => !m.IsQueuedForDeletion()) is { } log)
+            {
+                if (!log.IsAncestorOf(focused)) log.FocusWrap(forward: !Godot.Input.IsKeyPressed(Key.Shift));
+            }
+            else if (!result.IsAncestorOf(focused)) result.FocusPrimary();
+            return;
+        }
         if (ModalLayer.GetChildren().OfType<ModalShell>().LastOrDefault(m => m.Visible && !m.IsQueuedForDeletion()) is not { } modal)
         {
             // A zone fan with the screen keeps focus the same way: itself and its buttons.
@@ -533,7 +542,7 @@ public partial class Match : Control
 
         Arrows = new ArrowLayer().Full();
         AddChild(Arrows);
-        // Damage numbers and the game-over dim sit over the board, under modals (#22).
+        // Damage numbers and card cues sit over the board, under modals (#22).
         _cueLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(_cueLayer);
         _cardOverlays = new CardCueLayer().Full();
@@ -626,6 +635,8 @@ public partial class Match : Control
             _hasShownPrompt = true;
             _shownPrompt = prompt;
             _controller.Exit();
+            // An accent still running belongs to the prompt that has gone.
+            _cardOverlays.Interrupt((key, _, _, _) => key.Property == OverlayProperty.Attention);
             _controller = PromptController.For(this, prompt);
             // A browsed pile stays through your priority and while waiting; a pick closes it.
             if (prompt != null && prompt is not PriorityPrompt) CloseBrowse(refresh: false);
@@ -645,13 +656,28 @@ public partial class Match : Control
             Cue(_shownEvents);
             damage = DamageCues.From(_shownEvents);
         }
-        RedrawWithCardCues(Vm.TakeCardCues(), damage);
-        Reveal.Sync();
-        if (Vm.Ended != null && _endedFor < 0)
+        // The result is up before its cue is presented: the accent is the board dimming behind it.
+        if (Vm.Ended is { } ended && Result == null)
         {
-            _endedFor = 0;
-            BeginEnding();
+            var options = SessionHost.Instance.Options!;
+            OpenResult(new MatchResult(ended, Vm.View, Vm.Log.ToList(), options, Vm.SafetyNetMessage,
+                Vm.Recap(ended, Vm.View, options.MaxTurns)));
         }
+        RedrawWithCardCues(Vm.TakeCardCues(), damage);
+        if (Result == null) Reveal.Sync();
+    }
+
+    /// <summary>The result panel, once the match has ended.</summary>
+    public GameOver? Result { get; private set; }
+
+    /// <summary>The game has ended: the result opens over the final board, its controls live at once.
+    /// The board stays as it is behind it (the last blow's cues finish there) and takes no more input.</summary>
+    public void OpenResult(MatchResult result)
+    {
+        DebugReset();
+        SessionHost.Instance.FinishMatch(result);
+        Result = new GameOver();
+        ModalLayer.AddChild(Result); // a modal: the board behind it is covered
     }
 
     /// <summary>Brief, non-blocking feedback from event payloads (each under 250 ms, never
@@ -698,6 +724,7 @@ public partial class Match : Control
     internal Action<double, bool>? CueMeasurement { get; set; }
     internal int ActiveCueSlots => _cardOverlays.ActiveSlots;
     internal int PaintedCueSlots => _cardOverlays.PaintedSlots;
+    internal bool PromptAccentShown => _cardOverlays.Attending;
 
     private CardCueLayer _cardOverlays = null!;
     private long _cueBaseline;
@@ -800,6 +827,19 @@ public partial class Match : Control
 
         bool StartMotion(CardMotionCue cue)
         {
+            switch (cue.Kind)
+            {
+                case CardMotionKind.Turn:
+                    // Its own property: the next prompt retires the prompt's ring, not this one.
+                    return Accent(cue, "turn", OverlayProperty.Turn, OverlayRank.Combat, YourPlate.TurnAnchor,
+                        Tokens.Gold, Tokens.TurnAccentSeconds);
+                case CardMotionKind.Attention:
+                    // The prompt is its modal when it has one, else the action cluster.
+                    return Accent(cue, "attention", OverlayProperty.Attention, OverlayRank.Attention,
+                        ModalShells().LastOrDefault()?.Frame ?? Cluster, Tokens.Cyan, Tokens.PromptAccentSeconds);
+                case CardMotionKind.Result:
+                    return Result?.Accent() == true;
+            }
             if (CardCueLayer.GestureFor(cue.Kind) is not { } gesture) return false;
             var affected = cue.Members
                 .Where(m => m.Card == null || cue.Kind != CardMotionKind.Attack || CurrentBattlefield().Contains(m.Card.Value));
@@ -834,6 +874,16 @@ public partial class Match : Control
         }
     }
 
+    private bool Accent(CardMotionCue cue, string mark, OverlayProperty property, OverlayRank rank, Control target,
+        Color ink, double seconds)
+    {
+        if (!target.IsVisibleInTree()
+            || _cardOverlays.Accent(new(Vm.View.ViewerId, property), rank, target, ink, seconds) is not { } subject)
+            return false;
+        Debug.MotionTrace.Mark(mark, subject, $"{cue.Onset} · {cue.Identity.Origin} {cue.Identity.Number}");
+        return true;
+    }
+
     private static string? PublicFace(CardView? card) => card is { IsFaceDown: false, IsHidden: false } ? card.Name : null;
 
     private int SeatIndex(Guid player)
@@ -863,39 +913,6 @@ public partial class Match : Control
         BoardZone.Command => from == "Command",
         _ => false,
     };
-
-    /// <summary>The game has ended (#22): the board dims and the final blow (or how the game ended)
-    /// shows over it; the result screen follows after <see cref="Tokens.EndHoldSeconds"/>.
-    /// Instant under reduce motion; nothing here takes input.</summary>
-    private void BeginEnding()
-    {
-        var dim = new ColorRect { Color = Tokens.EndDim, MouseFilter = MouseFilterEnum.Ignore }.Full();
-        _cueLayer.AddChild(dim);
-        var recap = Vm.Recap(SessionHost.Instance.Options?.MaxTurns ?? 200);
-        var eyebrow = recap?.FinalBlow != null ? "Final blow" : "Game over";
-        var line = recap?.Line ?? "";
-        var lineLabel = Label(line, V.ModalTitle, HorizontalAlignment.Center);
-        var banner = Panel(V.Glass, VBox(6, Label(eyebrow, V.Eyebrow, HorizontalAlignment.Center), lineLabel));
-        banner.MouseFilter = MouseFilterEnum.Ignore;
-        var centre = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
-        centre.AddChild(banner);
-        _cueLayer.AddChild(centre);
-        // #31: one line when it fits, else two balanced lines (never one word alone), the break
-        // written in so autowrap cannot re-break it.
-        var font = lineLabel.GetThemeFont("font");
-        var size = lineLabel.GetThemeFontSize("font_size");
-        var (text, width) = Majik.Client.Ui.Layout.BannerLines.Fit(line,
-            s => font.GetStringSize(s, HorizontalAlignment.Left, -1, size).X, Tokens.EndBannerMin, Tokens.EndBannerMax);
-        lineLabel.Text = text;
-        lineLabel.CustomMinimumSize = new Vector2(Mathf.Ceil(width) + 2, 0);
-        Debug.MotionTrace.Mark("game-end", null, line); // no subject: the strip runs until the screen is still
-        if (Settings.ReduceMotion) return;
-        dim.Modulate = new Color(1, 1, 1, 0);
-        banner.Modulate = new Color(1, 1, 1, 0);
-        var t = CreateTween();
-        t.TweenProperty(dim, "modulate:a", 1f, Tokens.EndDimSeconds);
-        t.TweenCallback(Callable.From(() => Motion.PopIn(banner)));
-    }
 
     /// <summary>A short caption over the stack column that fades out (instant under reduce motion).</summary>
     private void FlashStackCaption(string text)
@@ -1283,6 +1300,16 @@ public partial class Match : Control
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is not InputEventKey { Pressed: true } key) return;
+        if (Result is { } result)
+        {
+            // The board takes no more keys. Closing the log leaves nothing focused: back to the result.
+            if (key.Keycode is Key.Tab or Key.Left or Key.Right or Key.Up or Key.Down && GetViewport().GuiGetFocusOwner() == null)
+            {
+                result.FocusPrimary();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         // Keyboard focus: with nothing focused, Tab or an arrow key lands on the first card you
         // can act on (else the first card in hand); from there Godot's focus moves (Tab in
         // order, arrows to the nearest card in that direction) and Enter acts on the card.
@@ -1390,18 +1417,10 @@ public partial class Match : Control
 
     public override void _Process(double delta)
     {
+        if (Result != null) return;
         LinkTabRing();
         Reveal.Sync();
-        if (Fan is { Held: true } held && (held.HeldFor > Tokens.FanHoldSeconds || Vm.Ended != null)) CloseFan();
-        if (_endedFor < 0) return;
-        _endedFor += delta;
-        if (_endedFor > Tokens.EndHoldSeconds)
-        {
-            _endedFor = double.MinValue;
-            var host = SessionHost.Instance;
-            host.FinishMatch(new MatchResult(Vm.Ended!, Vm.View, Vm.Log.ToList(), host.Options!, Vm.SafetyNetMessage,
-                Vm.Recap(Vm.Ended!, Vm.View, host.Options!.MaxTurns)));
-        }
+        if (Fan is { Held: true } held && held.HeldFor > Tokens.FanHoldSeconds) CloseFan();
     }
 
     /// <summary>Autoplay hook: the first time a prompt kind shows, stage a representative

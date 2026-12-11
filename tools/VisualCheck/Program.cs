@@ -149,8 +149,9 @@ public static class Program
         ["modal-close"] = ("modal closes", false),
         ["draw"] = ("draw: hand re-fans", true),
         ["hover"] = ("hover raise", true),
-        ["game-end"] = ("game ends: board dims, final blow", false),
-        ["game-over"] = ("game over: result fades in", false),
+        ["turn"] = ("my turn begins: ring on the turn line", false),
+        ["attention"] = ("a prompt needs me: ring on the prompt", false),
+        ["game-over"] = ("match result: the board dims behind the panel", false),
     };
 
     private static int Strips(Args a)

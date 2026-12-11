@@ -21,7 +21,6 @@ public static class Screens
     public const string DeckSelect = "res://scenes/DeckSelect.tscn";
     public const string Loading = "res://scenes/Loading.tscn";
     public const string Match = "res://scenes/Match.tscn";
-    public const string GameOver = "res://scenes/GameOver.tscn";
     public const string Lobby = "res://scenes/Lobby.tscn";
     public const string PlayOnline = "res://scenes/PlayOnline.tscn";
 }
@@ -645,7 +644,6 @@ public partial class SessionHost : Node
     {
         LastResult = Online is { } link ? result with { Online = true, ConnectionText = link.EndText } : result;
         EndMatch();
-        GoTo(Screens.GameOver);
     }
 
     /// <summary>Dispose the live session (in the background) and forget the view model.</summary>

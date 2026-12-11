@@ -14,8 +14,7 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
   the card scene, plates and arrows. Fonts (Inter, Marcellus, Marcellus SC; OFL 1.1) are bundled in `game/assets/fonts/`.
   Numerals that stand alone (life totals, P/T plaques and counts, damage numbers, game-over
   counts, the number picker) are Inter SemiBold lining tabular figures (`V.Numeral`,
-  `V.NumeralBig`, #31): Marcellus's zero reads as a capital O. The game-end banner's line is one
-  line up to `Tokens.EndBannerMax`, else two balanced lines (`Ui.Layout.BannerLines`).
+  `V.NumeralBig`, #31): Marcellus's zero reads as a capital O.
   Painted surfaces (card frames, art windows, card backs, glows) come from `theme/Paints.cs`,
   rasterised by `Ui/Paint/Painter` (`src/Majik.Client.Ui/Paint/Painter.cs`) (CSS-style gradients, inset rings, Gaussian shadows) and
   cached; 9-slice textures are painted at 1x.
@@ -100,13 +99,20 @@ Moved from the client `CLAUDE.md`. A feature pull request edits this file, not `
   `ModalShell.Close()` fades them out (always close a modal with `Close()`, never `QueueFree`: it
   re-parents the modal to the window root with `ClosingMeta`, so lookups, focus, input and
   automation skip it at once); damage flashes the hit card or life sphere and floats the amount
-  up (`Presentation.Match.DamageCues`, simultaneous hits summed); at game end the board dims and
-  the final blow shows for `EndHoldSeconds`, then the result fades in. Motion kinds for the strips:
-  damage, modal-open, modal-close, game-end, game-over. Each declared attacker also sends an
+  up (`Presentation.Match.DamageCues`, simultaneous hits summed). Motion kinds for the strips:
+  damage, modal-open, modal-close, turn, attention, game-over. Each declared attacker also sends an
   ember afterimage toward the combat line. A battlefield-to-graveyard afterimage sinks and
   contracts, and a move into exile folds to a violet line. Cards in one event batch animate
   together for 240 ms. An unseen source pulses its destination pile or compact player plate.
   These input-transparent cues share the damage layer and the attack, death and exile strip marks.
+- Three local cues (#291), each one ring or dim and one sound on the UI bus: **my turn** (every
+  `TurnStartedEvent` of the viewer, extra turns too) rings the turn line on your plate; **a prompt
+  that needs me** rings the modal, else the action cluster; the **match result** dims the board.
+  A prompt counts once per interaction: it must offer something besides passing, and rearms when
+  you pass or priority goes elsewhere. Redraws, follow-on choices, refused answers and prompts the
+  client answers itself (auto-pass, F6, automatic payment) are silent. The result (`GameOver`, a panel over the final board) works from
+  its first frame, with the final blow in it; it takes the whole sound of its update. Reduce Motion
+  drops the rings and the dim's fade and keeps the sounds.
 - The match takes each group from `CardMotionCues` once. A batch of public shuffles separates the
   deck edges of the affected seats and plays one riffle at the first separation. Reduce Motion
   keeps the sound on the board update. Mute all sound in Settings silences the Master bus and is

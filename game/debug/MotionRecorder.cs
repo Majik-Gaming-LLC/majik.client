@@ -63,7 +63,7 @@ public partial class MotionRecorder : Node
         _active.Add(new Burst(kind, detail, _frame, new List<Sample>())
         {
             Subject = subject,
-            Length = kind is "game-over" or "game-end" or "modal-open" ? BurstFrames + 10 : BurstFrames,
+            Length = kind is "game-over" or "modal-open" ? BurstFrames + 10 : BurstFrames,
             Clock = -_delta,
         });
     }

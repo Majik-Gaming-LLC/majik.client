@@ -153,13 +153,13 @@ public partial class Gallery : Node
         var bot = _session.BotId;
         // The game's events for the recap (#20): a fresh view model over them, so the final blow and
         // the counts come through the same code as a real game.
+        // Each result stands over the same scripted board (the first), whatever ran before it.
+        MatchResult? shown = null;
         void Finish(EndedMessage ended, string? safety, Func<MatchView, MatchView>? change = null,
             IEnumerable<EventDto>? events = null, bool concede = false)
         {
-            // With --only, no board scene ran: the first scene's board stands in.
-            var view = host.ViewModel?.View ?? _lastView
-                ?? MatchViewBuilder.Build(DemoBoards.Scenes(me, bot).First().Item2, me, null);
-            _lastView = view;
+            var board = DemoBoards.Scenes(me, bot).First();
+            var view = MatchViewBuilder.Build(board.Item2, me, null);
             var final = change?.Invoke(view) ?? view;
             var replay = new DemoSession(me, bot);
             var vm = new MatchViewModel(replay, Majik.Client.Presentation.Cards.CardInfoService.Shared);
@@ -167,31 +167,34 @@ public partial class Gallery : Node
             replay.Seed(events ?? []);
             if (concede) _ = vm.Concede();
             vm.Pump();
-            var log = (host.ViewModel?.Log ?? []).Concat(vm.Log).ToList();
-            host.FinishMatch(new MatchResult(ended, final, log, options, safety, vm.Recap(ended, final, options.MaxTurns)));
+            shown = new MatchResult(ended, final, vm.Log.ToList(), options, safety, vm.Recap(ended, final, options.MaxTurns));
+            var behind = new DemoSession(me, bot);
+            host.Attach(behind, options);
+            behind.Show(board.Item2, board.Item3);
         }
-        _ends.Add(("70-gameover-safety-net", Screens.GameOver,
+        void Over(Node match) => ((MatchScreen)match).OpenResult(shown!);
+        _ends.Add(("70-gameover-safety-net", Screens.Match,
             () => Finish(new EndedMessage(GameOutcome.Draw, null, null), "Runaway loop: 5000 actions this step",
-                v => v with { TurnNumber = 6 }), null)); // fixed: the board before it differs with --only
-        _ends.Add(("71-gameover-victory", Screens.GameOver,
+                v => v with { TurnNumber = 6 }), Over));
+        _ends.Add(("71-gameover-victory", Screens.Match,
             () => Finish(new EndedMessage(GameOutcome.Won, me, null), null,
                 v => Lives(v with { TurnNumber = 9 }, other: 0, you: 12),
-                DemoGames.Victory(me, bot)), null));
-        _ends.Add(("72-gameover-defeat", Screens.GameOver,
+                DemoGames.Victory(me, bot)), Over));
+        _ends.Add(("72-gameover-defeat", Screens.Match,
             () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
                 v => Lives(v with { TurnNumber = 6 }, other: 7, you: 0),
-                DemoGames.Defeat(me, bot)), null));
-        _ends.Add(("73-gameover-conceded", Screens.GameOver,
+                DemoGames.Defeat(me, bot)), Over));
+        _ends.Add(("73-gameover-conceded", Screens.Match,
             () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
                 v => Lives(v with { TurnNumber = 4 }, other: 14, you: 9),
-                DemoGames.Defeat(me, bot).Take(6), concede: true), null));
+                DemoGames.Defeat(me, bot).Take(6), concede: true), Over));
         // A loss to 21 combat damage from one commander (CR 903.10a), with life still on the plate.
         var krenkoId = Guid.NewGuid();
-        _ends.Add(("74-gameover-commander-damage", Screens.GameOver,
+        _ends.Add(("74-gameover-commander-damage", Screens.Match,
             () => Finish(new EndedMessage(GameOutcome.Lost, bot, null), null,
                 v => Lives(v with { TurnNumber = 11, LethalCommanderDamage = 21 }, other: 28, you: 19)
                     .WithPlayer(v.ViewerId, p => p with { CommanderDamage = [new CommanderDamageView(krenkoId, "Krenko, Mob Boss", 21)] }),
-                DemoGames.Commander(me)), null));
+                DemoGames.Commander(me)), Over));
         _ends.Add(("80-main-menu", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), null));
         // Every button variant in every state (#28), over the main menu.
         _ends.Add(("85-buttons", Screens.MainMenu, () => host.GoTo(Screens.MainMenu), n => n.AddChild(new ButtonGallery())));
@@ -410,7 +413,6 @@ public partial class Gallery : Node
     private static bool Matches(string name, string only) =>
         only.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Any(p => name.Contains(p, StringComparison.OrdinalIgnoreCase));
 
-    private MatchView? _lastView;
 
     private static EventDto Ev(string type, object payload) =>
         new(Guid.NewGuid(), type, DateTime.UtcNow, System.Text.Json.JsonSerializer.SerializeToElement(payload,
@@ -442,7 +444,6 @@ public partial class Gallery : Node
         if (_index >= _scenes.Count)
         {
             if (_ends.Count == 0) BuildEnds();
-            if (_lastView == null && SessionHost.Instance.ViewModel is { } vm) _lastView = vm.View;
             NextEnd();
             return;
         }

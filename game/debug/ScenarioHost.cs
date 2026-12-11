@@ -176,7 +176,7 @@ public partial class ScenarioHost : Node
         public Vector2 At { get; set; }
     }
 
-    private MatchScreen? Match => GetTree().CurrentScene as MatchScreen;
+    private MatchScreen? Match => GetTree().CurrentScene is MatchScreen { Result: null } match ? match : null;
 
     private JsonObject SearchAgain()
     {
@@ -298,7 +298,9 @@ public partial class ScenarioHost : Node
         return Ok();
     }
 
-    private string ScreenName() => GetTree().CurrentScene?.GetType().Name ?? "";
+    // The result opens over the match screen and counts as its own screen.
+    private string ScreenName() => GetTree().CurrentScene is MatchScreen { Result: not null }
+        ? nameof(Scenes.GameOver) : GetTree().CurrentScene?.GetType().Name ?? "";
 
     /// <summary>A seeded local game, started as Deck select's Start button does. A seed replays the
     /// same game (the bot's search is bounded by work, not time, engine #3906); the request's
@@ -813,9 +815,9 @@ public partial class ScenarioHost : Node
         var done = until switch
         {
             "prompt" => (Settled() && _promptSeq > after) || vm?.Ended != null,
-            "idle" => Settled() || vm?.Ended != null || GetTree().CurrentScene is Scenes.GameOver,
+            "idle" => Settled() || vm?.Ended != null || ScreenName() == nameof(Scenes.GameOver),
             "stack-empty" => Settled() && vm!.View.Stack.Count == 0,
-            "ended" => vm?.Ended != null || GetTree().CurrentScene is Scenes.GameOver,
+            "ended" => vm?.Ended != null || ScreenName() == nameof(Scenes.GameOver),
             "your-turn" => Settled() && vm!.View.IsYourTurn,
             _ when until.StartsWith("screen:", StringComparison.Ordinal) => ScreenName() == until[7..],
             _ when until.StartsWith("kind:", StringComparison.Ordinal) => Settled() && vm!.CurrentPrompt is { } p && KindOf(p) == until[5..],

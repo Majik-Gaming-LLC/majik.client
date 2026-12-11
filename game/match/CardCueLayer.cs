@@ -31,6 +31,8 @@ public partial class CardCueLayer : Control
     private readonly CardOverlayBudget _budget = new();
     private readonly Slot[] _slots = new Slot[CardOverlayBudget.Slots];
     public int ActiveSlots => _slots.Count(slot => slot.Lease != null);
+    /// <summary>The slot reserved for the ring on a prompt is in use.</summary>
+    internal bool Attending => _slots[CardOverlayBudget.BoardSlots].Lease != null;
     internal int PaintedSlots => _slots.Count(slot => slot.Texture.Texture != null || slot.Texture.Material != null);
 
     public CardCueLayer()
@@ -94,6 +96,33 @@ public partial class CardCueLayer : Control
         motion.TweenProperty(slot.Panel, "scale", gesture.EndScale, Tokens.CardCueSeconds);
         motion.TweenProperty(slot.Panel, "modulate:a", 0f, Tokens.CardCueSeconds).SetEase(Tween.EaseType.In);
         motion.Chain();
+        ReleaseOnCompletion(slot);
+        return slot.Panel;
+    }
+
+    /// <summary>One ring around <paramref name="target"/> (the turn indicator, or the prompt) that
+    /// closes in and fades. It follows the control, which may still be taking its place.</summary>
+    internal Control? Accent(OverlayTarget key, OverlayRank rank, Control target, Color ink, double seconds)
+    {
+        if (Rent(key, rank, Capture(target) with { Rotation = 0 }) is not { } slot) return null;
+        slot.Style.DrawCenter = false;
+        slot.Style.BorderColor = ink;
+        slot.Style.SetBorderWidthAll(Tokens.RingWidth);
+        slot.Style.SetCornerRadiusAll(Tokens.AccentRadius);
+        slot.Panel.AddThemeStyleboxOverride("panel", slot.Style);
+        slot.Panel.ZIndex = 1; // a modal's ring shows over its scrim
+        void Step(float progress)
+        {
+            if (!IsInstanceValid(target)) return;
+            var pose = Capture(target);
+            var grow = Vector2.One * (Tokens.AccentGap + Tokens.AccentTravel * (1 - progress));
+            slot.Panel.Position = pose.Position - grow;
+            slot.Panel.Size = pose.Size + grow * 2;
+            slot.Panel.Modulate = Colors.White with { A = 1 - progress * progress };
+        }
+        Step(0);
+        var tween = slot.Tween = slot.Panel.CreateTween().SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
+        tween.TweenMethod(Callable.From<float>(Step), 0f, 1f, seconds);
         ReleaseOnCompletion(slot);
         return slot.Panel;
     }
@@ -221,6 +250,8 @@ public partial class CardCueLayer : Control
             Texture.Material = null;
             Number.Text = "";
             Panel.ClipContents = false;
+            Panel.ZIndex = 0;
+            Style.DrawCenter = true;
             Panel.AddThemeStyleboxOverride("panel", Empty);
             Flash.AddThemeStyleboxOverride("panel", Empty);
             foreach (var node in _nodes)

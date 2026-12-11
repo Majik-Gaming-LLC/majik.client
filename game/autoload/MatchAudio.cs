@@ -9,6 +9,9 @@ public partial class MatchAudio : Node
     private static readonly Dictionary<CardCueSound, string> Assets = new()
     {
         [CardCueSound.Riffle] = "res://assets/audio/riffle.wav",
+        [CardCueSound.Turn] = "res://assets/audio/turn.wav",
+        [CardCueSound.Attention] = "res://assets/audio/prompt.wav",
+        [CardCueSound.Result] = "res://assets/audio/result.wav",
     };
 
     private readonly Dictionary<CardCueSound, AudioStreamWav> _streams = new();

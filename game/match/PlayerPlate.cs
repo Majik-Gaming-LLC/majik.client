@@ -124,6 +124,9 @@ public partial class PlayerPlate : VBoxContainer
     public ZonePile ExileButton => _exile;
     public Button LifeRing => _life;
 
+    /// <summary>What says it is your turn: the status line, else the life sphere.</summary>
+    public Control TurnAnchor => _status.IsVisibleInTree() ? _status : _life;
+
     /// <summary>The graveyard / exile piles that hold cards you can cast or choose now (in the Tab ring).</summary>
     public IEnumerable<Control> LitZones => new[] { _grave, _exile }.Where(p => p.IsLit);
 

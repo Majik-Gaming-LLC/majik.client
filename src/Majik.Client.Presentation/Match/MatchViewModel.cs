@@ -184,19 +184,17 @@ public sealed class MatchViewModel
                 _cardCues.AdvanceTo(replayThrough);
                 events.RemoveAll(e => e.Seq <= replayThrough);
             }
-            _pendingCues = _cardCues.Consume(events, out var fresh);
-            LastEvents = fresh;
         }
         changed |= _log.ExplainLosses();
         // The snapshot is exact at a prompt (and may lag the events between prompts).
         if (prompted) _resolution.Sync(View.Stack);
         // A change with no events (a prompt alone) must not leave the last batch to be cued again.
-        if (events == null && changed)
+        if (changed)
         {
-            LastEvents = [];
-            _pendingCues = [];
+            _pendingCues = _cardCues.Consume(events ?? [], ViewerId, CurrentPrompt, Ended?.Outcome, out var fresh);
+            LastEvents = fresh;
+            Changed?.Invoke();
         }
-        if (changed) Changed?.Invoke();
     }
 
     /// <summary>Submit a command (build it with <see cref="Intents"/>). Accepted: the answered
@@ -207,6 +205,10 @@ public sealed class MatchViewModel
         ArgumentNullException.ThrowIfNull(command);
         var answering = CurrentPrompt;
         IsSubmitting = true;
+        // Answered before the screen took the cues: the client did it itself (auto-pass, F6,
+        // automatic payment), so the prompt was never shown and asks for no attention.
+        var unseen = _pendingCues.Any(cue => cue.Kind == CardMotionKind.Attention);
+        if (unseen) _pendingCues = _pendingCues.Where(cue => cue.Kind != CardMotionKind.Attention).ToArray();
         Submitted?.Invoke(command);
         SubmitResult result;
         try
@@ -224,7 +226,11 @@ public sealed class MatchViewModel
             if (result.Accepted)
             {
                 LastRejection = null;
-                if (ReferenceEquals(CurrentPrompt, answering)) CurrentPrompt = null;
+                if (ReferenceEquals(CurrentPrompt, answering))
+                {
+                    CurrentPrompt = null;
+                    _cardCues.Answered(rearm: unseen || command is PassPriorityCommand);
+                }
                 Rebuild();
             }
             else

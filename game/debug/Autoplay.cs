@@ -198,7 +198,8 @@ public partial class Autoplay : Node
     {
         if (_done || _driver is { Busy: true } || _shots is { Busy: true } || _live is { Busy: true } || _every is { Busy: true }) return;
         var host = SessionHost.Instance;
-        var scene = GetTree().CurrentScene;
+        // The result is a panel over the match screen: once it is up, that is what there is to drive.
+        Node? scene = GetTree().CurrentScene is Match { Result: { } result } ? result : GetTree().CurrentScene;
         if (scene != _scene)
         {
             _scene = scene;

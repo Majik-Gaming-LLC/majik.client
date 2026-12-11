@@ -10,7 +10,7 @@ using V = Majik.Client.Game.Theme.NightglassTheme.V;
 
 namespace Majik.Client.Game.Scenes;
 
-/// <summary>Game over (End.dc.html, right half; #20): the result, the final blow (the last damage
+/// <summary>Game over (End.dc.html, right half; #20), in a panel over the final board: the result, the final blow (the last damage
 /// event's source card and amount, or what ended the game instead: decking, poison, a concession,
 /// an effect), counts from the game's events (<see cref="GameRecap"/>), and play again / change
 /// decks / review the log / main menu. Victory is warm, defeat cool blue, a draw grey. A fault says
@@ -19,26 +19,18 @@ public partial class GameOver : Control
 {
     private static SessionHost Host => SessionHost.Instance;
 
+    private readonly ColorRect _dim = new() { Color = Tokens.EndDim, MouseFilter = MouseFilterEnum.Ignore };
+    private Button _play = null!;
+
     public override void _Ready()
     {
-        Debug.MotionTrace.Mark("game-over", null);
-        var r = Host.LastResult;
-        if (r == null)
-        {
-            Host.GoTo(Screens.MainMenu);
-            return;
-        }
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        var r = Host.LastResult!;
         var outcome = r.Ended.Outcome;
         // The loop safety net ends a runaway game as a draw (both players lose at once, CR 104.4a):
         // a draw in the neutral layout, but said to be an engine fault, with the log to save.
         var safetyNet = outcome == GameOutcome.Draw && r.SafetyNet != null;
-        var centre = outcome switch
-        {
-            GameOutcome.Won => Tokens.VictoryCentre,
-            GameOutcome.Lost => Tokens.DefeatCentre,
-            _ => Tokens.DrawCentre,
-        };
-        AddChild(new TableBackground(centre, 0.5f, 0.42f).Full());
+        AddChild(_dim.Full());
 
         var view = r.FinalView;
         var recap = r.Recap;
@@ -117,13 +109,37 @@ public partial class GameOver : Control
         if (!r.Online) buttons.AddChild(Button("Main menu", V.Secondary, () => Host.GoTo(Screens.MainMenu), 52));
         foreach (var b in buttons.GetChildren().OfType<Button>().Skip(1)) { b.SizeFlagsVertical = SizeFlags.ShrinkCenter; b.CustomMinimumSize = new Vector2(Tokens.EndButtonMinWidth, 52); }
         buttons.SizeFlagsHorizontal = SizeFlags.ShrinkCenter;
-        column.AddChild(Spacer());
-        column.AddChild(buttons);
+        column.AddChild(Margin(buttons, 0, 12, 0, 0));
         column.AddChild(status);
-        var page = Margin(column, 64, 56, 64, 40).Full();
-        AddChild(page);
-        Motion.FadeIn(page, Tokens.ResultFadeSeconds); // after the board dimmed and the final blow showed (#22)
-        play.CallDeferred(Control.MethodName.GrabFocus);
+        var centre = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore }.Full();
+        centre.AddChild(Panel(V.Glass, column));
+        AddChild(centre);
+        _play = play;
+        // Tab stays among the result's own buttons, not the board behind.
+        var ring = buttons.GetChildren().OfType<Button>().ToList();
+        Callable.From(() =>
+        {
+            for (var i = 0; i < ring.Count; i++)
+            {
+                ring[i].FocusNext = ring[i].GetPathTo(ring[(i + 1) % ring.Count]);
+                ring[i].FocusPrevious = ring[i].GetPathTo(ring[(i - 1 + ring.Count) % ring.Count]);
+            }
+            FocusPrimary();
+        }).CallDeferred();
+        Debug.MotionTrace.Mark("game-over", null); // no subject: the strip runs until the screen is still
+    }
+
+    /// <summary>Keyboard focus goes to Play again (or Main menu, online).</summary>
+    public void FocusPrimary() => _play.GrabFocus();
+
+    /// <summary>The result's accent (#291): the board dims behind the panel, which is there and
+    /// working from the first frame. False under reduce motion.</summary>
+    public bool Accent()
+    {
+        if (Motion.Reduced) return false;
+        _dim.Modulate = Colors.White with { A = 0 };
+        _dim.CreateTween().TweenProperty(_dim, "modulate:a", 1f, Tokens.ResultFadeSeconds);
+        return true;
     }
 
     /// <summary>The final blow (mockup: the card large, ringed in the result's colour, "Final blow"
