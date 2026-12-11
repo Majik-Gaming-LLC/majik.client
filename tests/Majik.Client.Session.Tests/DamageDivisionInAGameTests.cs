@@ -6,6 +6,7 @@ using Majik.Client.Ui.Interaction;
 using Majik.Core.Api.Commands;
 using Majik.Core.Api.Dtos;
 using Majik.Core.Cards;
+using Majik.Core.Combat;
 using Majik.Core.Domain.DomainEvents;
 using Majik.Core.Effects;
 using Majik.Core.Zones;
@@ -22,12 +23,14 @@ public sealed class DamageDivisionInAGameTests
     private const string Giant = "Hill Giant";
     private const string Memnite = "Memnite";
     private const string Knight = "Knight of Sorrows";
+    private const string Thrasta = "Thrasta, Tempest's Roar";
+    private const string Liliana = "Liliana of the Veil";
 
     [Fact]
     public async Task MultipleBlockers_CanPutAllDamageOnOneBlocker()
     {
         var result = await Fight([Wurm], [Bears, Giant], null,
-            (_, _) => [(Bears, 6), (Giant, 0)]);
+            (split, _) => Allocate(split, (Bears, 6), (Giant, 0)));
 
         result.Prompts.Should().ContainSingle().Which.Seat.Should().Be(Seat.Alice);
         result.Damage.Should().ContainSingle(d => d.Source == Wurm).Which.Should().Be(new Hit(Wurm, Bears, 6));
@@ -39,7 +42,7 @@ public sealed class DamageDivisionInAGameTests
     public async Task Trample_CanSpillOrOverassignToABlocker(int toBlocker, int toPlayer)
     {
         var result = await Fight([Wurm], [Bears], cards => Grant(cards[Wurm], "trample"),
-            (_, _) => [(Bears, toBlocker), (Bob, toPlayer)]);
+            (split, _) => Allocate(split, (Bears, toBlocker), (Bob, toPlayer)));
 
         result.Prompts.Should().ContainSingle();
         result.Damage.Should().Contain(new Hit(Wurm, Bears, toBlocker));
@@ -51,7 +54,7 @@ public sealed class DamageDivisionInAGameTests
     {
         const string engineer = "Plague Engineer";
         var result = await Fight([engineer], [Bears], cards => Grant(cards[engineer], "trample"),
-            (_, _) => [(Bears, 1), (Bob, 1)]);
+            (split, _) => Allocate(split, (Bears, 1), (Bob, 1)));
 
         result.Prompts.Should().ContainSingle();
         result.Damage.Should().Contain(new Hit(engineer, Bears, 1)).And.Contain(new Hit(engineer, Bob, 1));
@@ -61,14 +64,37 @@ public sealed class DamageDivisionInAGameTests
     public async Task IllegalTrample_ReopensWithAReason_AndUsesTheCorrectedDivision()
     {
         var result = await Fight([Wurm], [Bears], cards => Grant(cards[Wurm], "trample"),
-            (_, revised) => revised ? [(Bears, 5), (Bob, 1)] : [(Bears, 1), (Bob, 5)]);
+            (split, revised) =>
+            {
+                if (revised)
+                {
+                    split.Prompt.Notice.Should().Contain("not a legal assignment of combat damage");
+                    return Allocate(split, (Bears, 5), (Bob, 1));
+                }
+
+                var blocker = split.Prompt.Targets.Select((target, index) => (target, index))
+                    .Single(row => row.target.Name == Bears);
+                var defender = split.Prompt.Targets.Single(target => target.Name == Bob);
+                // CR 702.19b. Older engines enforce lethal when judging the answer and omit row minimums.
+                var minimum = blocker.target.MinimumAmount;
+                minimum.Should().Be(CombatDamageMinimumsFactAttribute.Supported ? 2 : 0);
+                split.TrySetAmount(blocker.index, minimum).Should().BeTrue();
+                split.Decrease(blocker.index).Should().BeFalse();
+                split.TrySetAmount(blocker.index, minimum - 1).Should().BeFalse();
+                split.Amounts[blocker.index].Should().Be(minimum);
+
+                return new ChooseDamageDivisionCommand([
+                    new DamageDivisionAllocationDto(blocker.target.TargetId, 1),
+                    new DamageDivisionAllocationDto(defender.TargetId, 5),
+                ]);
+            });
 
         result.Prompts.Should().Equal(new Asked(Wurm, Seat.Alice, false), new Asked(Wurm, Seat.Alice, true));
         result.Damage.Where(d => d.Source == Wurm).Should().BeEquivalentTo(
             new[] { new Hit(Wurm, Bears, 5), new Hit(Wurm, Bob, 1) });
     }
 
-    [BandingCombatFact]
+    [CombatDamageMinimumsFact]
     public async Task FlankingPastAMarkedIndestructibleBlocker_BothDivisionsCanBeSubmitted()
     {
         foreach (var toPlayer in new[] { 0, 1 })
@@ -79,7 +105,7 @@ public sealed class DamageDivisionInAGameTests
                 Grant(cards[Memnite], "trample");
                 Grant(cards[Bears], "indestructible");
                 cards[Bears].MarkDamage(1);
-            }, (_, _) => [(Bears, 1 - toPlayer), (Bob, toPlayer)]);
+            }, (split, _) => Allocate(split, (Bears, 1 - toPlayer), (Bob, toPlayer)));
 
             result.Prompts.Should().ContainSingle();
             result.Damage.Should().ContainSingle(d => d.Source == Memnite).Which
@@ -87,30 +113,39 @@ public sealed class DamageDivisionInAGameTests
         }
     }
 
-    [BandingCombatFact]
-    public async Task DefendingSeat_DividesTheOpposingAttackersDamage()
+    [CombatDamageMinimumsFact]
+    public async Task Thrasta_DividesDamageBetweenTheAttackedPlaneswalkerAndItsDefender()
     {
-        var result = await Fight([Wurm], [Bears, Giant], cards => Grant(cards[Giant], "banding"),
-            (_, _) => [(Bears, 6), (Giant, 0)]);
+        foreach (var toWalker in new[] { 3, 5 })
+        {
+            var result = await Fight([Thrasta], [], null, (split, _) =>
+            {
+                var walker = split.Prompt.Targets.Single(target => target.Name == Liliana);
+                var player = split.Prompt.Targets.Single(target => target.Name == Bob);
+                walker.TargetId.Should().NotBe(player.TargetId);
+                walker.MinimumAmount.Should().Be(3);
+                player.MinimumAmount.Should().Be(0);
+                return Allocate(split, (Liliana, toWalker), (Bob, 7 - toWalker));
+            }, planeswalker: Liliana);
 
-        result.Prompts.Should().ContainSingle().Which.Should().Be(new Asked(Wurm, Seat.Bob, false));
-        result.Damage.Should().ContainSingle(d => d.Source == Wurm).Which.Should().Be(new Hit(Wurm, Bears, 6));
+            result.Prompts.Should().ContainSingle().Which.Should().Be(new Asked(Thrasta, Seat.Alice, false));
+            result.Damage.Where(d => d.Source == Thrasta).Should().BeEquivalentTo(
+                new[] { new Hit(Thrasta, Liliana, toWalker), new Hit(Thrasta, Bob, 7 - toWalker) });
+        }
     }
 
-    [BandingCombatFact]
+    [CombatDamageMinimumsFact]
     public async Task ReopenedDivision_ShowsReasonAndAcceptsEditsFromTheNewSuggestions()
     {
-        var result = await Fight([Wurm, Bears], [Knight, Memnite], cards =>
-        {
-            Grant(cards[Wurm], "trample");
-            Grant(cards[Wurm], "banding");
-        }, (prompt, revised) => prompt.SourceCardName switch
-        {
-            Wurm when !revised => [(Knight, 1), (Memnite, 1), (Bob, 4)],
-            Wurm => [(Knight, 3), (Memnite, 0), (Bob, 3)],
-            Bears => [(Knight, 0), (Memnite, 2)],
-            _ => [],
-        });
+        var result = await Fight([Wurm, Bears], [Knight, Memnite], cards => Grant(cards[Wurm], "trample"),
+            (split, revised) => split.Prompt.SourceCardName switch
+            {
+                Wurm when !revised => Allocate(split, (Knight, 1), (Bob, 5)),
+                Wurm => Allocate(split, (Knight, 3), (Bob, 3)),
+                Bears => Allocate(split, (Knight, 0), (Memnite, 2)),
+                Knight => split.Command(),
+                var source => throw new InvalidOperationException($"Unexpected damage source: {source}."),
+            }, blocks: [(Knight, Wurm), (Memnite, Bears)], extraBlock: (Knight, Bears));
 
         foreach (var source in new[] { Wurm, Bears })
             result.Prompts.Where(p => p.Source == source).Should().Equal(
@@ -124,8 +159,11 @@ public sealed class DamageDivisionInAGameTests
 
     private static async Task<(List<Asked> Prompts, List<Hit> Damage)> Fight(
         string[] attackers, string[] blockers, Action<Dictionary<string, Permanent>>? configure,
-        Func<DamageDivisionPrompt, bool, (string Target, int Amount)[]> choose)
+        Func<DamageSplit, bool, GameCommand> choose, (string Blocker, string Attacker)[]? blocks = null,
+        (string Blocker, string Attacker)? extraBlock = null, string? planeswalker = null)
     {
+        var defendingCards = planeswalker is null ? blockers : [.. blockers, planeswalker];
+        blocks ??= blockers.Select(blocker => (blocker, attackers[0])).ToArray();
         var placed = new Dictionary<string, Permanent>(StringComparer.Ordinal);
         var queue = Channel.CreateUnbounded<PromptDto>();
         var hits = new List<Hit>();
@@ -134,9 +172,14 @@ public sealed class DamageDivisionInAGameTests
             ConfigureFacade: facade =>
             {
                 Place(Seat.Alice, attackers);
-                Place(Seat.Bob, blockers);
+                Place(Seat.Bob, defendingCards);
                 using (facade.SeatsAsSetUp[Seat.Alice].Game!.EnterScope())
                     configure?.Invoke(placed);
+                // Arrange the shared blocker after declaration until Knight of Sorrows can declare
+                // its additional block (Majik-Gaming/majik#5571).
+                if (extraBlock is { } extra)
+                    facade.EventBus.Subscribe<BlockersDeclaredEvent>(_ =>
+                        EntersAttacking.Block(placed[extra.Blocker], placed[extra.Attacker]));
                 facade.EventBus.Subscribe<CombatDamageDealtEvent>(e =>
                     hits.Add(new Hit(e.Source.Name, e.TargetCard?.Name ?? e.TargetPlayer!.Name, e.Amount)));
                 subscription = facade.SubscribePrompts(p => queue.Writer.TryWrite(p));
@@ -149,7 +192,7 @@ public sealed class DamageDivisionInAGameTests
                 }
             },
             DeckCards: Seat.Cards([.. attackers, .. Enumerable.Repeat("Wastes", 60 - attackers.Length)],
-                [.. blockers, .. Enumerable.Repeat("Wastes", 60 - blockers.Length)]));
+                [.. defendingCards, .. Enumerable.Repeat("Wastes", 60 - defendingCards.Length)]));
         await using var host = GameHost.Start(new GameHostOptions(
             [new SeatOptions("Alice", "Burn"), new SeatOptions(Bob, "Burn")], Seed: 1, MaxTurns: 1, FirstSeat: Seat.Alice), hooks);
         using var prompts = subscription;
@@ -173,22 +216,16 @@ public sealed class DamageDivisionInAGameTests
 
             var command = prompt switch
             {
-                AttackersPrompt when seat == Seat.Alice => Intents.Attack(attackers.Select(a => Declare(a))),
-                BlockersPrompt when seat == Seat.Bob => Intents.Block(blockers.Select(b =>
-                    new BlockerDeclarationDto(placed[b].InstanceId, placed[attackers[0]].InstanceId))),
+                AttackersPrompt when seat == Seat.Alice => Intents.Attack(attackers.Select(a =>
+                    new AttackerDeclarationDto(placed[a].InstanceId,
+                        planeswalker is null ? defenderId : placed[planeswalker].InstanceId))),
+                BlockersPrompt when seat == Seat.Bob => Intents.Block(blocks.Select(b =>
+                    new BlockerDeclarationDto(placed[b.Blocker].InstanceId, placed[b.Attacker].InstanceId))),
                 DamageDivisionPrompt damage => Divide(damage, seat),
                 _ => passive.Answer(raw, state),
             };
             var result = await sessions[seat].SubmitAsync(command);
             result.Accepted.Should().BeTrue(result.RejectionReason);
-        }
-
-        AttackerDeclarationDto Declare(string name)
-        {
-            var declaration = new AttackerDeclarationDto(placed[name].InstanceId, defenderId);
-            if (attackers.Length > 1)
-                BandingCombatFactAttribute.Band!.SetValue(declaration, 1);
-            return declaration;
         }
 
         GameCommand Divide(DamageDivisionPrompt prompt, int seat)
@@ -205,21 +242,21 @@ public sealed class DamageDivisionInAGameTests
                 revised = true;
             }
             asked.Add(new Asked(prompt.SourceCardName, seat, revised));
-            var answer = choose(prompt, revised).ToDictionary(a => a.Target, a => a.Amount);
-            if (answer.Count > 0)
-            {
-                var amounts = prompt.Targets.Select(t => answer[t.Name]).ToArray();
-                for (var i = 0; i < amounts.Length; i++)
-                    while (split.Amounts[i] > amounts[i])
-                        if (!split.Decrease(i)) throw new InvalidOperationException($"Cannot decrease {prompt.Targets[i].Name}.");
-                for (var i = 0; i < amounts.Length; i++)
-                    while (split.Amounts[i] < amounts[i])
-                        if (!split.Increase(i)) throw new InvalidOperationException($"Cannot increase {prompt.Targets[i].Name}.");
-            }
-            split.CanConfirm.Should().BeTrue();
-            return split.Command();
+            return choose(split, revised);
         }
+    }
 
+    private static GameCommand Allocate(DamageSplit split, params (string Target, int Amount)[] allocation)
+    {
+        split.Prompt.Targets.Select(target => target.Name).Should().BeEquivalentTo(allocation.Select(row => row.Target));
+        var amounts = allocation.ToDictionary(row => row.Target, row => row.Amount);
+        for (var index = 0; index < split.Prompt.Targets.Count; index++)
+        {
+            var target = split.Prompt.Targets[index];
+            split.TrySetAmount(index, amounts[target.Name]).Should().BeTrue($"the amount for {target.Name} is offered");
+        }
+        split.CanConfirm.Should().BeTrue();
+        return split.Command();
     }
 
     private static void Grant(Permanent creature, string keyword) =>
@@ -227,15 +264,14 @@ public sealed class DamageDivisionInAGameTests
 }
 
 [AttributeUsage(AttributeTargets.Method)]
-public sealed class BandingCombatFactAttribute : FactAttribute
+public sealed class CombatDamageMinimumsFactAttribute : FactAttribute
 {
-    internal static readonly System.Reflection.PropertyInfo? Band = typeof(AttackerDeclarationDto).GetProperty("Band");
+    // Remove this gate once client CI's engine baseline guarantees per-recipient minimums.
+    internal static bool Supported => typeof(DamageDivisionTargetDto).GetProperty("MinimumAmount") is not null;
 
-    public BandingCombatFactAttribute()
+    public CombatDamageMinimumsFactAttribute()
     {
-        // Either part of #5576 reaching engine main activates these contracts. If only one
-        // part lands, the resulting failures call out the missing part in the client CI run.
-        if (Band == null && typeof(Majik.Core.Combat.CombatDamageChoice).GetProperty("PromptNote") == null)
-            Skip = "Requires the combat changes in Majik-Gaming/majik#5576.";
+        if (!Supported)
+            Skip = "Requires engine combat damage prompts with per-recipient minimums.";
     }
 }

@@ -321,6 +321,24 @@ public class InteractionTests
     }
 
     [Fact]
+    public void DamageSplit_KeepsTheAttackedPlaneswalkerAndDefendingPlayerDistinct()
+    {
+        var planeswalker = Guid.NewGuid();
+        var player = Guid.NewGuid();
+        var split = new DamageSplit(new DamageDivisionPrompt(Make.Dto(nameof(ChooseDamageDivisionCommand)),
+            "Thrasta, Tempest's Roar", 7,
+            [new DamageDivisionTarget(planeswalker, "Liliana of the Veil", 3, 3),
+             new DamageDivisionTarget(player, "Bob", 0, 4)]));
+
+        split.TrySetAmount(0, 2).Should().BeFalse();
+        split.TrySetAmount(1, 2).Should().BeTrue();
+        split.TrySetAmount(0, 5).Should().BeTrue();
+        split.CanConfirm.Should().BeTrue();
+        split.Command().Should().BeOfType<ChooseDamageDivisionCommand>().Which.Allocations.Should().Equal(
+            new DamageDivisionAllocationDto(planeswalker, 5), new DamageDivisionAllocationDto(player, 2));
+    }
+
+    [Fact]
     public void DamageSplit_CanEnterLargeAmountsAcrossReorderedRecipientIds()
     {
         var blocker = Guid.NewGuid();
