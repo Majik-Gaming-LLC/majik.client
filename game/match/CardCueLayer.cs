@@ -31,6 +31,8 @@ public partial class CardCueLayer : Control
     private readonly CardOverlayBudget _budget = new();
     private readonly Slot[] _slots = new Slot[CardOverlayBudget.Slots];
     public int ActiveSlots => _slots.Count(slot => slot.Lease != null);
+    /// <summary>The slot reserved for the ring on a prompt is in use.</summary>
+    internal bool Attending => _slots[CardOverlayBudget.BoardSlots].Lease != null;
     internal int PaintedSlots => _slots.Count(slot => slot.Texture.Texture != null || slot.Texture.Material != null);
 
     public CardCueLayer()

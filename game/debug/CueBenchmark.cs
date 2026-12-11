@@ -117,7 +117,8 @@ public partial class CueBenchmark(bool effects) : Node
                 Require(match.ActiveCueSlots == 1, "A group lunge did not start.");
                 session.Show(wipe, choice); // a projected board change without a mapped departure
                 await Frames(2);
-                Require(match.ActiveCueSlots == 0, "A seat kept its lunge after its attackers left.");
+                // The one slot left is the ring on the new choice, which needs the player (#291).
+                Require(match.ActiveCueSlots == 1 && match.PromptAccentShown, "A seat kept its lunge after its attackers left.");
                 var discard = first with { InstanceId = Guid.NewGuid(), Zone = "Hand" };
                 var tucked = discard with { InstanceId = Guid.NewGuid() };
                 var withHand = state.Players.Single(it => it.Id == me) with { Hand = new([discard, tucked]) };
@@ -173,7 +174,9 @@ public partial class CueBenchmark(bool effects) : Node
 
                 session.Show(wipe, choice with { }, moves.Select(move => Event("CardMovedEvent", move)).ToArray());
                 await Frames(2);
-                Require(match.ActiveCueSlots == (effects ? 4 : 0), "The wipe should replace the lunge with one departure per seat.");
+                // Four departures, and the ring on the choice that arrives with them (#291).
+                Require(match.ActiveCueSlots == (effects ? 5 : 0) && match.PromptAccentShown == effects,
+                    "The wipe should replace the lunge with one departure per seat.");
                 Require(match.Vm.CurrentPrompt is YesNoPrompt, "The new choice did not appear with the wipe.");
                 answered = _commands.Count;
                 UiInput.Key(Key.Enter);

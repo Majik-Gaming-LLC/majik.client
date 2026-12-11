@@ -719,6 +719,7 @@ public partial class Match : Control
     internal Action<double, bool>? CueMeasurement { get; set; }
     internal int ActiveCueSlots => _cardOverlays.ActiveSlots;
     internal int PaintedCueSlots => _cardOverlays.PaintedSlots;
+    internal bool PromptAccentShown => _cardOverlays.Attending;
 
     private CardCueLayer _cardOverlays = null!;
     private long _cueBaseline;
