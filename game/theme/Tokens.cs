@@ -29,9 +29,6 @@ public static class Tokens
     public const int StatMinWidth = 158;       // one stat on the game-over screen
     public const int EndButtonMinWidth = 186;  // a secondary button on the game-over screen
     public const int FinalBlowLineWidth = 300; // the final-blow sentence beside the card
-    /// <summary>The game-end banner's line (#31): at least this wide; one line up to the maximum
-    /// (48 characters of the 26 px title fit), else two balanced lines.</summary>
-    public const int EndBannerMin = 420, EndBannerMax = 720;
 
     // ── Text ─────────────────────────────────────────────────────────────
     public static readonly Color Text = Rgb(0xeef3f8);
@@ -501,7 +498,11 @@ public static class Tokens
     public static readonly Color DamageNumberInk = Rgb(0xffd2b8);
     public static readonly Color DamageNumberOutlineInk = new(0.24f, 0.04f, 0.01f, 0.9f);
     /// <summary>Game over: the board dims, the final blow shows, the result screen follows the hold.</summary>
-    public const double EndDimSeconds = 0.25, EndBannerSeconds = 0.2, EndHoldSeconds = 1.6, ResultFadeSeconds = 0.25;
+    public const double ResultFadeSeconds = 0.25;
+    // The ring around the turn indicator and around a prompt that needs you (client#291).
+    public const double TurnAccentSeconds = 0.2, PromptAccentSeconds = 0.18;
+    public const float AccentGap = 3, AccentTravel = 9;
+    public const int AccentRadius = 10;
     public static readonly Color EndDim = new(0.01f, 0.02f, 0.04f, 0.6f);
 
     // ── Deck select (#19, mockup Decks) ──────────────────────────────────

@@ -25,6 +25,9 @@ public partial class ModalShell : Control
     /// modal (automation skips it).</summary>
     public const string ClosingMeta = "modal_closing";
 
+    /// <summary>The panel itself, without the scrim around it.</summary>
+    public Control Frame => _panel;
+
     public override void _Ready()
     {
         if (HasMeta(ClosingMeta)) return; // re-parented while closing
