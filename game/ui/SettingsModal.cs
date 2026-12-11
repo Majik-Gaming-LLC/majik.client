@@ -35,45 +35,46 @@ public partial class SettingsModal : ModalShell
             s.MuteOnFocusLoss = v;
             host.CueAudio.ApplySettings();
         }));
-        Body.AddChild(audio);
 
         var play = VBox(4, Label("Display and play", V.Eyebrow),
             Toggle("Reduce motion", s.ReduceMotion, v => s.ReduceMotion = v),
             Toggle("Pay mana automatically", s.AutoPayMana, v => s.AutoPayMana = v));
-        Body.AddChild(play);
         play.AddChild(Toggle("Download card images from Scryfall", s.DownloadImages, v =>
         {
             s.DownloadImages = v;
             CardImages.Instance?.SetOnline(v);
         }));
         var status = Label("", V.Muted);
+        status.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        status.Hide();
         var clear = Button("Clear image cache", V.Secondary, () =>
         {
             CardImages.Instance?.Clear();
             status.Text = "Image cache cleared.";
+            status.Show();
         }, 38);
-        var actions = HBox(12, clear, status);
+        var actions = HBox(12, clear);
         play.AddChild(actions);
-        status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        play.AddChild(status);
         if (epicBuild ?? OnlineServices.InBuild)
         {
-            var forgetStatus = Label("", V.Muted);
-            forgetStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            forgetStatus.CustomMinimumSize = new Vector2(PanelWidth - 80, 0);
             Button? forget = null;
             forget = Button(Majik.Client.Ui.Online.OnlineCopy.ForgetOnlineId, V.Secondary, async () =>
             {
                 forget!.Disabled = true;
                 host.CancelOnline(); // no lobby may be live while its sign-in is deleted
-                forgetStatus.Text = "Working, please wait.";
+                status.Show();
+                status.Text = "Working, please wait.";
                 var line = await OnlineServices.ForgetOnlineIdAsync();
                 if (!IsInstanceValid(this)) return;
-                forgetStatus.Text = line;
+                status.Text = line;
                 forget.Disabled = false;
             }, 38);
             actions.AddChild(forget);
-            play.AddChild(forgetStatus);
         }
+        var sections = VBox(12, audio, play);
+        sections.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        SetScrollableBody(sections, footerGap: 16);
         AddButton("Done", V.Primary, Done);
         var controls = FindChildren("*", nameof(Control), true, false).OfType<Control>()
             .Where(control => control.FocusMode == FocusModeEnum.All && (Body.IsAncestorOf(control) || control is Button))

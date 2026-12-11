@@ -36,6 +36,8 @@ public partial class CueBenchmark(bool effects) : Node
             Host.Settings.DownloadImages = false;
             Host.Settings.ReduceMotion = !effects;
             Host.Settings.FullControl = true;
+            // Pace the real renderer at 60 Hz independently of the hidden desktop's swap interval.
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
             Engine.MaxFps = 60;
 
             var (state, wipe) = Table();
@@ -91,9 +93,48 @@ public partial class CueBenchmark(bool effects) : Node
                 session.Show(state, priority, Event("LibraryShuffledEvent", new { playerId = me }));
                 await Frames(2);
                 Require(match.ActiveCueSlots == 1, "The next live cue did not render.");
+                window.Size = new Vector2I(1440, 900);
+                await Frames(3);
+                Require(match.ActiveCueSlots == 0, "A resize left a cue at its old position.");
+                window.Size = new Vector2I(1920, 1080);
+                await Frames(3);
+                session.Show(state, priority, Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "The pool did not accept a cue after resize.");
                 Host.Settings.ReduceMotion = true;
                 Require(match.ActiveCueSlots == 0, "Reduce Motion did not clear the pool immediately.");
                 Host.Settings.ReduceMotion = false;
+                session.Show(state, priority, Event("AttackersDeclaredEvent", attack));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "A group lunge did not start.");
+                session.Show(wipe, choice); // a projected board change without a mapped departure
+                await Frames(2);
+                Require(match.ActiveCueSlots == 0, "A seat kept its lunge after its attackers left.");
+                var discard = first with { InstanceId = Guid.NewGuid(), Zone = "Hand" };
+                var tucked = discard with { InstanceId = Guid.NewGuid() };
+                var withHand = state.Players[0] with { Hand = new([discard, tucked]) };
+                var trigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Permanent trigger") { SourceCardId = first.InstanceId };
+                var exiledCard = discard with { InstanceId = Guid.NewGuid(), Zone = "Exile" };
+                var spell = new StackObjectDto(Guid.NewGuid(), "Spell", me, exiledCard.Name) { SourceCardId = exiledCard.InstanceId };
+                session.Show(state with { Players = [withHand, .. state.Players.Skip(1)], Stack = [trigger, spell] }, priority);
+                await Frames(3);
+                var handNode = match.Board.NodeOf(discard.InstanceId);
+                var tuckedNode = match.Board.NodeOf(tucked.InstanceId);
+                var triggerNode = match.Board.NodeOf(trigger.Id);
+                var spellNode = match.Board.NodeOf(spell.Id);
+                Require(handNode != null && tuckedNode != null && triggerNode != null && spellNode != null,
+                    "The departure fixtures did not appear on the board.");
+                var grave = wipe.Players[0].Graveyard.Cards.Append(discard with { Zone = "Graveyard" }).ToArray();
+                var discarded = wipe.Players[0] with { Graveyard = new(grave), Exile = new([exiledCard]) };
+                session.Show(wipe with { Players = [discarded, .. wipe.Players.Skip(1)] }, choice, moves.Select(move => Event("CardMovedEvent", move))
+                    .Append(Event("CardMovedEvent", new { cardId = exiledCard.InstanceId, ownerId = me, from = "Stack", to = "Exile" }))
+                    .Append(Event("CardMovedEvent", new { cardId = discard.InstanceId, ownerId = me, from = "Hand", to = "Graveyard" }))
+                    .Append(Event("CardMovedEvent", new { ownerId = me, hidden = true, from = "Hand", to = "Library" })).ToArray());
+                await Frames(2);
+                Require(IsInstanceValid(handNode) && handNode!.Leaving, "The wipe swallowed a separate hand departure.");
+                Require(IsInstanceValid(triggerNode) && triggerNode!.Leaving, "Losing a source swallowed its separate stack ability.");
+                Require(!IsInstanceValid(spellNode) || !spellNode!.IsVisibleInTree(), "The exiled spell flew twice.");
+                Require(!IsInstanceValid(tuckedNode) || !tuckedNode!.IsVisibleInTree(), "A card tucked into a hidden zone kept its face.");
                 Engine.TimeScale = 1;
             }
 
@@ -134,12 +175,35 @@ public partial class CueBenchmark(bool effects) : Node
                 await Frames(15);
             }
 
+            _measuring = false;
+            await Frames(30);
+            var settled = new List<double>();
+            var previous = Stopwatch.GetTimestamp();
+            for (var i = 0; i < 120; i++)
+            {
+                await Frames(1);
+                var now = Stopwatch.GetTimestamp();
+                settled.Add(Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
+                previous = now;
+            }
+
 #if DEBUG
             const string build = "debug";
 #else
             const string build = "release";
 #endif
-            GD.Print(FormattableString.Invariant($"[cue-benchmark] build={build} effects={(effects ? "on" : "off")} frames={_frames.Count} frame_p50_ms={Percentile(_frames, 0.5):F3} frame_p95_ms={Percentile(_frames, 0.95):F3} frame_p99_ms={Percentile(_frames, 0.99):F3} cue_batches={_cueCpu.Count} cue_cpu_p95_ms={Percentile(_cueCpu, 0.95):F3} peak_slots={_peakSlots} actions={_inputs}"));
+            GD.Print(FormattableString.Invariant($"[cue-benchmark] build={build} effects={(effects ? "on" : "off")} frames={_frames.Count} frame_p50_ms={Percentile(_frames, 0.5):F3} frame_p95_ms={Percentile(_frames, 0.95):F3} frame_p99_ms={Percentile(_frames, 0.99):F3} frame_max_ms={_frames.Max():F3} settled_wipe_p95_ms={Percentile(settled, 0.95):F3} cue_batches={_cueCpu.Count} cue_cpu_p95_ms={Percentile(_cueCpu, 0.95):F3} peak_slots={_peakSlots} actions={_inputs}"));
+            if (effects)
+            {
+                Engine.TimeScale = 0.01;
+                session.Show(wipe, choice, Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "The scene exit fixture had no live cue.");
+                Host.GoTo(Screens.MainMenu);
+                await Frames(4);
+                Require(!IsInstanceValid(match), "Leaving the match retained its overlay owner.");
+                Engine.TimeScale = 1;
+            }
             Host.Quit(0);
         }
         catch (Exception error)
@@ -205,18 +269,27 @@ public partial class CueBenchmark(bool effects) : Node
         await Press(Key.Down);
         await Press(Key.Enter);
         Require(Host.Settings.AudioProfile == CueProfile.Essential, "The audio profile did not change by keyboard.");
-        await Press(Key.Tab);
-        Require(window.GuiGetFocusOwner() is HSlider, "Tab did not move to Master volume.");
-        await Press(Key.Left);
-        Require(Host.Settings.Audio(CueBus.Master) == (69, false), "Arrow keys did not adjust the gain.");
+        foreach (var bus in Enum.GetValues<CueBus>())
+        {
+            var (volume, _) = Host.Settings.Audio(bus);
+            await Press(Key.Tab);
+            Require(window.GuiGetFocusOwner() is HSlider { AccessibilityName.Length: > 0 }, $"Tab missed the labelled {bus} volume.");
+            await Press(Key.Left);
+            Require(Host.Settings.Audio(bus) == (volume - 1, false), $"{bus} volume did not change by keyboard.");
+            await Press(Key.Tab);
+            Require(window.GuiGetFocusOwner() is CheckButton { AccessibilityName.Length: > 0 }, $"Tab missed the labelled {bus} mute.");
+            await Press(Key.Enter);
+            Require(Host.Settings.Audio(bus) == (volume - 1, true), $"Muting {bus} changed its level.");
+            await Press(Key.Enter);
+            Require(Host.Settings.Audio(bus) == (volume - 1, false), $"Unmuting {bus} lost its stored level.");
+            Host.Settings.SetAudio(bus, volume, false);
+        }
         await Press(Key.Tab);
         await Press(Key.Enter);
-        Require(Host.Settings.Audio(CueBus.Master) == (69, true), "The keyboard mute did not preserve the gain.");
+        Require(!Host.Settings.MuteOnFocusLoss, "The focus preference did not change by keyboard.");
         await Press(Key.Enter);
-        Require(Host.Settings.Audio(CueBus.Master) == (69, false), "Keyboard unmute did not restore the stored gain.");
         modal.QueueFree();
         Host.Settings.AudioProfile = CueProfile.Full;
-        Host.Settings.SetAudio(CueBus.Master, 70, false);
         Host.CueAudio.ApplySettings();
     }
 

@@ -11,6 +11,23 @@ public partial class CardCueLayer : Control
 {
     internal readonly record struct Pose(Vector2 Position, Vector2 Size, float Rotation);
 
+    internal sealed record Gesture(OverlayRank Rank, OverlayProperty SeatProperty, string Mark,
+        Func<PlayerPlate, Control> Anchor, Color Ink, Vector2 Offset, Vector2 EndScale);
+
+    private static readonly Dictionary<CardMotionKind, Gesture> Gestures = new()
+    {
+        [CardMotionKind.Attack] = new(OverlayRank.Combat, OverlayProperty.AttackSeat, "attack",
+            p => p.LifeRing, Tokens.Ember, Vector2.Up * Tokens.AttackReach, Vector2.One),
+        [CardMotionKind.ToGraveyard] = new(OverlayRank.Departure, OverlayProperty.Graveyard, "death",
+            p => p.GraveButton, Tokens.GraveyardCueInk, Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
+        [CardMotionKind.Exile] = new(OverlayRank.Departure, OverlayProperty.Exile, "exile",
+            p => p.ExileButton, Tokens.ExileCueInk, Vector2.Zero, Tokens.ExileCueScale),
+        [CardMotionKind.Shuffle] = new(OverlayRank.Texture, OverlayProperty.Shuffle, "shuffle",
+            p => p.ShuffleAnchor, Tokens.ShuffleCueInk, Vector2.Zero, Vector2.One),
+    };
+
+    internal static Gesture? GestureFor(CardMotionKind kind) => Gestures.GetValueOrDefault(kind);
+
     private readonly CardOverlayBudget _budget = new();
     private readonly Slot[] _slots = new Slot[CardOverlayBudget.Slots];
     public int ActiveSlots => _slots.Count(slot => slot.Lease != null);
@@ -35,12 +52,13 @@ public partial class CardCueLayer : Control
 
     internal int Capacity(IEnumerable<OverlayTarget> keys, OverlayRank rank) => _budget.Capacity(keys, rank);
 
-    internal Control? Start(CardMotionKind kind, OverlayTarget key, OverlayRank rank, Pose pose, bool towardsTop,
-        CardNode? source = null, string? face = null)
+    internal Control? Start(CardMotionKind kind, Gesture gesture, OverlayTarget key, Pose pose, bool towardsTop,
+        CardNode? source = null, string? face = null, Guid[]? attackers = null)
     {
-        if (Rent(key, rank, pose) is not { } slot) return null;
+        if (Rent(key, gesture.Rank, pose) is not { } slot) return null;
 
         slot.Kind = kind;
+        slot.Attackers = attackers;
         if (kind == CardMotionKind.Shuffle)
         {
             slot.Panel.Position += new Vector2(pose.Size.X + Tokens.ShuffleEdgeSpread.X,
@@ -61,16 +79,10 @@ public partial class CardCueLayer : Control
             return slot.Front;
         }
 
-        var (ink, offset, endScale) = kind switch
-        {
-            CardMotionKind.Attack => (Tokens.Ember, (towardsTop ? Vector2.Up : Vector2.Down) * Tokens.AttackReach, Vector2.One),
-            CardMotionKind.ToGraveyard => (Tokens.GraveyardCueInk, Vector2.Down * Tokens.GraveyardDrop, Tokens.GraveyardCueScale),
-            CardMotionKind.Exile => (Tokens.ExileCueInk, Vector2.Zero, Tokens.ExileCueScale),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind)),
-        };
+        var offset = gesture.SeatProperty == OverlayProperty.AttackSeat && !towardsTop ? -gesture.Offset : gesture.Offset;
         slot.Panel.ClipContents = true;
-        slot.Style.BgColor = ink with { A = 0.20f };
-        slot.Style.BorderColor = ink;
+        slot.Style.BgColor = gesture.Ink with { A = 0.20f };
+        slot.Style.BorderColor = gesture.Ink;
         slot.Style.SetBorderWidthAll(Tokens.RingWidth);
         slot.Style.SetCornerRadiusAll(Mathf.RoundToInt(pose.Size.X * Tokens.CardCornerFraction));
         slot.Panel.AddThemeStyleboxOverride("panel", slot.Style);
@@ -79,7 +91,7 @@ public partial class CardCueLayer : Control
         var motion = slot.Tween = slot.Panel.CreateTween().SetParallel()
             .SetTrans(Tween.TransitionType.Sine).SetEase(Tween.EaseType.Out);
         motion.TweenProperty(slot.Panel, "position", pose.Position + offset, Tokens.CardCueSeconds);
-        motion.TweenProperty(slot.Panel, "scale", endScale, Tokens.CardCueSeconds);
+        motion.TweenProperty(slot.Panel, "scale", gesture.EndScale, Tokens.CardCueSeconds);
         motion.TweenProperty(slot.Panel, "modulate:a", 0f, Tokens.CardCueSeconds).SetEase(Tween.EaseType.In);
         motion.Chain();
         ReleaseOnCompletion(slot);
@@ -144,10 +156,10 @@ public partial class CardCueLayer : Control
         if (_budget.Release(lease)) _slots[lease.Slot].Reset();
     }
 
-    internal void Interrupt(Func<OverlayTarget, CardMotionKind?, string?, bool> obsolete)
+    internal void Interrupt(Func<OverlayTarget, CardMotionKind?, string?, Guid[]?, bool> obsolete)
     {
         foreach (var slot in _slots)
-            if (slot.Lease is { } lease && obsolete(slot.Key, slot.Kind, slot.Face)) Release(lease);
+            if (slot.Lease is { } lease && obsolete(slot.Key, slot.Kind, slot.Face, slot.Attackers)) Release(lease);
     }
 
     internal void Clear()
@@ -178,6 +190,7 @@ public partial class CardCueLayer : Control
         public OverlayLease? Lease { get; set; }
         public Tween? Tween { get; set; }
         public string? Face { get; set; }
+        public Guid[]? Attackers { get; set; }
         public CardMotionKind? Kind { get; set; }
         private readonly Control[] _nodes;
 
@@ -202,6 +215,7 @@ public partial class CardCueLayer : Control
             Lease = null;
             Key = default;
             Face = null;
+            Attackers = null;
             Kind = null;
             Texture.Texture = null;
             Texture.Material = null;

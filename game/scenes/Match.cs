@@ -722,11 +722,10 @@ public partial class Match : Control
             .SelectMany(c => c.Members).ToArray();
         if (_cardOverlays.ActiveSlots != 0)
         {
-            var departingSeats = departures.Select(m => m.Player).OfType<Guid>().ToHashSet();
             var departingCards = departures.Select(m => m.Card).OfType<Guid>().ToHashSet();
-            _cardOverlays.Interrupt((key, kind, face) => key.Property switch
+            _cardOverlays.Interrupt((key, kind, face, attackers) => key.Property switch
             {
-                OverlayProperty.AttackSeat => departingSeats.Contains(key.Id),
+                OverlayProperty.AttackSeat => attackers != null && attackers.Any(id => !CurrentBattlefield().Contains(id)),
                 OverlayProperty.Motion => departingCards.Contains(key.Id) || kind == CardMotionKind.Attack &&
                     (!CurrentBattlefield().Contains(key.Id) || face != null && PublicFace(Vm.View.FindCard(key.Id)) != face),
                 _ => false,
@@ -758,7 +757,7 @@ public partial class Match : Control
         Redraw(snapBoard: departures.Length > CardOverlayBudget.BoardSlots,
             cueDepartures: departures.Select(member => member.Card).OfType<Guid>());
         start = measure != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-        CardCuePlayback.Present(cues.OrderByDescending(c => Rank(c.Kind)).ThenBy(c => c.Kind).ToArray(), !draw, StartMotion,
+        CardCuePlayback.Present(cues.OrderByDescending(c => CardCueLayer.GestureFor(c.Kind)?.Rank ?? OverlayRank.Texture).ThenBy(c => c.Kind).ToArray(), !draw, StartMotion,
             SessionHost.Instance.CueAudio.Playback);
 
         DrawDamage();
@@ -796,12 +795,12 @@ public partial class Match : Control
 
         bool StartMotion(CardMotionCue cue)
         {
-            var rank = Rank(cue.Kind);
+            if (CardCueLayer.GestureFor(cue.Kind) is not { } gesture) return false;
             var affected = cue.Members
                 .Where(m => m.Card == null || cue.Kind != CardMotionKind.Attack || CurrentBattlefield().Contains(m.Card.Value));
-            var keys = affected.Select(m => OverlayKey(cue.Kind, m, m.Card is Guid id && poses.ContainsKey((cue.Kind, id))))
+            var keys = affected.Select(m => OverlayKey(gesture, m, m.Card is Guid id && poses.ContainsKey((cue.Kind, id))))
                 .OfType<OverlayTarget>().Distinct().ToArray();
-            var collapse = cue.Members.Count > CardOverlayBudget.BoardSlots || keys.Length > _cardOverlays.Capacity(keys, rank);
+            var collapse = cue.Members.Count > CardOverlayBudget.BoardSlots || keys.Length > _cardOverlays.Capacity(keys, gesture.Rank);
             var members = collapse
                 ? affected.Where(m => m.Player != null).DistinctBy(m => m.Player)
                     .OrderBy(m => SeatIndex(m.Player!.Value))
@@ -812,26 +811,20 @@ public partial class Match : Control
             {
                 var old = default((CardCueLayer.Pose Pose, CardNode Source, string? Face));
                 var cardAnchor = !collapse && member.Card is Guid id && poses.TryGetValue((cue.Kind, id), out old);
-                if (OverlayKey(cue.Kind, member, cardAnchor) is not { } key || !seen.Add(key)) continue;
-                var anchor = cardAnchor ? null : PlateAnchor(cue.Kind, member);
+                if (OverlayKey(gesture, member, cardAnchor) is not { } key || !seen.Add(key)) continue;
+                var anchor = cardAnchor ? null : PlateAnchor(gesture, member);
                 if (!cardAnchor && (anchor == null || !anchor.IsVisibleInTree())) continue;
                 var pose = cardAnchor ? old.Pose : _cardOverlays.Capture(anchor!);
                 var face = cardAnchor && old.Face != null && PublicFace(Vm.View.FindCard(key.Id)) == old.Face
                     && IsInstanceValid(old.Source) && old.Source.IsVisibleInTree() ? old.Face : null;
-                var overlay = _cardOverlays.Start(cue.Kind, key, rank, pose, member.Player == Vm.View.ViewerId,
-                    face != null ? old.Source : null, face);
+                var overlay = _cardOverlays.Start(cue.Kind, gesture, key, pose, member.Player == Vm.View.ViewerId,
+                    face != null ? old.Source : null, face,
+                    key.Property == OverlayProperty.AttackSeat
+                        ? affected.Where(m => m.Player == key.Id).Select(m => m.Card).OfType<Guid>().ToArray() : null);
                 subject ??= overlay;
             }
             if (subject == null) return false;
-            var mark = cue.Kind switch
-            {
-                CardMotionKind.Attack => "attack",
-                CardMotionKind.ToGraveyard => "death",
-                CardMotionKind.Exile => "exile",
-                CardMotionKind.Shuffle => "shuffle",
-                _ => throw new ArgumentOutOfRangeException(nameof(cue)),
-            };
-            Debug.MotionTrace.Mark(mark, subject, $"{cue.Onset} · {cue.Identity.Origin} {cue.Identity.Number} · {cue.Members.Count} member(s)");
+            Debug.MotionTrace.Mark(gesture.Mark, subject, $"{cue.Onset} · {cue.Identity.Origin} {cue.Identity.Number} · {cue.Members.Count} member(s)");
             return true;
         }
     }
@@ -845,37 +838,16 @@ public partial class Match : Control
         return int.MaxValue;
     }
 
-    private static OverlayRank Rank(CardMotionKind kind) => kind switch
-    {
-        CardMotionKind.Attack => OverlayRank.Combat,
-        CardMotionKind.ToGraveyard or CardMotionKind.Exile => OverlayRank.Departure,
-        _ => OverlayRank.Texture,
-    };
-
-    private static OverlayTarget? OverlayKey(CardMotionKind kind, CardMotionMember member, bool cardAnchor)
+    private static OverlayTarget? OverlayKey(CardCueLayer.Gesture gesture, CardMotionMember member, bool cardAnchor)
     {
         if (cardAnchor && member.Card is Guid card) return new(card, OverlayProperty.Motion);
-        if (member.Player is not Guid seat) return null;
-        return new(seat, kind switch
-        {
-            CardMotionKind.Attack => OverlayProperty.AttackSeat,
-            CardMotionKind.ToGraveyard => OverlayProperty.Graveyard,
-            CardMotionKind.Exile => OverlayProperty.Exile,
-            _ => OverlayProperty.Shuffle,
-        });
+        return member.Player is Guid seat ? new(seat, gesture.SeatProperty) : null;
     }
 
-    private Control? PlateAnchor(CardMotionKind kind, CardMotionMember member)
+    private Control? PlateAnchor(CardCueLayer.Gesture gesture, CardMotionMember member)
     {
-        var plate = member.Player is Guid player ? PlateOf(player) : null;
-        if (kind == CardMotionKind.Shuffle) return plate?.ShuffleAnchor;
-        if (plate == null) return null;
-        var target = kind switch
-        {
-            CardMotionKind.ToGraveyard => plate.GraveButton,
-            CardMotionKind.Exile => plate.ExileButton,
-            _ => plate.LifeRing,
-        };
+        if (member.Player is not Guid player || PlateOf(player) is not { } plate) return null;
+        var target = gesture.Anchor(plate);
         return target.IsVisibleInTree() ? target : plate.LifeRing;
     }
 

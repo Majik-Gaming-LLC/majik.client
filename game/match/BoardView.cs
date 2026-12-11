@@ -578,8 +578,19 @@ public partial class BoardView : Control
             if (keep.Contains(key)) continue;
             _nodes.Remove(key);
             if (_hoverKey == key) _hoverKey = null;
-            if (_cueDepartures.Contains(key) || (node.SourceCardId is Guid moving && _cueDepartures.Contains(moving))
-                || pass == Pass.Snap && node.Zone != BoardZone.Stack)
+            // Only the departing physical card belongs to the cue. Its stack abilities
+            // and other cards leaving in the same reflow keep their own transitions.
+            if (!node.Countered && (_cueDepartures.Contains(key) || node.SourceCardId is Guid moving
+                && _cueDepartures.Contains(moving) && _laidOut?.Stack.Any(s => s.Id == key && s.Kind == "Spell") == true))
+            {
+                node.Hide();
+                node.QueueFree();
+                continue;
+            }
+            // An unowned move may still fly to a public pile. Drop its old paint
+            // immediately if the new projection conceals or changes that face.
+            if (node.Card is { IsHidden: false, IsFaceDown: false } oldFace
+                && (view.FindCard(key) is not { IsHidden: false, IsFaceDown: false } visible || visible.Name != oldFace.Name))
             {
                 node.Hide();
                 node.QueueFree();

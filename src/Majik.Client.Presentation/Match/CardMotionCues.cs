@@ -18,12 +18,15 @@ public sealed class CardMotionCues
 
     public void AdvanceTo(long sequence) => _lastSequence = Math.Max(_lastSequence, sequence);
 
-    public IReadOnlyList<CardMotionCue> Consume(IReadOnlyList<EventDto> events)
+    public IReadOnlyList<CardMotionCue> Consume(IReadOnlyList<EventDto> events) => Consume(events, out _);
+
+    // Legacy feedback (damage numbers and trigger pulses) shares this live sequence boundary.
+    public IReadOnlyList<CardMotionCue> Consume(IReadOnlyList<EventDto> events, out IReadOnlyList<EventDto> fresh)
     {
         var groups = new List<CardMotionCue>();
         var departures = new Dictionary<CardMotionKind, List<CardMotionMember>>();
         List<CardMotionMember>? shuffles = null;
-        var fresh = events.Where(e => e.Seq > _lastSequence).DistinctBy(e => e.Seq).OrderBy(e => e.Seq).ToArray();
+        fresh = events.Where(e => e.Seq > _lastSequence).DistinctBy(e => e.Seq).OrderBy(e => e.Seq).ToArray();
         var lastMove = new Dictionary<Guid, long>();
         foreach (var e in fresh)
             if (e.Type == "CardMovedEvent" && !GameLog.Bool(e.Payload, "hidden")

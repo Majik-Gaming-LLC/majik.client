@@ -147,6 +147,36 @@ public partial class ModalShell : Control
     /// <summary>Where the modal's own content goes.</summary>
     public VBoxContainer Body { get; }
 
+    /// <summary>Fit a scrollable body between the heading and footer, including after a text or window resize.</summary>
+    protected void SetScrollableBody(Control contents, int footerGap)
+    {
+        var scroll = new ScrollContainer
+        {
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, FollowFocus = true, FocusMode = FocusModeEnum.None,
+        };
+        scroll.AddChild(contents);
+        Body.AddChild(Margin(scroll, 0, 0, 0, footerGap));
+        var column = _panel.GetChild<VBoxContainer>(0);
+
+        void Fit()
+        {
+            if (!IsInstanceValid(this) || !IsInsideTree()) return;
+            var fixedRows = column.GetChildren().OfType<Control>().Where(c => c != Body && c.Visible).ToArray();
+            var chrome = footerGap + _panel.GetThemeStylebox("panel").GetMinimumSize().Y
+                + fixedRows.Sum(c => c.GetCombinedMinimumSize().Y) + fixedRows.Length * column.GetThemeConstant("separation");
+            var room = Mathf.Max(1, GetViewportRect().Size.Y - chrome - 12);
+            var height = Mathf.Min(contents.GetCombinedMinimumSize().Y, Mathf.Floor(room));
+            if (scroll.CustomMinimumSize.Y != height) scroll.CustomMinimumSize = new Vector2(0, height);
+            var panelSize = new Vector2(PanelWidth, height + chrome);
+            if (_panel.CustomMinimumSize != panelSize) _panel.CustomMinimumSize = panelSize;
+        }
+        var fit = Callable.From(Fit);
+        Resized += () => fit.CallDeferred();
+        contents.MinimumSizeChanged += () => fit.CallDeferred();
+        _panel.MinimumSizeChanged += () => fit.CallDeferred();
+        fit.CallDeferred();
+    }
+
     /// <summary>The panel's width (its height follows its content).</summary>
     public float PanelWidth
     {

@@ -184,8 +184,8 @@ public sealed class MatchViewModel
                 _cardCues.AdvanceTo(replayThrough);
                 events.RemoveAll(e => e.Seq <= replayThrough);
             }
-            LastEvents = events;
-            _pendingCues = _cardCues.Consume(events);
+            _pendingCues = _cardCues.Consume(events, out var fresh);
+            LastEvents = fresh;
         }
         changed |= _log.ExplainLosses();
         // The snapshot is exact at a prompt (and may lag the events between prompts).
