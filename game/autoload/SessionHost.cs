@@ -150,6 +150,7 @@ public partial class SessionHost : Node
         Instance = this;
         Args = CommandLine.Parse(OS.GetCmdlineUserArgs());
         Settings = Args.Has("autoplay") || Args.Has("gallery") || Args.Has("scenario-host") || Args.Has("cue-benchmark") ? new ClientSettings() : ClientSettings.Load();
+        Settings.ReduceMotionChanged += RefreshCardMotion;
         if (Args.Has("reduce-motion")) Settings.ReduceMotion = true;
         Table.CardNode.FreezeCues = Args.Has("freeze-cues");
         if (Args.Has("golden")) Golden();
@@ -748,8 +749,11 @@ public partial class SessionHost : Node
         }
     }
 
+    private void RefreshCardMotion() => Table.CardNode.RefreshMotionIn(GetTree());
+
     public override void _ExitTree()
     {
+        Settings.ReduceMotionChanged -= RefreshCardMotion;
         // The shutdown check's last look (EngineShutdown.HoldFinalizers).
         if (_checkingShutdown) GC.Collect();
     }

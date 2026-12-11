@@ -162,6 +162,12 @@ if (-not $NoBuild) {
 }
 
 if ($tier -eq 'Full') {
+    Step 'board update counts' {
+        foreach ($mode in @('on', 'off')) {
+            Invoke-Godot --fixed-fps 60 --path $game '--' "--cue-benchmark=$mode" --board-update-check --resolution=1920x1080 *> "$art/board-update-$mode.log"
+            Add-Run "board update counts ($mode)" $LASTEXITCODE
+        }
+    }
     Step 'ui+presentation tests' {
         dotnet test (Join-Path $repo 'tests\Majik.Client.Ui.Tests') --no-build -nologo -v q | Out-Null
         Add-Run 'Majik.Client.Ui.Tests' $LASTEXITCODE

@@ -211,8 +211,12 @@ public partial class Match : Control
         {
             Origin = _ => YourPlate.LibraryButton.GetGlobalRect(),
             Destination = WhereIs,
+            ProjectFace = id => Vm.View.FindCard(id) is { } card ? CardFace.From(card, Vm.Cards) : CardFace.Hidden,
             Covered = () => Reveal.Open != null || ModalShells().Any(),
         };
+        // A closing fan remains visible during its flight, including across a second snapshot.
+        fan.TreeEntered += () => Vm.Changed += fan.RefreshDepartures;
+        fan.TreeExiting += () => Vm.Changed -= fan.RefreshDepartures;
         _fan = fan;
         ModalLayer.AddChild(fan);
         // Under any modal already up (a reveal waiting for OK).
@@ -522,6 +526,7 @@ public partial class Match : Control
         Board.HoverChanged += OnBoardHover;
         Board.LaidOut += UpdateArrows;
         Board.LaidOut += PlaceStackLabels;
+        Board.LaidOut += () => _preview.RefreshBoardCard(Board);
         AddChild(Board);
         AddChild(_stackCaption);
         AddChild(_stackInfo);
