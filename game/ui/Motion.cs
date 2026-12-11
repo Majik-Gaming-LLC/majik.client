@@ -59,8 +59,9 @@ public static class Motion
         // The readout is a label, so its own layout carries the decoration with it.
         target.AddChild(pair);
         pair.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight);
-        pair.OffsetLeft = pair.OffsetRight = -12;
-        pair.OffsetTop = pair.OffsetBottom = -10;
+        // Even the inward back stays beyond the label, so the library count remains legible.
+        pair.OffsetLeft = pair.OffsetRight = Tokens.ShuffleEdgeSpread.X;
+        pair.OffsetTop = pair.OffsetBottom = -Tokens.ShuffleEdgeSize.Y / 2;
         var rear = AddBack();
         var front = AddBack();
         Update(0f);
@@ -72,7 +73,7 @@ public static class Motion
         void Update(float progress)
         {
             var phase = progress < 1f / 3 ? progress * 3 : (1 - progress) * 1.5f;
-            var separation = new Vector2(6, -3) * Mathf.Sin(phase * Mathf.Pi / 2);
+            var separation = Tokens.ShuffleEdgeSpread * Mathf.Sin(phase * Mathf.Pi / 2);
             rear.Position = -separation;
             front.Position = separation;
             pair.Modulate = pair.Modulate with { A = 1 - progress * progress };
@@ -80,9 +81,9 @@ public static class Motion
 
         Panel AddBack()
         {
-            var back = new Panel { Size = new Vector2(14, 20), MouseFilter = Control.MouseFilterEnum.Ignore };
+            var back = new Panel { Size = Tokens.ShuffleEdgeSize, MouseFilter = Control.MouseFilterEnum.Ignore };
             back.AddThemeStyleboxOverride("panel", NightglassTheme.Box(
-                Tokens.ShuffleCueInk with { A = 0.12f }, Tokens.ShuffleCueInk, Tokens.RingWidth, 3));
+                Tokens.ShuffleCueInk with { A = 0.12f }, Tokens.ShuffleCueInk, 1, 1));
             pair.AddChild(back);
             return back;
         }
