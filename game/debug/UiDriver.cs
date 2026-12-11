@@ -319,6 +319,8 @@ public partial class UiDriver : Node
                 yield return new Step("the confirm button", () => ModalPrimary() ?? _match!.Cluster.Primary) { OnlyIfUnanswered = true };
                 break;
             case ChooseDamageDivisionCommand d:
+                // Free damage on every row that needs less before adding to any other row.
+                foreach (var a in d.Allocations) foreach (var s in StepTo($":{a.TargetId}", a.Amount, decreaseOnly: true)) yield return s;
                 foreach (var a in d.Allocations) foreach (var s in StepTo($":{a.TargetId}", a.Amount)) yield return s;
                 yield return modalPrimary;
                 break;
@@ -330,12 +332,13 @@ public partial class UiDriver : Node
 
     /// <summary>Steps that press + / - until the value labelled "value{tag}" reads <paramref name="target"/>
     /// (decided one press at a time, from what the screen shows).</summary>
-    private IEnumerable<Step> StepTo(string tag, int target)
+    private IEnumerable<Step> StepTo(string tag, int target, bool decreaseOnly = false)
     {
         for (var i = 0; i < 40; i++)
             yield return new Step($"the stepper towards {target}", () =>
             {
-                if (ByTag("value" + tag) is not Label l || !int.TryParse(l.Text, out var v) || v == target) return Skip;
+                if (ByTag("value" + tag) is not Label l || !int.TryParse(l.Text, out var v)
+                    || v == target || (decreaseOnly && v < target)) return Skip;
                 return ByTag((v < target ? "plus" : "minus") + tag);
             });
     }

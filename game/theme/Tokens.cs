@@ -461,6 +461,8 @@ public static class Tokens
 
     /// <summary>A modal tile's P/T plaque: this far inside the card's bottom-right corner (#26).</summary>
     public const float ModalPlaqueInset = 4;
+    public const int DamageRowsBeforeScroll = 4;
+    public const float DamageRowsScrollHeight = 420;
 
     /// <summary>Card move between zones (seconds).</summary>
     public const double MoveSeconds = 0.2;

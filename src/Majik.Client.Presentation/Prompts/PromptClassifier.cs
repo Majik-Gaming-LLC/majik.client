@@ -11,6 +11,10 @@ namespace Majik.Client.Presentation.Prompts;
 /// </summary>
 public static class PromptClassifier
 {
+    // Engine #5576 adds a per-recipient floor. Keep the client buildable on engine main.
+    private static readonly System.Reflection.PropertyInfo? DamageMinimum =
+        typeof(DamageDivisionTargetDto).GetProperty("MinimumAmount");
+
     /// <summary>Classify <paramref name="prompt"/>. Never throws for a well-formed DTO.</summary>
     public static PromptModel Classify(PromptDto prompt)
     {
@@ -71,7 +75,11 @@ public static class PromptClassifier
                 : new UnknownPrompt(prompt, "choice prompt without ChoiceView");
         if (Has(nameof(ChooseDamageDivisionCommand)))
             return prompt.DamageDivisionView is { } division
-                ? new DamageDivisionPrompt(prompt, division.SourceCardName, division.TotalDamage, division.Targets)
+                ? new DamageDivisionPrompt(prompt, division.SourceCardName, division.TotalDamage,
+                    division.Targets.Select(target => new DamageDivisionTarget(
+                        target.TargetId, target.Name,
+                        (int?)DamageMinimum?.GetValue(target) ?? division.MinimumPerTarget,
+                        target.SuggestedAmount)).ToArray())
                 : new UnknownPrompt(prompt, "damage-division prompt without DamageDivisionView");
 
         return new UnknownPrompt(prompt, $"no prompt model for [{string.Join(", ", kinds)}]");

@@ -390,7 +390,7 @@ public sealed class OrderList
     public bool MoveDown(int index) => MoveUp(index + 1);
 }
 
-/// <summary>Dividing damage (CR 601.2d): at least 1 to each target, summing to the total.</summary>
+/// <summary>Edit a damage division within the engine's offered minimums and total.</summary>
 public sealed class DamageSplit
 {
     private readonly int[] _amounts;
@@ -398,11 +398,17 @@ public sealed class DamageSplit
     public DamageSplit(DamageDivisionPrompt prompt)
     {
         Prompt = prompt ?? throw new ArgumentNullException(nameof(prompt));
-        var n = prompt.Targets.Count;
-        _amounts = new int[n];
-        if (n == 0) return;
-        // Start from an even split, the remainder to the first targets.
-        for (var i = 0; i < n; i++) _amounts[i] = prompt.TotalDamage / n + (i < prompt.TotalDamage % n ? 1 : 0);
+        _amounts = prompt.Targets.Select(t => Math.Max(t.SuggestedAmount ?? t.MinimumAmount, t.MinimumAmount)).ToArray();
+        var withoutSuggestion = prompt.Targets.Count(t => t.SuggestedAmount is null);
+        if (withoutSuggestion == 0) return;
+
+        // Older prompts leave the starting split to the client. Share the unassigned damage evenly.
+        var unassigned = Math.Max(Remaining, 0);
+        var share = unassigned / withoutSuggestion;
+        var remainder = unassigned % withoutSuggestion;
+        for (var i = 0; i < _amounts.Length; i++)
+            if (prompt.Targets[i].SuggestedAmount is null)
+                _amounts[i] += share + (remainder-- > 0 ? 1 : 0);
     }
 
     public DamageDivisionPrompt Prompt { get; }
@@ -411,21 +417,25 @@ public sealed class DamageSplit
     public int Assigned => _amounts.Sum();
     public int Remaining => Total - Assigned;
 
+    public bool CanIncrease(int i) => i >= 0 && i < _amounts.Length && Remaining > 0;
+
+    public bool CanDecrease(int i) => i >= 0 && i < _amounts.Length && _amounts[i] > Prompt.Targets[i].MinimumAmount;
+
     public bool Increase(int i)
     {
-        if (i < 0 || i >= _amounts.Length || Remaining <= 0) return false;
+        if (!CanIncrease(i)) return false;
         _amounts[i]++;
         return true;
     }
 
     public bool Decrease(int i)
     {
-        if (i < 0 || i >= _amounts.Length || _amounts[i] <= 1) return false;
+        if (!CanDecrease(i)) return false;
         _amounts[i]--;
         return true;
     }
 
-    public bool CanConfirm => _amounts.Length > 0 && Remaining == 0 && _amounts.All(a => a >= 1);
+    public bool CanConfirm => _amounts.Length > 0 && Remaining == 0;
 
     public GameCommand Command() =>
         Intents.DivideDamage(Prompt.Targets.Select((t, i) => new DamageDivisionAllocationDto(t.TargetId, _amounts[i])));

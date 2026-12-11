@@ -80,7 +80,7 @@ internal sealed class PlacedGame : IAsyncDisposable
     // As if each card had got there on an earlier turn: nothing triggers and a permanent is not
     // summoning sick (GameFacade.Place). Placing is not casting, so a card the engine would refuse
     // to cast can still be part of a position.
-    private static void Place(GameFacade facade, int seat, IReadOnlyList<(string Card, ZoneType Zone)> cards)
+    internal static void Place(GameFacade facade, int seat, IReadOnlyList<(string Card, ZoneType Zone)> cards)
     {
         var player = facade.SeatsAsSetUp[seat];
         foreach (var (name, zone) in cards)

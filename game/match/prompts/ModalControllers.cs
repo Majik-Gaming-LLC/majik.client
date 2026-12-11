@@ -472,11 +472,12 @@ public sealed class ListController : ModalController
     }
 }
 
-/// <summary>Number entry: X (CR 107.3), or damage divided among targets (CR 601.2d).</summary>
+/// <summary>Number entry for X or a damage division.</summary>
 public sealed class NumberController : ModalController
 {
     private readonly NumberEntry? _x;
     private readonly DamageSplit? _split;
+    private ScrollContainer? _damageRowsScroll;
 
     public NumberController(MatchScreen screen, PromptModel prompt) : base(screen, prompt)
     {
@@ -521,17 +522,43 @@ public sealed class NumberController : ModalController
         else if (_split != null)
         {
             var d = (DamageDivisionPrompt)Prompt;
-            shell.Set("Divide damage", d.Text, $"At least 1 to each. {_split.Remaining} left to assign.");
+            var spell = d.Raw.DamageDivisionView is { Combat: false } && !string.IsNullOrWhiteSpace(d.Raw.Label);
+            var allRequireOne = d.Targets.All(t => t.MinimumAmount == 1);
+            var minimum = allRequireOne ? "At least 1 to each. " : "";
+            shell.Set(spell ? d.SourceCardName : "Divide damage", d.Text, $"{minimum}{_split.Remaining} left to assign.");
+            var rows = DamageRows(shell, d.Targets.Count);
             for (var i = 0; i < d.Targets.Count; i++)
             {
                 var index = i;
-                var row = HBox(12, Label(d.Targets[i].Name, V.Heading).Expand(true, false),
+                var target = d.Targets[i];
+                var name = Label(target.Name, V.Heading, wrap: !allRequireOne).Expand(true, false);
+                Control recipient = !allRequireOne && target.MinimumAmount > 0
+                    ? VBox(4, name, Label($"Minimum {target.MinimumAmount}", V.Muted)).Expand(true, false)
+                    : name;
+                var row = HBox(12, recipient,
                     Stepper(_split.Amounts[i].ToString(), () => { _split.Decrease(index); Rebuild(); }, () => { _split.Increase(index); Rebuild(); },
-                        _split.Amounts[i] > 1, _split.Remaining > 0, $":{d.Targets[i].TargetId}"));
-                shell.Body.AddChild(Panel(V.Info, row));
+                        _split.CanDecrease(i), _split.CanIncrease(i), $":{target.TargetId}"));
+                rows.AddChild(Panel(V.Info, row));
             }
             shell.AddButton("Deal damage", V.Primary, () => Submit(_split.Command())).Disabled = !_split.CanConfirm;
         }
+    }
+
+    private VBoxContainer DamageRows(ModalShell shell, int count)
+    {
+        if (count <= Tokens.DamageRowsBeforeScroll) return shell.Body;
+        var previousScroll = _damageRowsScroll?.ScrollVertical ?? 0;
+        var rows = VBox(12).Expand(true, false);
+        _damageRowsScroll = new ScrollContainer
+        {
+            CustomMinimumSize = new Vector2(0, Tokens.DamageRowsScrollHeight),
+            HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled,
+            FollowFocus = true,
+        };
+        _damageRowsScroll.AddChild(rows);
+        shell.Body.AddChild(_damageRowsScroll);
+        _damageRowsScroll.SetDeferred(ScrollContainer.PropertyName.ScrollVertical, previousScroll);
+        return rows;
     }
 }
 

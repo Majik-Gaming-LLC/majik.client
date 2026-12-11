@@ -310,7 +310,25 @@ public class PromptClassifierTests
             DamageDivisionView = new DamageDivisionViewDto("Arc Lightning", 3, targets),
         }).Should().BeOfType<DamageDivisionPrompt>().Subject;
         model.TotalDamage.Should().Be(3);
-        model.Targets.Should().Equal(targets);
+        model.Targets.Should().Equal(targets.Select(t => new DamageDivisionTarget(t.TargetId, t.Name, 1)));
+        model.Text.Should().Be("Arc Lightning: divide 3 damage");
+    }
+
+    [Fact]
+    public void DamageDivision_KeepsTheChoosingSeatAndEngineLabel()
+    {
+        var raw = Prompt(nameof(ChooseDamageDivisionCommand)) with
+        {
+            Label = "Revise the division. Assign lethal damage before trampling over.",
+            DamageDivisionView = new DamageDivisionViewDto("Attacker", 1,
+                [new DamageDivisionTargetDto(Guid.NewGuid(), "Blocker", LethalDamage: 0, SuggestedAmount: 0),
+                 new DamageDivisionTargetDto(Guid.NewGuid(), "Defender", SuggestedAmount: 1)],
+                Combat: true, Trample: true, MinimumPerTarget: 0),
+        };
+        var model = PromptClassifier.Classify(raw).Should().BeOfType<DamageDivisionPrompt>().Subject;
+        model.PlayerId.Should().Be(raw.PlayerId);
+        model.Text.Should().Be(raw.Label);
+        model.Targets.Select(t => (t.MinimumAmount, t.SuggestedAmount)).Should().Equal((0, (int?)0), (0, (int?)1));
     }
 
     [Fact]
