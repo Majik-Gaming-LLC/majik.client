@@ -6,7 +6,7 @@ import wave
 
 
 RATE = 48_000
-LENGTH_MS = 380
+LENGTH_MS = 494
 SEED = 0x52494646
 GAIN_NUMERATOR = 1905
 GAIN_DENOMINATOR = 1000
@@ -36,14 +36,14 @@ def render():
             samples[start + i] += band * strength * envelope // (48 * duration * duration * 256)
 
     # Two uneven runs of thin paper edges, followed by a short lower, heavier square.
-    for first_ms, count in ((0, 19), (131, 22)):
+    for first_ms, count in ((0, 19), (170, 22)):
         start = first_ms * 48
         for note in range(count):
             power = 37 + (noise() + 32768) // 1150
             paper(start, 240 + (noise() + 32768) // 180, power, 1)
-            start += 165 + note * 7 + (noise() + 32768) // 620
-    paper(280 * 48, 32 * 48, 83, 6)
-    paper(295 * 48, 85 * 48, 33, 10)
+            start += (165 + note * 7 + (noise() + 32768) // 620) * 130 // 100
+    paper(364 * 48, 36 * 48, 83, 6)
+    paper(383 * 48, 111 * 48, 33, 10)
 
     # Taper the PCM edges and use a fixed gain measured on the repeated texture sequence.
     edge = 48
