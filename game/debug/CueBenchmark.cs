@@ -1,0 +1,359 @@
+using System.Diagnostics;
+using System.Text.Json;
+using Godot;
+using Majik.Client.Game.Autoload;
+using Majik.Client.Game.Scenes;
+using Majik.Client.Game.Table;
+using Majik.Client.Game.Ui;
+using Majik.Client.Presentation.Match;
+using Majik.Client.Presentation.Prompts;
+using Majik.Client.Session;
+using Majik.Core.Api.Commands;
+using Majik.Core.Api.Dtos;
+
+namespace Majik.Client.Game.Debug;
+
+/// <summary>Run with the hidden launcher, Dummy audio and --cue-benchmark=on|off.
+/// A placed table goes through the real match pump, renderer and input path.</summary>
+public partial class CueBenchmark(bool effects) : Node
+{
+    private readonly Guid _game = Guid.NewGuid();
+    private readonly Guid[] _seats = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
+    private readonly List<double> _frames = [], _cueCpu = [];
+    private readonly List<GameCommand> _commands = [];
+    private long _sequence, _previousFrame;
+    private bool _measuring;
+    private int _peakSlots, _inputs;
+    private Match? _match;
+    private SessionHost Host => SessionHost.Instance;
+
+    public override async void _Ready()
+    {
+        try
+        {
+            CardImages.TextOnly = true;
+            CardNode.FreezeCues = false;
+            Host.Settings.DownloadImages = false;
+            Host.Settings.ReduceMotion = !effects;
+            Host.Settings.FullControl = true;
+            // Pace the real renderer at 60 Hz independently of the hidden desktop's swap interval.
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            Engine.MaxFps = 60;
+
+            var (state, wipe) = Table();
+            var me = _seats[0];
+            var session = new PlacedSession(me, _commands);
+            var priority = new PromptDto(_game, me, [nameof(PassPriorityCommand)],
+                LegalActions: new([], [], []));
+            var choice = new PromptDto(_game, me, [nameof(ChooseYesNoCommand)],
+                YesNoView: new("Keep this choice?"));
+            var attackers = state.Players.Single(it => it.Id == me).Battlefield.Cards.Take(12).Select(c => new { attackerId = c.InstanceId }).ToArray();
+            object attack = new { attackingPlayerId = me, attackers };
+            var moves = state.Players.SelectMany(seat => seat.Battlefield.Cards.Select(card => (object)new
+            {
+                cardId = card.InstanceId, ownerId = seat.Id, from = "Battlefield", to = "Graveyard",
+            })).ToArray();
+
+            await Frames(2);
+            VerifySettings();
+            await VerifySettingsKeyboard();
+            session.Show(state, priority);
+            Host.Attach(session, new LocalGameOptions("Seat 1", BuiltInDecks.CommanderNames[0], BuiltInDecks.CommanderNames[1], 1)
+                { Format = MatchFormat.Commander });
+
+            await Frames(50);
+            var match = _match = GetTree().CurrentScene as Match ?? throw new InvalidOperationException("Match did not open.");
+            Require(GetTree().Root.Size == new Vector2I(1920, 1080), "The benchmark requires 1920x1080.");
+
+            if (effects)
+            {
+                // Exercise replacement while the real tween is still active even if frame pacing varies.
+                Engine.TimeScale = 0.01;
+                // A real painted attack is invalidated before a different cue leases the freed slot.
+                var first = state.Players.Single(it => it.Id == me).Battlefield.Cards[0];
+                session.Show(state, priority, Event("AttackersDeclaredEvent", new { attackingPlayerId = me, attackers = attackers.Take(1) }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1 && match.PaintedCueSlots == 1, "The visible attacker did not paint its overlay.");
+                var masked = first with { Name = "(face down)", IsFaceDown = true };
+                var seat = state.Players.Single(it => it.Id == me) with { Battlefield = new([masked, .. state.Players.Single(it => it.Id == me).Battlefield.Cards.Skip(1)]) };
+                session.Show(state with { Players = [seat, .. state.Players.Where(it => it.Id != me)] }, priority,
+                    Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1 && match.PaintedCueSlots == 0,
+                    $"The shuffle should replace the old painted attack (active {match.ActiveCueSlots}, painted {match.PaintedCueSlots}).");
+                var window = GetTree().Root;
+                window.EmitSignal(Window.SignalName.FocusExited);
+                Require(match.ActiveCueSlots == 0, "Focus loss did not clear the pool immediately.");
+                session.Show(state, priority, Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 0, "An unfocused match drew a cue.");
+                window.EmitSignal(Window.SignalName.FocusEntered);
+                await Frames(2);
+                Require(match.ActiveCueSlots == 0, "Focus return replayed an obsolete cue.");
+                session.Show(state, priority, Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "The next live cue did not render.");
+                window.Size = new Vector2I(1440, 900);
+                await Frames(3);
+                Require(match.ActiveCueSlots == 0, "A resize left a cue at its old position.");
+                window.Size = new Vector2I(1920, 1080);
+                await Frames(3);
+                session.Show(state, priority, Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "The pool did not accept a cue after resize.");
+                Host.Settings.ReduceMotion = true;
+                Require(match.ActiveCueSlots == 0, "Reduce Motion did not clear the pool immediately.");
+                Host.Settings.ReduceMotion = false;
+                session.Show(state, priority, Event("AttackersDeclaredEvent", attack));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "A group lunge did not start.");
+                session.Show(wipe, choice); // a projected board change without a mapped departure
+                await Frames(2);
+                Require(match.ActiveCueSlots == 0, "A seat kept its lunge after its attackers left.");
+                var discard = first with { InstanceId = Guid.NewGuid(), Zone = "Hand" };
+                var tucked = discard with { InstanceId = Guid.NewGuid() };
+                var withHand = state.Players.Single(it => it.Id == me) with { Hand = new([discard, tucked]) };
+                var trigger = new StackObjectDto(Guid.NewGuid(), "TriggeredAbility", me, "Permanent trigger") { SourceCardId = first.InstanceId };
+                var exiledCard = discard with { InstanceId = Guid.NewGuid(), Zone = "Exile" };
+                var spell = new StackObjectDto(Guid.NewGuid(), "Spell", me, exiledCard.Name) { SourceCardId = exiledCard.InstanceId };
+                session.Show(state with { Players = [withHand, .. state.Players.Where(it => it.Id != me)], Stack = [trigger, spell] }, priority);
+                await Frames(3);
+                var handNode = match.Board.NodeOf(discard.InstanceId);
+                var tuckedNode = match.Board.NodeOf(tucked.InstanceId);
+                var triggerNode = match.Board.NodeOf(trigger.Id);
+                var spellNode = match.Board.NodeOf(spell.Id);
+                Require(handNode != null && tuckedNode != null && triggerNode != null && spellNode != null,
+                    "The departure fixtures did not appear on the board.");
+                var grave = wipe.Players.Single(it => it.Id == me).Graveyard.Cards.Append(discard with { Zone = "Graveyard" }).ToArray();
+                var discarded = wipe.Players.Single(it => it.Id == me) with { Graveyard = new(grave), Exile = new([exiledCard]) };
+                session.Show(wipe with { Players = [discarded, .. wipe.Players.Where(it => it.Id != me)] }, choice, moves.Select(move => Event("CardMovedEvent", move))
+                    .Append(Event("CardMovedEvent", new { cardId = exiledCard.InstanceId, ownerId = me, from = "Stack", to = "Exile" }))
+                    .Append(Event("CardMovedEvent", new { cardId = discard.InstanceId, ownerId = me, from = "Hand", to = "Graveyard" }))
+                    .Append(Event("CardMovedEvent", new { ownerId = me, hidden = true, from = "Hand", to = "Library" })).ToArray());
+                await Frames(2);
+                Require(IsInstanceValid(handNode) && handNode!.Leaving, "The wipe swallowed a separate hand departure.");
+                Require(IsInstanceValid(triggerNode) && triggerNode!.Leaving, "Losing a source swallowed its separate stack ability.");
+                Require(!IsInstanceValid(spellNode) || !spellNode!.IsVisibleInTree(), "The exiled spell flew twice.");
+                Require(!IsInstanceValid(tuckedNode) || !tuckedNode!.IsVisibleInTree(), "A card tucked into a hidden zone kept its face.");
+                Engine.TimeScale = 1;
+            }
+
+            match.CueMeasurement = (milliseconds, hasCue) => { if (_measuring && hasCue) _cueCpu.Add(milliseconds); };
+            for (var burst = 0; burst < 29; burst++)
+            {
+                // Warm the same paths (including the first large reflow) before sampling.
+                if (burst == 3) _inputs = 0;
+                _measuring = false;
+                session.Show(state, priority);
+                // Rebuild the fixture outside the sample, then measure the settled table through
+                // both updates and the ensuing effects at wall-clock speed.
+                await Frames(24);
+                _measuring = burst >= 3;
+                _previousFrame = 0;
+                await Frames(6);
+                session.Show(state, priority with { }, Event("AttackersDeclaredEvent", attack));
+                await Frames(2);
+                Require(match.ActiveCueSlots == (effects ? 1 : 0), "Twelve attackers should make one group stroke in Full motion.");
+
+                // Move the next action through the first, middle and last part of the lunge.
+                await Frames((burst % 3) switch { 0 => 0, 1 => 4, _ => 10 });
+                var answered = _commands.Count;
+                UiInput.Key(Key.Space);
+                await Frames(1);
+                Require(_commands.Count == answered + 1 && _commands[^1] is PassPriorityCommand, "Priority input waited for an effect.");
+                _inputs++;
+
+                session.Show(wipe, choice with { }, moves.Select(move => Event("CardMovedEvent", move)).ToArray());
+                await Frames(2);
+                Require(match.ActiveCueSlots == (effects ? 4 : 0), "The wipe should replace the lunge with one departure per seat.");
+                Require(match.Vm.CurrentPrompt is YesNoPrompt, "The new choice did not appear with the wipe.");
+                answered = _commands.Count;
+                UiInput.Key(Key.Enter);
+                await Frames(1);
+                Require(_commands.Count == answered + 1 && _commands[^1] is ChooseYesNoCommand, "The new choice waited for its overlays.");
+                _inputs++;
+                await Frames(15);
+            }
+
+            _measuring = false;
+            await Frames(30);
+            var settled = new List<double>();
+            var previous = Stopwatch.GetTimestamp();
+            for (var i = 0; i < 120; i++)
+            {
+                await Frames(1);
+                var now = Stopwatch.GetTimestamp();
+                settled.Add(Stopwatch.GetElapsedTime(previous, now).TotalMilliseconds);
+                previous = now;
+            }
+
+#if DEBUG
+            const string build = "debug";
+#else
+            const string build = "release";
+#endif
+            GD.Print(FormattableString.Invariant($"[cue-benchmark] build={build} effects={(effects ? "on" : "off")} frames={_frames.Count} frame_p50_ms={Percentile(_frames, 0.5):F3} frame_p95_ms={Percentile(_frames, 0.95):F3} frame_p99_ms={Percentile(_frames, 0.99):F3} frame_max_ms={_frames.Max():F3} settled_wipe_p95_ms={Percentile(settled, 0.95):F3} cue_batches={_cueCpu.Count} cue_cpu_p95_ms={Percentile(_cueCpu, 0.95):F3} peak_slots={_peakSlots} actions={_inputs}"));
+            if (effects)
+            {
+                Engine.TimeScale = 0.01;
+                session.Show(wipe, choice, Event("LibraryShuffledEvent", new { playerId = me }));
+                await Frames(2);
+                Require(match.ActiveCueSlots == 1, "The scene exit fixture had no live cue.");
+                Host.GoTo(Screens.MainMenu);
+                await Frames(4);
+                Require(!IsInstanceValid(match), "Leaving the match retained its overlay owner.");
+                Engine.TimeScale = 1;
+            }
+            Host.Quit(0);
+        }
+        catch (Exception error)
+        {
+            GD.PushError($"[cue-benchmark] {error}");
+            Host.Quit(1);
+        }
+    }
+
+    private async Task Frames(int count)
+    {
+        var tree = GetTree();
+        for (var i = 0; i < count; i++)
+        {
+            await ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            if (!_measuring) continue;
+            var now = Stopwatch.GetTimestamp();
+            if (_previousFrame != 0) _frames.Add(Stopwatch.GetElapsedTime(_previousFrame, now).TotalMilliseconds);
+            _previousFrame = now;
+            _peakSlots = Math.Max(_peakSlots, _match!.ActiveCueSlots);
+        }
+    }
+
+    private (GameStateDto State, GameStateDto Wipe) Table()
+    {
+        var empty = new ZoneDto([]);
+        var players = _seats.Select((seat, index) =>
+        {
+            var cards = Enumerable.Range(0, 25).Select(n => new CardSnapshotDto(Guid.NewGuid(), $"Permanent {n + 1}",
+                "", ["Creature"], 2, 2, false, false, []) { Zone = "Battlefield", OwnerId = seat }).ToArray();
+            return new PlayerDto(seat, $"Seat {index + 1}", 40, false, ManaPoolDto.Empty, empty,
+                new(cards), empty, empty, empty, empty);
+        }).ToArray();
+
+        var state = new GameStateDto(_game, 8, "DeclareAttackers", _seats[0], players, [], _seats[0],
+            PriorityPlayerId: _seats[0], Format: "Commander", LethalCommanderDamage: 21);
+        return (state, state with { Players = players.Select(player => player with
+        {
+            Battlefield = empty,
+            Graveyard = new(player.Battlefield.Cards.Select(card => card with { Zone = "Graveyard" }).ToArray()),
+        }).ToArray() });
+    }
+
+    private EventDto Event(string type, object detail) =>
+        new(_game, type, DateTime.UnixEpoch, JsonSerializer.SerializeToElement(detail), ++_sequence);
+
+    private async Task VerifySettingsKeyboard()
+    {
+        var modal = new SettingsModal(epicBuild: false);
+        GetTree().CurrentScene.AddChild(modal);
+        await Frames(14);
+
+        async Task Press(Key key)
+        {
+            UiInput.Key(key);
+            await Frames(2);
+        }
+
+        var window = GetTree().Root;
+        await Press(Key.Tab);
+        Require(window.GuiGetFocusOwner() is OptionButton, "Tab left Settings instead of moving to the profile.");
+        await Press(Key.Enter);
+        await Press(Key.Down);
+        await Press(Key.Enter);
+        Require(Host.Settings.AudioProfile == CueProfile.Essential, "The audio profile did not change by keyboard.");
+        foreach (var bus in Enum.GetValues<CueBus>())
+        {
+            var (volume, _) = Host.Settings.Audio(bus);
+            await Press(Key.Tab);
+            Require(window.GuiGetFocusOwner() is HSlider { AccessibilityName.Length: > 0 }, $"Tab missed the labelled {bus} volume.");
+            await Press(Key.Left);
+            Require(Host.Settings.Audio(bus) == (volume - 1, false), $"{bus} volume did not change by keyboard.");
+            await Press(Key.Tab);
+            Require(window.GuiGetFocusOwner() is CheckButton { AccessibilityName.Length: > 0 }, $"Tab missed the labelled {bus} mute.");
+            await Press(Key.Enter);
+            Require(Host.Settings.Audio(bus) == (volume - 1, true), $"Muting {bus} changed its level.");
+            await Press(Key.Enter);
+            Require(Host.Settings.Audio(bus) == (volume - 1, false), $"Unmuting {bus} lost its stored level.");
+            Host.Settings.SetAudio(bus, volume, false);
+        }
+        await Press(Key.Tab);
+        await Press(Key.Enter);
+        Require(!Host.Settings.MuteOnFocusLoss, "The focus preference did not change by keyboard.");
+        await Press(Key.Enter);
+        modal.QueueFree();
+        Host.Settings.AudioProfile = CueProfile.Full;
+        Host.CueAudio.ApplySettings();
+    }
+
+    private static void VerifySettings()
+    {
+        var path = $"user://cue-settings-{Guid.NewGuid():N}.cfg";
+        try
+        {
+            using var legacy = new ConfigFile();
+            legacy.SetValue("audio", "master_muted", true);
+            Require(legacy.Save(path) == Error.Ok, "Could not write the legacy preferences fixture.");
+            var settings = ClientSettings.Load(path);
+            Require(settings.Audio(CueBus.Master) == (70, true) && settings.AudioProfile == CueProfile.Full
+                && settings.Audio(CueBus.Music) == (100, false) && settings.MuteOnFocusLoss, "Legacy mute or default audio settings changed.");
+            foreach (var bus in Enum.GetValues<CueBus>()) settings.SetAudio(bus, 31 + (int)bus, true);
+            settings.AudioProfile = CueProfile.Essential;
+            settings.MuteOnFocusLoss = false;
+            settings.Save(path);
+            var restarted = ClientSettings.Load(path);
+            foreach (var bus in Enum.GetValues<CueBus>())
+            {
+                var (level, muted) = restarted.Audio(bus);
+                Require((level, muted) == (31 + (int)bus, true), "A bus lost its saved gain or mute.");
+                restarted.SetAudio(bus, level, false);
+                Require(restarted.Audio(bus) == (level, false), "Unmuting changed the stored level.");
+            }
+            Require(restarted.AudioProfile == CueProfile.Essential && !restarted.MuteOnFocusLoss, "The profile or focus preference did not persist.");
+        }
+        finally { DirAccess.RemoveAbsolute(ProjectSettings.GlobalizePath(path)); }
+    }
+
+    private static double Percentile(List<double> times, double percentile)
+    {
+        times.Sort();
+        return times[(int)Math.Ceiling(times.Count * percentile) - 1];
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class PlacedSession(Guid viewer, List<GameCommand> commands) : IGameSession
+    {
+        private readonly Queue<SessionMessage> _messages = new();
+        private GameStateDto? _state;
+        public Guid ViewerId => viewer;
+        public GameStateDto? GetState() => _state;
+        public bool TryDequeue(out SessionMessage message) => _messages.TryDequeue(out message!);
+
+        public void Show(GameStateDto state, PromptDto prompt, params EventDto[] events)
+        {
+            _state = state;
+            foreach (var e in events) _messages.Enqueue(new EventMessage(e));
+            _messages.Enqueue(new PromptMessage(prompt));
+        }
+
+        public Task<SubmitResult> SubmitAsync(GameCommand command, CancellationToken ct = default)
+        {
+            commands.Add(command);
+            return Task.FromResult(SubmitResult.Ok);
+        }
+
+        public Task ConcedeAsync() => Task.CompletedTask;
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

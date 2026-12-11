@@ -106,6 +106,21 @@ public class CardMotionCuesTests
             new CardMotionMember(4, null, ownerId, "Hand"), new CardMotionMember(5, null, ownerId, "Library"));
     }
 
+    [Fact]
+    public void AHiddenMoveKeepsItsPublicDestinationAndDiscardsThePrivateIdentity()
+    {
+        var ownerId = Guid.NewGuid();
+        IReadOnlyList<CardMotionCue> Project(Guid privateCard) => new CardMotionCues().Consume([
+            E(1, "CardMovedEvent", new
+            {
+                cardId = privateCard, ownerId, hidden = true, from = "Hand", to = "Exile",
+            }),
+        ]);
+        var first = Project(Guid.NewGuid());
+        first.Should().ContainSingle().Which.Members.Should().Equal(new CardMotionMember(1, null, ownerId, "Hand"));
+        first.Should().BeEquivalentTo(Project(Guid.NewGuid()));
+    }
+
     [Theory]
     [InlineData(false, true, false, CardCueOnset.FirstEdgeSeparates)]
     [InlineData(true, true, false, CardCueOnset.BoardUpdate)]

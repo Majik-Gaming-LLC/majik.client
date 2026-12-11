@@ -915,6 +915,7 @@ public partial class CardNode : Control
     private readonly HashSet<ulong> _hooked = new();
     private SubViewport? _bakeVp;
     private ImageTexture? _baked;
+    private (string Name, string? Image) _bakedFace;
     private bool _bakeQueued, _bakeAgain, _slight, _refused;
     private Vector2 _bakeOrigin;
 
@@ -930,18 +931,17 @@ public partial class CardNode : Control
 
     /// <summary>Reuse the already painted face for a short-lived, input-transparent afterimage.
     /// A card that has not painted yet uses the cue's silhouette alone.</summary>
-    public void PaintAfterimage(Control silhouette)
+    public bool PaintAfterimage(TextureRect paint, Vector2 size)
     {
-        if (!_quad.Visible || _quad.Texture == null) return;
-        var ratio = silhouette.Size / Body;
-        silhouette.AddChild(new TextureRect
-        {
-            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-            StretchMode = TextureRect.StretchModeEnum.Scale,
-            Texture = _quad.Texture, Material = _quad.Material,
-            Position = _quad.Position * ratio, Size = _quad.Size * ratio,
-            MouseFilter = MouseFilterEnum.Ignore, ShowBehindParent = true,
-        });
+        if (!_quad.Visible || _quad.Texture == null || Face.IsHidden
+            || _bakedFace != (Face.Name, Face.ImageName)) return false;
+        var ratio = size / Body;
+        paint.Texture = _quad.Texture;
+        paint.Material = _quad.Material;
+        paint.Position = _quad.Position * ratio;
+        paint.Size = _quad.Size * ratio;
+        paint.Show();
+        return true;
     }
 
     /// <summary>Debug (<c>--no-bake</c>): draw every face live (the before picture for anti-aliasing checks).</summary>
@@ -1063,6 +1063,7 @@ public partial class CardNode : Control
         Bakes++;
         BakeMs += (Time.GetTicksUsec() - start) / 1000.0;
         var logical = (Vector2)vp.Size2DOverride;
+        _bakedFace = (Face.Name, Face.ImageName);
         _quad.Texture = _baked;
         _quad.Position = _bakeOrigin;
         _quad.Size = logical;
@@ -1124,6 +1125,14 @@ public partial class CardNode : Control
     public void SetFace(CardFace face)
     {
         if (face == Face && _imageName == (face.Source ?? face).ImageName) return;
+        // The live quad can still contain the preceding frame when a projection hides or
+        // changes its face. Retire that texture before it can draw or feed an afterimage.
+        if (_quad.Visible && (face.IsHidden != Face.IsHidden || (face.Name, face.ImageName) != _bakedFace))
+        {
+            _quad.Hide();
+            _quad.Texture = null;
+            MarkFaceDirty();
+        }
         Face = face;
         // An ability with a known source draws that card (dimmed, under the ability's panel).
         var printed = face.Source ?? face;

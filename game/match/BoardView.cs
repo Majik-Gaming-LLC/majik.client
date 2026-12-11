@@ -43,6 +43,7 @@ public partial class BoardView : Control
     private PromptModel? _prompt;
     private IBoardOverlay _overlay = NoOverlay.Instance;
     private Pass _pending;
+    private readonly HashSet<Guid> _cueDepartures = [];
     private bool _first = true;
     private Guid? _hoverKey;
 
@@ -123,13 +124,15 @@ public partial class BoardView : Control
     /// <summary>Show <paramref name="view"/>; positions settle next frame, after containers sort.</summary>
     /// <param name="shown">The other player whose battlefield and hand are drawn across from the
     /// viewer's (<c>Ui.Board.TableFocus</c>); the rest of the table is on the plates.</param>
-    public void Render(MatchView view, PlayerView shown, PromptModel? prompt, IBoardOverlay overlay)
+    public void Render(MatchView view, PlayerView shown, PromptModel? prompt, IBoardOverlay overlay,
+        bool snap = false, IEnumerable<Guid>? cueDepartures = null)
     {
         _view = view;
         _shown = shown;
         _prompt = prompt;
         _overlay = overlay;
-        Request(_first ? Pass.Snap : Pass.Animate);
+        if (cueDepartures != null) _cueDepartures.UnionWith(cueDepartures);
+        Request(_first || snap ? Pass.Snap : Pass.Animate);
         _first = false;
     }
 
@@ -151,6 +154,7 @@ public partial class BoardView : Control
         var pass = _pending;
         _pending = Pass.None;
         Layout(pass);
+        _cueDepartures.Clear();
     }
 
     /// <summary>The cards Tab visits, in layout order (rows, then the hand left to right, then
@@ -574,6 +578,24 @@ public partial class BoardView : Control
             if (keep.Contains(key)) continue;
             _nodes.Remove(key);
             if (_hoverKey == key) _hoverKey = null;
+            // Only the departing physical card belongs to the cue. Its stack abilities
+            // and other cards leaving in the same reflow keep their own transitions.
+            if (!node.Countered && (_cueDepartures.Contains(key) || node.SourceCardId is Guid moving
+                && _cueDepartures.Contains(moving) && _laidOut?.Stack.Any(s => s.Id == key && s.Kind == "Spell") == true))
+            {
+                node.Hide();
+                node.QueueFree();
+                continue;
+            }
+            // An unowned move may still fly to a public pile. Drop its old paint
+            // immediately if the new projection conceals or changes that face.
+            if (node.Card is { IsHidden: false, IsFaceDown: false } oldFace
+                && (view.FindCard(key) is not { IsHidden: false, IsFaceDown: false } visible || visible.Name != oldFace.Name))
+            {
+                node.Hide();
+                node.QueueFree();
+                continue;
+            }
             // A stack node is keyed by stack id: it flies to wherever its card went (graveyard,
             // or exile for a flashback spell), as the snapshot (from CardMoved) has it.
             if (node.Zone == BoardZone.Stack)

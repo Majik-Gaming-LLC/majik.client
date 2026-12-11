@@ -46,6 +46,7 @@ public class MatchViewModelTests
         _session.Enqueue(missed with { IsReplay = true });
         _session.Enqueue(live);
         _vm.Pump();
+        _vm.CueBaseline.Should().Be(1);
         _vm.LastEvents.Should().Equal(live.Event);
         _vm.TakeCardCues().Should().ContainSingle().Which.Identity.Number.Should().Be(6);
         _vm.Pump();
@@ -54,6 +55,8 @@ public class MatchViewModelTests
         _session.Enqueue(missed);
         _session.Enqueue(live);
         _vm.Pump();
+        _vm.CueBaseline.Should().Be(1);
+        _vm.LastEvents.Should().BeEmpty("damage and other board feedback share the live cue boundary");
         _vm.TakeCardCues().Should().BeEmpty();
 
         var otherSeat = new FakeSession(Bot);

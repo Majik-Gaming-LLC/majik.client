@@ -1,4 +1,5 @@
 using Godot;
+using Majik.Client.Presentation.Match;
 
 namespace Majik.Client.Game.Autoload;
 
@@ -9,8 +10,30 @@ public sealed class ClientSettings
     private const string Path = "user://settings.cfg";
 
     /// <summary>No tweens or glow pulses; state changes snap.</summary>
-    public bool ReduceMotion { get; set; }
-    public bool MasterMuted { get; set; }
+    public bool ReduceMotion
+    {
+        get => _reduceMotion;
+        set
+        {
+            if (_reduceMotion == value) return;
+            _reduceMotion = value;
+            ReduceMotionChanged?.Invoke();
+        }
+    }
+
+    private bool _reduceMotion;
+    public event Action? ReduceMotionChanged;
+    public CueProfile AudioProfile { get; set; }
+    public bool MuteOnFocusLoss { get; set; } = true;
+
+    private readonly (int Volume, bool Muted)[] _audio = [(70, false), (100, false), (100, false), (100, false)];
+
+    public (int Volume, bool Muted) Audio(CueBus bus) => _audio[(int)bus];
+
+    public void SetAudio(CueBus bus, int volume, bool muted) =>
+        _audio[(int)bus] = (Math.Clamp(volume, 0, 100), muted);
+
+    private static string AudioKey(CueBus bus) => bus.ToString().ToLowerInvariant();
 
     /// <summary>Answer every pay-mana prompt with the engine's auto-payment.</summary>
     public bool AutoPayMana { get; set; } = true;
@@ -34,13 +57,24 @@ public sealed class ClientSettings
     /// <summary>The name a friend sees in an online game (asked the first time).</summary>
     public string OnlineName { get; set; } = "";
 
-    public static ClientSettings Load()
+    public static ClientSettings Load() => Load(Path);
+
+    internal static ClientSettings Load(string path)
     {
         var s = new ClientSettings();
-        var cfg = new ConfigFile();
-        if (cfg.Load(Path) != Error.Ok) return s;
+        using var cfg = new ConfigFile();
+        if (cfg.Load(path) != Error.Ok) return s;
         s.ReduceMotion = (bool)cfg.GetValue("display", "reduce_motion", false);
-        s.MasterMuted = (bool)cfg.GetValue("audio", "master_muted", false);
+        foreach (var bus in Enum.GetValues<CueBus>())
+        {
+            var key = AudioKey(bus);
+            var volume = (int)cfg.GetValue("audio", key + "_volume", s.Audio(bus).Volume);
+            var muted = (bool)cfg.GetValue("audio", key + "_muted", false);
+            s.SetAudio(bus, volume, muted);
+        }
+        s.AudioProfile = (string)cfg.GetValue("audio", "profile", "Full") == "Essential"
+            ? CueProfile.Essential : CueProfile.Full;
+        s.MuteOnFocusLoss = (bool)cfg.GetValue("audio", "mute_on_focus_loss", true);
         s.AutoPayMana = (bool)cfg.GetValue("play", "auto_pay_mana", true);
         s.DownloadImages = (bool)cfg.GetValue("images", "download", true);
         s.FullControl = (bool)cfg.GetValue("play", "full_control", false);
@@ -56,11 +90,21 @@ public sealed class ClientSettings
         return s;
     }
 
-    public void Save()
+    public void Save() => Save(Path);
+
+    internal void Save(string path)
     {
-        var cfg = new ConfigFile();
+        using var cfg = new ConfigFile();
         cfg.SetValue("display", "reduce_motion", ReduceMotion);
-        cfg.SetValue("audio", "master_muted", MasterMuted);
+        foreach (var bus in Enum.GetValues<CueBus>())
+        {
+            var key = AudioKey(bus);
+            var (volume, muted) = Audio(bus);
+            cfg.SetValue("audio", key + "_volume", volume);
+            cfg.SetValue("audio", key + "_muted", muted);
+        }
+        cfg.SetValue("audio", "profile", AudioProfile.ToString());
+        cfg.SetValue("audio", "mute_on_focus_loss", MuteOnFocusLoss);
         cfg.SetValue("play", "auto_pay_mana", AutoPayMana);
         cfg.SetValue("images", "download", DownloadImages);
         cfg.SetValue("play", "full_control", FullControl);
@@ -68,7 +112,7 @@ public sealed class ClientSettings
         cfg.SetValue("window", "mode", WindowMode);
         cfg.SetValue("online", "name", OnlineName);
         if (WindowSize is { } ws) { cfg.SetValue("window", "width", ws.W); cfg.SetValue("window", "height", ws.H); }
-        var err = cfg.Save(Path);
+        var err = cfg.Save(path);
         if (err != Error.Ok) GD.PushWarning($"Could not save settings: {err}");
     }
 }
