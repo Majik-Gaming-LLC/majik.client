@@ -103,6 +103,7 @@ public partial class Match : Control
     public void ShowPlayer(Guid playerId)
     {
         if (Shown.Id == playerId || Vm.View.Others.All(p => p.Id != playerId)) return;
+        _cardOverlays.Clear();
         _pinned = playerId;
         _preview.Show(null);
         Redraw();
@@ -156,6 +157,15 @@ public partial class Match : Control
         _controller = new WaitingController(this);
         Reveal = new RevealNoticeLayer(this);
         Vm.Changed += OnChanged;
+        var window = GetTree().Root;
+        _drawCues = DisplayServer.GetName() != "headless";
+        var args = SessionHost.Instance.Args;
+        _cueFocus = window.HasFocus() || args.Has("gallery") || args.Has("autoplay")
+            || args.Has("scenario-host") || args.Has("cue-benchmark");
+        window.FocusEntered += CueFocusEntered;
+        window.FocusExited += CueFocusExited;
+        window.SizeChanged += _cardOverlays.Clear;
+        Settings.ReduceMotionChanged += _cardOverlays.Clear;
         GetViewport().GuiFocusChanged += KeepFocusInModal;
         OnChanged();
     }
@@ -165,6 +175,13 @@ public partial class Match : Control
         if (Vm != null)
         {
             Vm.Changed -= OnChanged;
+            var window = GetTree().Root;
+            window.FocusEntered -= CueFocusEntered;
+            window.FocusExited -= CueFocusExited;
+            window.SizeChanged -= _cardOverlays.Clear;
+            window.SizeChanged -= UpdateLogWidth;
+            Settings.ReduceMotionChanged -= _cardOverlays.Clear;
+            _cardOverlays.Clear();
             Vm.TakeCardCues();
             SessionHost.Instance.CueAudio.Stop();
         }
@@ -514,6 +531,8 @@ public partial class Match : Control
         // Damage numbers and the game-over dim sit over the board, under modals (#22).
         _cueLayer = new Control { MouseFilter = MouseFilterEnum.Ignore }.Full();
         AddChild(_cueLayer);
+        _cardOverlays = new CardCueLayer().Full();
+        _cueLayer.AddChild(_cardOverlays);
         // The floating preview (#77): over the board, its arrows and cues, under modals.
         _preview = new PreviewPanel { KeepClear = PreviewKeepClear, AnchorRect = PreviewAnchor }.Full();
         AddChild(_preview);
@@ -589,6 +608,13 @@ public partial class Match : Control
 
     private void OnChanged()
     {
+        if (_cueBaseline != Vm.CueBaseline)
+        {
+            _cueBaseline = Vm.CueBaseline;
+            _cardOverlays.Clear();
+            SessionHost.Instance.CueAudio.Stop();
+        }
+
         var prompt = Vm.CurrentPrompt;
         if (!_hasShownPrompt || !ReferenceEquals(prompt, _shownPrompt))
         {
@@ -607,13 +633,14 @@ public partial class Match : Control
             _controller.Refresh();
         }
         if (IsBrowsing) ShowBrowse(Fan!);
+        IReadOnlyList<DamageCue> damage = [];
         if (!ReferenceEquals(Vm.LastEvents, _shownEvents))
         {
             _shownEvents = Vm.LastEvents;
             Cue(_shownEvents);
-            ShowDamage(_shownEvents);
+            damage = DamageCues.From(_shownEvents);
         }
-        RedrawWithCardCues(Vm.TakeCardCues());
+        RedrawWithCardCues(Vm.TakeCardCues(), damage);
         Reveal.Sync();
         if (Vm.Ended != null && _endedFor < 0)
         {
@@ -663,61 +690,137 @@ public partial class Match : Control
     private Control _cueLayer = null!;
     private IReadOnlyList<Majik.Core.Api.Dtos.EventDto>? _shownEvents;
 
-    private void RedrawWithCardCues(IReadOnlyList<CardMotionCue> cues)
+    internal Action<double, bool>? CueMeasurement { get; set; }
+    internal int ActiveCueSlots => _cardOverlays.ActiveSlots;
+    internal int PaintedCueSlots => _cardOverlays.PaintedSlots;
+
+    private CardCueLayer _cardOverlays = null!;
+    private long _cueBaseline;
+    private bool _drawCues, _cueFocus;
+    private bool ShowCardCues => _drawCues && _cueFocus && !Settings.ReduceMotion;
+
+    private void CueFocusEntered() => _cueFocus = true;
+
+    private void CueFocusExited()
     {
-        if (cues.Count == 0)
+        _cueFocus = false;
+        _cardOverlays.Clear();
+    }
+
+    private void RedrawWithCardCues(IReadOnlyList<CardMotionCue> cues, IReadOnlyList<DamageCue> damage)
+    {
+        var measure = CueMeasurement;
+        var start = measure != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        var draw = ShowCardCues;
+        HashSet<Guid>? battlefield = null;
+        HashSet<Guid> CurrentBattlefield() => battlefield ??= Vm.View.Players.SelectMany(p => p.Battlefield)
+            .Select(c => c.InstanceId).ToHashSet();
+
+        // Retire old poses before the authoritative redraw. An attack from a prior
+        // pump can lose its card even when the new destination has no mapped cue.
+        var departures = cues.Where(c => c.Kind is CardMotionKind.Exile or CardMotionKind.ToGraveyard)
+            .SelectMany(c => c.Members).ToArray();
+        if (_cardOverlays.ActiveSlots != 0)
         {
+            var departingSeats = departures.Select(m => m.Player).OfType<Guid>().ToHashSet();
+            var departingCards = departures.Select(m => m.Card).OfType<Guid>().ToHashSet();
+            _cardOverlays.Interrupt((key, kind, face) => key.Property switch
+            {
+                OverlayProperty.AttackSeat => departingSeats.Contains(key.Id),
+                OverlayProperty.Motion => departingCards.Contains(key.Id) || kind == CardMotionKind.Attack &&
+                    (!CurrentBattlefield().Contains(key.Id) || face != null && PublicFace(Vm.View.FindCard(key.Id)) != face),
+                _ => false,
+            });
+        }
+        if (cues.Count == 0 && damage.Count == 0)
+        {
+            measure?.Invoke(System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, false);
             Redraw();
             return;
         }
 
-        // Capture the previous visible pose before the board replaces or moves its card nodes.
-        var previous = new Dictionary<(CardMotionKind, Guid), Panel>();
-        HashSet<Guid>? visibleFaces = null;
-        if (!Settings.ReduceMotion)
-            foreach (var cue in cues)
+        var poses = new Dictionary<(CardMotionKind, Guid), (CardCueLayer.Pose Pose, CardNode Source, string? Face)>();
+        if (draw)
+        {
+            foreach (var cue in cues.Where(c => c.Members.Count <= CardOverlayBudget.BoardSlots))
+            {
                 foreach (var member in cue.Members)
-                    if (member.Card is Guid id && !previous.ContainsKey((cue.Kind, id))
-                        && Board.NodeOf(id) is CardNode source && source.IsVisibleInTree() && MatchesZone(source.Zone, member.From))
-                    {
-                        visibleFaces ??= Vm.View.Players.SelectMany(p => p.AllCards)
-                            .Where(c => !c.IsFaceDown && !c.IsHidden).Select(c => c.InstanceId).ToHashSet();
-                        var showFace = member.From != "Hand" && source.Card is { IsFaceDown: false, IsHidden: false }
-                            && visibleFaces.Contains(id);
-                        previous.Add((cue.Kind, id), Motion.CaptureAfterimage(_cueLayer, source, cue.Kind, showFace));
-                    }
+                {
+                    if (member.Card is not Guid id || Board.NodeOf(id) is not CardNode source
+                        || !source.IsVisibleInTree() || !MatchesZone(source.Zone, member.From)) continue;
+                    var face = cue.Kind == CardMotionKind.Attack ? PublicFace(source.Card) : null;
+                    poses.TryAdd((cue.Kind, id), (_cardOverlays.Capture(source), source, face));
+                }
+            }
+        }
 
-        Redraw();
-        var playback = SessionHost.Instance.CueAudio.Playback;
-        var drawn = new HashSet<(CardMotionKind, Control)>();
-        foreach (var cue in cues)
-            CardCuePlayback.Present(cue, Settings.ReduceMotion, Settings.MasterMuted, StartMotion, playback);
+        var beforeRedraw = measure != null ? System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds : 0;
+        Redraw(snapBoard: departures.Length > CardOverlayBudget.BoardSlots,
+            cueDepartures: departures.Select(member => member.Card).OfType<Guid>());
+        start = measure != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
+        CardCuePlayback.Present(cues.OrderByDescending(c => Rank(c.Kind)).ThenBy(c => c.Kind).ToArray(), !draw, StartMotion,
+            SessionHost.Instance.CueAudio.Playback);
+
+        DrawDamage();
+
+        measure?.Invoke(beforeRedraw + System.Diagnostics.Stopwatch.GetElapsedTime(start).TotalMilliseconds, true);
+
+        void DrawDamage()
+        {
+            if (damage.Count == 0) return;
+            var keys = damage.Select(hit => new OverlayTarget(hit.Target, OverlayProperty.Damage));
+            if (draw && damage.Count > _cardOverlays.Capacity(keys, OverlayRank.Action))
+            {
+                var targets = damage.Select(hit => hit.Target).ToHashSet();
+                foreach (var player in Vm.View.Players)
+                {
+                    if (PlateOf(player.Id)?.LifeRing is not { } plate || !plate.IsVisibleInTree()
+                        || !targets.Contains(player.Id) && !player.Battlefield.Any(card => targets.Contains(card.InstanceId))) continue;
+                    var hit = damage.FirstOrDefault(h => h.IsPlayer && h.Target == player.Id);
+                    var subject = _cardOverlays.Damage(new(player.Id, OverlayProperty.Damage),
+                        _cardOverlays.Capture(plate), hit?.Text, true);
+                    Debug.MotionTrace.Mark("damage", subject, hit?.Text ?? "Grouped hits");
+                }
+                return;
+            }
+
+            foreach (var hit in damage)
+            {
+                Control? target = hit.IsPlayer ? PlateOf(hit.Target)?.LifeRing : Board.NodeOf(hit.Target);
+                var label = draw && target is { } && target.IsVisibleInTree()
+                    ? _cardOverlays.Damage(new(hit.Target, OverlayProperty.Damage), _cardOverlays.Capture(target), hit.Text, hit.IsPlayer)
+                    : null;
+                Debug.MotionTrace.Mark("damage", label, $"{hit.Amount} damage");
+            }
+        }
 
         bool StartMotion(CardMotionCue cue)
         {
+            var rank = Rank(cue.Kind);
+            var affected = cue.Members
+                .Where(m => m.Card == null || cue.Kind != CardMotionKind.Attack || CurrentBattlefield().Contains(m.Card.Value));
+            var keys = affected.Select(m => OverlayKey(cue.Kind, m, m.Card is Guid id && poses.ContainsKey((cue.Kind, id))))
+                .OfType<OverlayTarget>().Distinct().ToArray();
+            var collapse = cue.Members.Count > CardOverlayBudget.BoardSlots || keys.Length > _cardOverlays.Capacity(keys, rank);
+            var members = collapse
+                ? affected.Where(m => m.Player != null).DistinctBy(m => m.Player)
+                    .OrderBy(m => SeatIndex(m.Player!.Value))
+                : affected;
             Control? subject = null;
-            foreach (var member in cue.Members)
+            var seen = new HashSet<OverlayTarget>();
+            foreach (var member in members)
             {
-                if (member.Card is Guid id && previous.TryGetValue((cue.Kind, id), out var echo))
-                {
-                    if (!drawn.Add((cue.Kind, echo))) continue;
-                    Motion.StartAfterimage(echo, cue.Kind, member.Player == Vm.View.ViewerId);
-                    subject ??= echo;
-                    continue;
-                }
-                var target = PlateAnchor(cue.Kind, member);
-                if (target == null || !target.IsVisibleInTree() || !drawn.Add((cue.Kind, target))) continue;
-                if (cue.Kind == CardMotionKind.Shuffle)
-                {
-                    var edge = Motion.ShuffleEdges(target);
-                    subject ??= edge;
-                }
-                else
-                {
-                    var accent = Motion.CaptureAfterimage(_cueLayer, target, cue.Kind, showFace: false);
-                    Motion.StartAfterimage(accent, cue.Kind, member.Player == Vm.View.ViewerId);
-                    subject ??= accent;
-                }
+                var old = default((CardCueLayer.Pose Pose, CardNode Source, string? Face));
+                var cardAnchor = !collapse && member.Card is Guid id && poses.TryGetValue((cue.Kind, id), out old);
+                if (OverlayKey(cue.Kind, member, cardAnchor) is not { } key || !seen.Add(key)) continue;
+                var anchor = cardAnchor ? null : PlateAnchor(cue.Kind, member);
+                if (!cardAnchor && (anchor == null || !anchor.IsVisibleInTree())) continue;
+                var pose = cardAnchor ? old.Pose : _cardOverlays.Capture(anchor!);
+                var face = cardAnchor && old.Face != null && PublicFace(Vm.View.FindCard(key.Id)) == old.Face
+                    && IsInstanceValid(old.Source) && old.Source.IsVisibleInTree() ? old.Face : null;
+                var overlay = _cardOverlays.Start(cue.Kind, key, rank, pose, member.Player == Vm.View.ViewerId,
+                    face != null ? old.Source : null, face);
+                subject ??= overlay;
             }
             if (subject == null) return false;
             var mark = cue.Kind switch
@@ -731,76 +834,58 @@ public partial class Match : Control
             Debug.MotionTrace.Mark(mark, subject, $"{cue.Onset} · {cue.Identity.Origin} {cue.Identity.Number} · {cue.Members.Count} member(s)");
             return true;
         }
+    }
 
-        Control? PlateAnchor(CardMotionKind kind, CardMotionMember member)
+    private static string? PublicFace(CardView? card) => card is { IsFaceDown: false, IsHidden: false } ? card.Name : null;
+
+    private int SeatIndex(Guid player)
+    {
+        for (var i = 0; i < Vm.View.Players.Count; i++)
+            if (Vm.View.Players[i].Id == player) return i;
+        return int.MaxValue;
+    }
+
+    private static OverlayRank Rank(CardMotionKind kind) => kind switch
+    {
+        CardMotionKind.Attack => OverlayRank.Combat,
+        CardMotionKind.ToGraveyard or CardMotionKind.Exile => OverlayRank.Departure,
+        _ => OverlayRank.Texture,
+    };
+
+    private static OverlayTarget? OverlayKey(CardMotionKind kind, CardMotionMember member, bool cardAnchor)
+    {
+        if (cardAnchor && member.Card is Guid card) return new(card, OverlayProperty.Motion);
+        if (member.Player is not Guid seat) return null;
+        return new(seat, kind switch
         {
-            var plate = member.Player is Guid player ? PlateOf(player) : null;
-            if (kind == CardMotionKind.Shuffle)
-                return plate?.ShuffleAnchor;
+            CardMotionKind.Attack => OverlayProperty.AttackSeat,
+            CardMotionKind.ToGraveyard => OverlayProperty.Graveyard,
+            CardMotionKind.Exile => OverlayProperty.Exile,
+            _ => OverlayProperty.Shuffle,
+        });
+    }
 
-            if (plate == null) return null;
-            var target = kind switch
-            {
-                CardMotionKind.ToGraveyard => plate.GraveButton,
-                CardMotionKind.Exile => plate.ExileButton,
-                _ => plate.LifeRing,
-            };
-            return target.IsVisibleInTree() ? target : plate.LifeRing;
-        }
+    private Control? PlateAnchor(CardMotionKind kind, CardMotionMember member)
+    {
+        var plate = member.Player is Guid player ? PlateOf(player) : null;
+        if (kind == CardMotionKind.Shuffle) return plate?.ShuffleAnchor;
+        if (plate == null) return null;
+        var target = kind switch
+        {
+            CardMotionKind.ToGraveyard => plate.GraveButton,
+            CardMotionKind.Exile => plate.ExileButton,
+            _ => plate.LifeRing,
+        };
+        return target.IsVisibleInTree() ? target : plate.LifeRing;
     }
 
     private static bool MatchesZone(BoardZone zone, string from) => zone switch
     {
         BoardZone.Battlefield => from == "Battlefield",
-        BoardZone.Hand or BoardZone.ShownHand => from == "Hand",
+        BoardZone.Hand => from == "Hand",
         BoardZone.Command => from == "Command",
         _ => false,
     };
-
-    /// <summary>The damage cue (#22): the hit card or life sphere flashes and the amount floats up
-    /// from it (one per target per batch, simultaneous hits summed). Never takes input; under
-    /// reduce motion nothing is drawn (life and the P/T plaque already show the change).</summary>
-    private void ShowDamage(IReadOnlyList<Majik.Core.Api.Dtos.EventDto> events)
-    {
-        foreach (var cue in DamageCues.From(events))
-        {
-            Control? target = !cue.IsPlayer ? Board.NodeOf(cue.Target)
-                : PlateOf(cue.Target)?.LifeRing;
-            if (target == null || !target.IsVisibleInTree() || Settings.ReduceMotion)
-            {
-                Debug.MotionTrace.Mark("damage", null, $"{cue.Amount} damage");
-                continue;
-            }
-            var rect = target.GetGlobalRect();
-            var origin = _cueLayer.GetGlobalRect().Position;
-            var number = Label(cue.Text, V.DamageNumber, HorizontalAlignment.Center);
-            number.MouseFilter = MouseFilterEnum.Ignore;
-            Debug.MotionTrace.Mark("damage", number, $"{cue.Amount} damage");
-            var box = new StyleBoxFlat { BgColor = Tokens.HitFlash };
-            box.SetCornerRadiusAll(cue.IsPlayer ? (int)(rect.Size.X / 2) : (int)(rect.Size.X * Tokens.CardCornerFraction));
-            var flash = new Panel { MouseFilter = MouseFilterEnum.Ignore, Position = rect.Position - origin, Size = rect.Size };
-            flash.AddThemeStyleboxOverride("panel", box);
-            _cueLayer.AddChild(flash);
-            _cueLayer.AddChild(number);
-            var size = number.GetCombinedMinimumSize();
-            var start = rect.GetCenter() - origin - size / 2;
-            number.Position = start;
-            var f = CreateTween();
-            f.TweenProperty(flash, "modulate:a", 0f, Tokens.HitFlashSeconds).From(1f);
-            f.TweenCallback(Callable.From(flash.QueueFree));
-            var n = CreateTween().SetTrans(Tween.TransitionType.Cubic).SetEase(Tween.EaseType.Out);
-            n.TweenProperty(number, "position:y", start.Y - Tokens.HitRise, Tokens.HitRiseSeconds);
-            n.TweenProperty(number, "modulate:a", 0f, Tokens.HitFadeSeconds);
-            n.TweenCallback(Callable.From(number.QueueFree));
-            if (CardNode.FreezeCues)
-            {
-                f.CustomStep(0.02);
-                f.Pause();
-                n.CustomStep(Tokens.HitRiseSeconds * 0.6);
-                n.Pause();
-            }
-        }
-    }
 
     /// <summary>The game has ended (#22): the board dims and the final blow (or how the game ended)
     /// shows over it; the result screen follows after <see cref="Tokens.EndHoldSeconds"/>.
@@ -864,11 +949,11 @@ public partial class Match : Control
         && v.TryGetGuid(out var id) && id != Guid.Empty ? id : null;
 
     /// <summary>Re-render everything from the current view and controller.</summary>
-    public void Redraw()
+    public void Redraw(bool snapBoard = false, IEnumerable<Guid>? cueDepartures = null)
     {
         var v = Vm.View;
         UpdateOthersRows();
-        Board.Render(v, Shown, Vm.CurrentPrompt, _controller);
+        Board.Render(v, Shown, Vm.CurrentPrompt, _controller, snapBoard, cueDepartures);
         RenderPlates(v);
         // Hidden by transparency, not Visible, so the column does not shift when a stack appears.
         _stackCaption.Modulate = v.Stack.Count > 0 ? Colors.White : Colors.Transparent;

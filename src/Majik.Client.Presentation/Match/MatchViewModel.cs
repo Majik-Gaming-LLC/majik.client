@@ -107,6 +107,9 @@ public sealed class MatchViewModel
 
     private IReadOnlyList<CardMotionCue> _pendingCues = [];
 
+    /// <summary>A replay re-establishes the live baseline and invalidates visual and audio tails.</summary>
+    public long CueBaseline { get; private set; }
+
     /// <summary>Take this board update's beats once, even if the scene is recreated.</summary>
     public IReadOnlyList<CardMotionCue> TakeCardCues()
     {
@@ -177,6 +180,7 @@ public sealed class MatchViewModel
             }
             if (replayThrough > 0)
             {
+                CueBaseline++;
                 _cardCues.AdvanceTo(replayThrough);
                 events.RemoveAll(e => e.Seq <= replayThrough);
             }

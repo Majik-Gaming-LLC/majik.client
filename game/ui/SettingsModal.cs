@@ -1,4 +1,5 @@
 using Godot;
+using Majik.Client.Presentation.Match;
 using Majik.Client.Game.Autoload;
 using static Majik.Client.Game.Theme.UiKit;
 using V = Majik.Client.Game.Theme.NightglassTheme.V;
@@ -14,16 +15,33 @@ public partial class SettingsModal : ModalShell
     {
         var host = SessionHost.Instance;
         var s = host.Settings;
-        PanelWidth = 560;
-        Set("Settings", "Preferences", "Kept on this computer.");
-        Body.AddChild(Toggle("Reduce motion (no card movement or glow pulses)", s.ReduceMotion, v => s.ReduceMotion = v));
-        Body.AddChild(Toggle("Mute all sound", s.MasterMuted, v =>
+        PanelWidth = 690;
+        Set("", "Settings");
+
+        var profile = new OptionButton { FocusMode = FocusModeEnum.All, AccessibilityName = "Sound cues" };
+        profile.AddItem("Full");
+        profile.AddItem("Essential");
+        profile.Select((int)s.AudioProfile);
+        profile.ItemSelected += value =>
         {
-            s.MasterMuted = v;
-            host.CueAudio.ApplyMasterMute();
+            s.AudioProfile = (CueProfile)value;
+            host.CueAudio.ApplySettings();
+        };
+        var audio = VBox(6, Label("Audio", V.Eyebrow), HBox(12, Label("Sound cues"), profile));
+        foreach (var bus in Enum.GetValues<CueBus>())
+            audio.AddChild(AudioRow(bus, host));
+        audio.AddChild(Toggle("Mute sound when the window loses focus", s.MuteOnFocusLoss, v =>
+        {
+            s.MuteOnFocusLoss = v;
+            host.CueAudio.ApplySettings();
         }));
-        Body.AddChild(Toggle("Pay mana automatically", s.AutoPayMana, v => s.AutoPayMana = v));
-        Body.AddChild(Toggle("Download card images from Scryfall", s.DownloadImages, v =>
+        Body.AddChild(audio);
+
+        var play = VBox(4, Label("Display and play", V.Eyebrow),
+            Toggle("Reduce motion", s.ReduceMotion, v => s.ReduceMotion = v),
+            Toggle("Pay mana automatically", s.AutoPayMana, v => s.AutoPayMana = v));
+        Body.AddChild(play);
+        play.AddChild(Toggle("Download card images from Scryfall", s.DownloadImages, v =>
         {
             s.DownloadImages = v;
             CardImages.Instance?.SetOnline(v);
@@ -33,8 +51,9 @@ public partial class SettingsModal : ModalShell
         {
             CardImages.Instance?.Clear();
             status.Text = "Image cache cleared.";
-        }, 48);
-        Body.AddChild(HBox(14, clear, status));
+        }, 38);
+        var actions = HBox(12, clear, status);
+        play.AddChild(actions);
         status.SizeFlagsVertical = SizeFlags.ShrinkCenter;
         if (epicBuild ?? OnlineServices.InBuild)
         {
@@ -51,12 +70,50 @@ public partial class SettingsModal : ModalShell
                 if (!IsInstanceValid(this)) return;
                 forgetStatus.Text = line;
                 forget.Disabled = false;
-            }, 48);
-            Body.AddChild(forget);
-            Body.AddChild(forgetStatus);
+            }, 38);
+            actions.AddChild(forget);
+            play.AddChild(forgetStatus);
         }
         AddButton("Done", V.Primary, Done);
+        var controls = FindChildren("*", nameof(Control), true, false).OfType<Control>()
+            .Where(control => control.FocusMode == FocusModeEnum.All && (Body.IsAncestorOf(control) || control is Button))
+            .ToArray();
+        for (var i = 0; i < controls.Length; i++)
+        {
+            var control = controls[i];
+            control.FocusNext = control.GetPathTo(controls[(i + 1) % controls.Length]);
+            control.FocusPrevious = control.GetPathTo(controls[(i + controls.Length - 1) % controls.Length]);
+        }
         FocusFirstButton();
+    }
+
+    private static Control AudioRow(CueBus bus, SessionHost host)
+    {
+        var settings = host.Settings;
+        var (volume, muted) = settings.Audio(bus);
+        var caption = bus == CueBus.Sfx ? "Sound effects" : bus.ToString();
+        var name = Label(caption).MinSize(105, 0);
+        var level = Label($"{volume}%", align: HorizontalAlignment.Right).MinSize(52, 0);
+        var slider = new HSlider
+        {
+            MaxValue = 100, Step = 1, Value = volume, FocusMode = FocusModeEnum.All,
+            AccessibilityName = $"{caption} volume", SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+        };
+        var mute = Toggle("Mute", muted, v =>
+        {
+            settings.SetAudio(bus, (int)slider.Value, v);
+            host.CueAudio.ApplySettings();
+        });
+        mute.AccessibilityName = $"Mute {caption}";
+        slider.ValueChanged += v =>
+        {
+            var percent = (int)v;
+            level.Text = $"{percent}%";
+            settings.SetAudio(bus, percent, mute.ButtonPressed);
+            host.CueAudio.ApplySettings();
+        };
+        return HBox(12, name, slider, level, mute);
     }
 
     private static CheckButton Toggle(string text, bool on, Action<bool> set)

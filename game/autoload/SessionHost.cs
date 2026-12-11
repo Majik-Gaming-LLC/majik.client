@@ -149,7 +149,7 @@ public partial class SessionHost : Node
     {
         Instance = this;
         Args = CommandLine.Parse(OS.GetCmdlineUserArgs());
-        Settings = Args.Has("autoplay") || Args.Has("gallery") || Args.Has("scenario-host") ? new ClientSettings() : ClientSettings.Load();
+        Settings = Args.Has("autoplay") || Args.Has("gallery") || Args.Has("scenario-host") || Args.Has("cue-benchmark") ? new ClientSettings() : ClientSettings.Load();
         if (Args.Has("reduce-motion")) Settings.ReduceMotion = true;
         Table.CardNode.FreezeCues = Args.Has("freeze-cues");
         if (Args.Has("golden")) Golden();
@@ -176,6 +176,9 @@ public partial class SessionHost : Node
         AddChild(CueAudio);
         if (Args.Has("autoplay")) AddChild(new Autoplay());
         if (Args.Has("gallery")) AddChild(new Gallery());
+        var benchmark = Args.Get("cue-benchmark");
+        if (benchmark is "on" or "off")
+            AddChild(new CueBenchmark(benchmark == "on"));
 #if DEBUG
         if (Args.Has("scenario-host")) AddChild(new ScenarioHost());
 #endif
@@ -190,7 +193,7 @@ public partial class SessionHost : Node
             && int.TryParse(w, out var wi) && int.TryParse(h, out var hi))
             GetTree().Root.Size = new Vector2I(wi, hi);
         // A person's run (no debug mode, no --resolution) opens at the remembered or default size (#39).
-        _personal = !Args.Has("autoplay") && !Args.Has("gallery") && !Args.Has("scenario-host") && !Args.Has("golden") && Args.Get("resolution") == null;
+        _personal = !Args.Has("autoplay") && !Args.Has("gallery") && !Args.Has("scenario-host") && !Args.Has("golden") && !Args.Has("cue-benchmark") && Args.Get("resolution") == null;
         if (_personal) RestoreWindow();
         GetTree().Root.SizeChanged += ApplyScale;
         ApplyScale();
